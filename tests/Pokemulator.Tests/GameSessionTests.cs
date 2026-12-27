@@ -102,7 +102,7 @@ public sealed class GameSessionTests : IDisposable
         session.SaveState(3);
         RunFrames(session, 540); // Biter has died and the badge is won.
         NuzlockeTracker tracker = session.Tracker!;
-        tracker.SetRules(true, true, rewind);
+        tracker.SetRules(new NuzlockeRules { RewindWithStates = rewind });
         Assert.Equal((1, 1), (tracker.Run!.DeathCount, tracker.Run.Badges));
 
         Assert.True(session.LoadState(3));
@@ -184,6 +184,43 @@ public sealed class GameSessionTests : IDisposable
         Assert.Equal(
             [new WildPokemon(EncounterMethod.Walking, Wurmple, 3, 5, 30), new WildPokemon(EncounterMethod.Walking, Poochyena, 2, 7, 20)],
             areas[1].Wild);
+    }
+
+    [SkippableFact]
+    public void Level_cap_follows_the_badges_and_changes_the_running_game()
+    {
+        RequireCore();
+        FakeEmeraldRom rom = DemoGame.Create(false);
+        rom.SetBoss(265, "ROXANNE", 12, 15);
+        rom.SetBoss(266, "BRAWLY", 19, 16);
+        rom.SetCode(0x0804A5BE, 0x64, 0x28, 0x12, 0xD1);
+        rom.SetCode(0x0804A88E, 0x64, 0x28, 0x00, 0x00); // Not what Emerald has, so it must be left alone.
+        using var emulator = new GbaEmulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
+        EmeraldReader reader = EmeraldReader.TryCreate(emulator)!;
+        var tracker = new NuzlockeTracker(reader.Data, new RunStore(Path.Combine(_directory, "runs")));
+        tracker.SetRules(new NuzlockeRules { LevelCap = true });
+        var enforcer = new RuleEnforcer(emulator, reader);
+
+        Boss? early = null, late = null;
+        for (int frame = 0; frame < 950; frame++)
+        {
+            emulator.RunFrame(GbaKeys.None);
+            if (reader.Read() is not { } game)
+                continue;
+            tracker.Update(game, reader.ReadBoxes);
+            enforcer.Apply(tracker.RestrictionsFor(game), game.PlayerIsFree);
+            if (frame == 800)
+            {
+                early = tracker.CurrentCap(game);
+                Assert.Equal(0xDB12280Fu, emulator.ReadU32(0x0804A5BE));
+                Assert.Equal(0x00002864u, emulator.ReadU32(0x0804A88E));
+            }
+            late = tracker.CurrentCap(game);
+        }
+        Assert.Equal(new Boss("Roxanne", 15), early);
+        Assert.Equal(new Boss("Brawly", 19), late);
+        enforcer.Apply(new Restrictions(), true);
+        Assert.Equal(0xD1122864u, emulator.ReadU32(0x0804A5BE));
     }
 
     [SkippableFact]

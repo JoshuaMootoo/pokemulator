@@ -23,6 +23,7 @@ public static class Gen3Text
             {
                 0x00 or 0xFE => ' ',
                 0x1B => 'é',
+                0x2D => '&',
                 >= 0xA1 and <= 0xAA => (char)('0' + (value - 0xA1)),
                 0xAB => '!',
                 0xAC => '?',
@@ -45,6 +46,16 @@ public static class Gen3Text
         return text.ToString().Trim();
     }
 
+    /// <summary>Encodes letters, spaces and full stops, without the terminator.</summary>
+    internal static byte[] Encode(string text) => [.. text.Select(c => c switch
+    {
+        ' ' => (byte)0x00,
+        '.' => (byte)0xAD,
+        >= 'A' and <= 'Z' => (byte)(0xBB + c - 'A'),
+        >= 'a' and <= 'z' => (byte)(0xD5 + c - 'a'),
+        _ => throw new ArgumentException($"No encoding for '{c}'."),
+    })];
+
     /// <summary>Turns the game's capitals into normal names: "MT. PYRE" becomes "Mt. Pyre".</summary>
     public static string ToTitleCase(string text)
     {
@@ -53,7 +64,7 @@ public static class Gen3Text
         foreach (char c in text)
         {
             result.Append(startOfWord ? char.ToUpperInvariant(c) : char.ToLowerInvariant(c));
-            startOfWord = c is ' ' or '-' or '.';
+            startOfWord = c is ' ' or '-' or '.' or '&';
         }
         return result.Replace(" Of ", " of ").ToString();
     }

@@ -123,7 +123,7 @@ public sealed class NuzlockeTrackerTests : IDisposable
     public void Dupes_clause_can_be_turned_off()
     {
         Begin();
-        _tracker.SetRules(dupesClause: false, shinyClause: true, rewindWithStates: true);
+        _tracker.SetRules(new NuzlockeRules { DupesClause = false });
         Fight(Pokemon(200, Marshtomp, "X"), Route101, BattleOutcome.Won);
         Assert.Single(Run.Encounters);
     }
@@ -294,6 +294,80 @@ public sealed class NuzlockeTrackerTests : IDisposable
         var rom = new FakeEmeraldRom();
         rom.SetHeaderByte(offset, value);
         Assert.Null(EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "other.gba")))));
+    }
+
+    [Fact]
+    public void Balls_are_blocked_only_against_extra_encounters()
+    {
+        Begin();
+        Gen3Pokemon second = Pokemon(301, Zigzagoon, "ZIGZAGOON");
+        Send(Battling(Pokemon(300, Poochyena, "POOCHYENA"), Route101, BattleTypes.None, _starter), 4);
+        Assert.False(Restrictions().BlockPokeBalls);
+        Send(Walking(Route101, _starter), 4);
+
+        Send(Battling(second, Route101, BattleTypes.None, _starter), 4);
+        Assert.True(Restrictions().BlockPokeBalls);
+        _tracker.SetRules(new NuzlockeRules { OneCatchPerArea = false });
+        Assert.False(Restrictions().BlockPokeBalls);
+
+        Restrictions Restrictions() => _tracker.RestrictionsFor(Battling(second, Route101, BattleTypes.None, _starter));
+    }
+
+    [Fact]
+    public void The_dead_are_kept_down_unless_nobody_is_left()
+    {
+        Begin();
+        Gen3Pokemon other = Pokemon(400, Pikachu, "Sparky");
+        _tracker.SetDead(_starter.Key, true);
+        Assert.Equal([_starter.Key], _tracker.RestrictionsFor(Walking(Route101, _starter, other)).KeepFainted);
+        Assert.Empty(_tracker.RestrictionsFor(Walking(Route101, _starter)).KeepFainted);
+        Assert.Empty(_tracker.RestrictionsFor(Walking(Route101, _starter, other) with { PartyIsBorrowed = true }).KeepFainted);
+    }
+
+    [Fact]
+    public void Rules_picked_beforehand_apply_to_the_next_run_only()
+    {
+        Assert.True(_tracker.NeedsRules);
+        var picked = new NuzlockeRules { LevelCap = true, ShinyClause = false };
+        _tracker.SetRules(picked);
+        Assert.False(_tracker.NeedsRules);
+        Begin();
+        Assert.Equal(picked, Run.Rules);
+        Assert.False(_tracker.StartedWithoutRules);
+
+        _tracker.SetRules(picked with { SetMode = true });
+        Assert.Contains(Run.Events, e => e.Kind == RunEventKind.RulesChanged);
+
+        Send(Walking(Littleroot, _starter) with { TrainerId = 99 }, 40);
+        Assert.True(_tracker.StartedWithoutRules);
+        _tracker.SetRules(picked);
+        Assert.Equal(picked, Run.Rules);
+        Assert.DoesNotContain(Run.Events, e => e.Kind == RunEventKind.RulesChanged);
+    }
+
+    [Fact]
+    public void Records_from_older_versions_keep_the_core_rules_on()
+    {
+        string runs = Path.Combine(_directory, "runs");
+        Directory.CreateDirectory(runs);
+        File.WriteAllText(Path.Combine(runs, "run-1234ABCD.json"), """
+            {"TrainerId":305441741,"PlayerName":"JOSH","StartedAt":"2026-12-27T19:00:00+00:00",
+             "Rules":{"DupesClause":false,"ShinyClause":true},"Pokemon":[],"Encounters":[],"Events":[],"Badges":0,"HasFailed":false}
+            """);
+        Send(Walking(Littleroot, _starter), 1);
+        Assert.Equal(new NuzlockeRules { DupesClause = false }, Run.Rules);
+        Assert.False(_tracker.NeedsRules);
+        Assert.Equal([Littleroot], Run.VisitedAreas);
+    }
+
+    [Fact]
+    public void Points_out_broken_rules_the_game_cannot_block()
+    {
+        _tracker.SetRules(new NuzlockeRules { Nicknames = true, NoGifts = true });
+        Begin();
+        Gen3Pokemon gift = Pokemon(500, Pikachu, "PIKACHU");
+        Send(Walking(Route101, _starter, gift) with { PlayerIsFree = true }, 40);
+        Assert.Equal(2, Run.Events.Count(e => e.Kind == RunEventKind.RuleBroken)); // The gift, and its missing name once.
     }
 
     [Fact]

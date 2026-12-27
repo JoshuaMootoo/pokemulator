@@ -69,15 +69,54 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         SaveIfChanged();
     }
 
-    public void SetRules(bool dupesClause, bool shinyClause, bool rewindWithStates)
+    /// <summary>The current run's rules, or before one starts, those picked for it.</summary>
+    public NuzlockeRules Rules => Run?.Rules ?? store.ChosenRules ?? new NuzlockeRules();
+
+    /// <summary>True until the player has been asked for the rules of a run that has not started.</summary>
+    public bool NeedsRules => Run is null && store.ChosenRules is null && !store.HasRuns;
+
+    /// <summary>True when the current run began without its rules being picked first, as a second playthrough can.</summary>
+    public bool StartedWithoutRules { get; private set; }
+
+    /// <summary>Changes the current run's rules, or picks them for the next.</summary>
+    public void SetRules(NuzlockeRules rules)
     {
         if (Run is null)
+        {
+            store.ChosenRules = rules;
             return;
-        Run.Rules.DupesClause = dupesClause;
-        Run.Rules.ShinyClause = shinyClause;
-        Run.Rules.RewindWithStates = rewindWithStates;
+        }
+        bool settingUp = StartedWithoutRules;
+        StartedWithoutRules = false;
+        if (Run.Rules == rules)
+            return;
+        Run.Rules = rules;
         _changed = true;
+        if (!settingUp)
+            Log(RunEventKind.RulesChanged, "The rules were changed during the run.");
         SaveIfChanged();
+    }
+
+    /// <summary>The level cap and who sets it, or null when there is none.</summary>
+    public Boss? CurrentCap(GameSnapshot game) =>
+        Run is { Rules.LevelCap: true, HasFailed: false } && game.NextBoss is { } next ? data.Bosses[next] : null;
+
+    /// <summary>What the game should stop the player doing right now.</summary>
+    public Restrictions RestrictionsFor(GameSnapshot game)
+    {
+        if (Run is not { HasFailed: false } run || IsExhibition(game))
+            return new Restrictions();
+        // With nobody left alive the game needs someone to stand up, or it cannot carry on.
+        bool someoneIsAlive = game.Party.Any(p => !p.IsEgg && run.Find(p.Key) is not { IsDead: true });
+        return new Restrictions
+        {
+            LevelCap = CurrentCap(game)?.TopLevel ?? 100,
+            BlockPokeBalls = run.Rules.OneCatchPerArea && _battle is { Verdict: Verdict.AreaUsed },
+            BlockBattleItems = run.Rules.NoBattleItems,
+            ForceSetMode = run.Rules.SetMode,
+            KeepFainted = run.Rules.DeadStayDead && someoneIsAlive
+                ? [.. game.Party.Where(p => p.Hp > 0 && run.Find(p.Key) is { IsDead: true }).Select(p => p.Key)] : [],
+        };
     }
 
     /// <summary>Call after the game has jumped to a save state.</summary>
@@ -152,7 +191,10 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
             PlayerName = game.PlayerName,
             StartedAt = _clock.GetUtcNow(),
             Badges = game.Badges,
+            Rules = store.ChosenRules ?? new NuzlockeRules(),
         };
+        StartedWithoutRules = store.ChosenRules is null;
+        store.ChosenRules = null; // A later playthrough picks its own.
         Log(RunEventKind.RunStarted, $"Started tracking {game.PlayerName}'s run.");
 
         IReadOnlyList<Gen3Pokemon> boxed = readBoxes();
@@ -302,6 +344,8 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         {
             if (member.Hp > 0 && Run!.Find(member.Key) is { IsDead: true } dead)
                 Log(RunEventKind.RuleBroken, $"{dead.Nickname} is dead but went into battle with your party.");
+            else if (member.Hp > 0 && CurrentCap(game) is { } cap && member.Level > cap.TopLevel)
+                Log(RunEventKind.RuleBroken, $"{member.Nickname} went into battle above the level cap of {cap.TopLevel}.");
         }
     }
 
@@ -349,6 +393,8 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         {
             if (Run!.Find(member.Key) is { } known)
             {
+                if (game.PlayerIsFree) // Gifts are named in the conversation that hands them over.
+                    RemindAboutNickname(known, member);
                 if ((known.Species, known.Level, known.Nickname) == (member.Species, member.Level, member.Nickname))
                     continue;
                 known.Species = member.Species;
@@ -364,7 +410,18 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
                 continue;
             _newPartyMembers.Remove(member.Key);
             AddPokemon(member, game.Area, PokemonOrigin.Received);
+            if (Run.Rules.NoGifts)
+                Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} was a gift or trade, which your rules do not allow.");
         }
+    }
+
+    private void RemindAboutNickname(TrackedPokemon known, Gen3Pokemon member)
+    {
+        if (!Run!.Rules.Nicknames || known.NicknameReminded || known.Origin == PokemonOrigin.BeforeTracking
+            || !member.Nickname.Equals(data.SpeciesName(member.Species), StringComparison.OrdinalIgnoreCase))
+            return;
+        known.NicknameReminded = true;
+        Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} has no nickname. The Name Rater in Slateport can give it one.");
     }
 
     private void TrackBadges(GameSnapshot game)

@@ -73,6 +73,8 @@ internal sealed class TrackerPanel : LinearLayout
 
             _summary.Text = $"{(run.HasFailed ? "Run over" : run.PlayerName)}  ·  {run.Badges} {(run.Badges == 1 ? "badge" : "badges")}  ·  {run.DeathCount} dead";
             _summary.SetTextColor(run.HasFailed ? Ui.Bad : Ui.Text);
+            if (_session.Latest is { } game && tracker.CurrentCap(game) is { } cap)
+                _summary.Text += $"\nLevel cap {cap.TopLevel}, set by {cap.Name}";
             switch (_tab)
             {
                 case Tab.Pokemon:
@@ -93,7 +95,7 @@ internal sealed class TrackerPanel : LinearLayout
     public static Color ColorFor(RunEventKind kind) => kind switch
     {
         RunEventKind.Died or RunEventKind.RunFailed or RunEventKind.RuleBroken => Ui.Bad,
-        RunEventKind.Missed or RunEventKind.EncounterSkipped => Ui.Warning,
+        RunEventKind.Missed or RunEventKind.EncounterSkipped or RunEventKind.RulesChanged => Ui.Warning,
         RunEventKind.Caught or RunEventKind.BadgeEarned => Ui.Good,
         _ => Ui.Text,
     };

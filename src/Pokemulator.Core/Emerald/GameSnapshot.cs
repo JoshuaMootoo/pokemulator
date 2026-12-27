@@ -62,5 +62,11 @@ public sealed record GameSnapshot
     public IReadOnlyList<Gen3Pokemon> Party { get; init; } = [];
     public Gen3Pokemon? Enemy { get; init; }
     public int Badges { get; init; }
+
+    /// <summary>Position in <see cref="EmeraldData.Bosses"/>, or null once the Champion is beaten.</summary>
+    public int? NextBoss { get; init; }
+
+    /// <summary>No battle, menu, conversation or cutscene is in the way.</summary>
+    public bool PlayerIsFree { get; init; }
     public bool HasPokeBalls { get; init; }
 }

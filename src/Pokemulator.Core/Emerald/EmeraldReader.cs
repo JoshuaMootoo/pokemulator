@@ -57,12 +57,16 @@ public sealed class EmeraldReader
         Span<byte> name = stackalloc byte[A.PlayerNameLength];
         _memory.Read(save2 + A.PlayerName, name);
 
+        byte badges = ReadBadges(save1);
+        bool inOverworld = !inBattle && _memory.ReadU32(A.MainCallback2) == A.OverworldCallback;
+
         return new GameSnapshot
         {
             TrainerId = trainerId,
             PlayerName = Gen3Text.Decode(name),
             Area = area,
-            InOverworld = !inBattle && _memory.ReadU32(A.MainCallback2) == A.OverworldCallback,
+            InOverworld = inOverworld,
+            PlayerIsFree = inOverworld && _memory.ReadU8(A.FieldControlsLocked) == 0,
             InBattle = inBattle,
             BattleTypes = (BattleTypes)_memory.ReadU32(A.BattleTypeFlags),
             BattleOutcome = (BattleOutcome)_memory.ReadU8(A.BattleOutcome),
@@ -70,7 +74,8 @@ public sealed class EmeraldReader
                 || A.IsBattleTent(_memory.ReadU8(save1 + A.MapGroup), _memory.ReadU8(save1 + A.MapNumber)),
             Party = party,
             Enemy = inBattle ? ReadPokemon(A.EnemyParty, Gen3Pokemon.PartySize) : null,
-            Badges = CountBadges(save1),
+            Badges = BitOperations.PopCount(badges),
+            NextBoss = LevelCaps.NextBoss(badges, ReadFlag(save1, A.FirstEliteFourFlag), ReadFlag(save1, A.GameClearFlag)),
             HasPokeBalls = HasPokeBalls(save1),
         };
     }
@@ -117,7 +122,7 @@ public sealed class EmeraldReader
     /// </summary>
     public bool TrySwapParty(string firstKey, string secondKey)
     {
-        if (Read() is not { InOverworld: true, PartyIsBorrowed: false } || _memory.ReadU8(A.FieldControlsLocked) != 0)
+        if (Read() is not { PlayerIsFree: true, PartyIsBorrowed: false })
             return false;
 
         Span<byte> first = stackalloc byte[Gen3Pokemon.PartySize], second = stackalloc byte[Gen3Pokemon.PartySize];
@@ -171,10 +176,36 @@ public sealed class EmeraldReader
         return !Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
     }
 
-    private int CountBadges(uint save1)
+    /// <summary>One bit for each gym, in order.</summary>
+    private byte ReadBadges(uint save1) =>
+        (byte)(_memory.ReadU16(save1 + A.Flags + A.FirstBadgeFlag / 8) >> (A.FirstBadgeFlag % 8));
+
+    private bool ReadFlag(uint save1, int flag) =>
+        (_memory.ReadU8(save1 + A.Flags + (uint)flag / 8) >> (flag % 8) & 1) != 0;
+
+    /// <summary>Turns off the offer to switch Pokemon after beating one of a trainer's.</summary>
+    internal void UseSetMode()
     {
-        ushort flags = _memory.ReadU16(save1 + A.Flags + A.FirstBadgeFlag / 8);
-        return BitOperations.PopCount((uint)(flags >> (A.FirstBadgeFlag % 8)) & 0xFF);
+        uint save2 = _memory.ReadU32(A.SaveBlock2Pointer);
+        if (!IsWorkRam(save2))
+            return;
+        ushort options = _memory.ReadU16(save2 + A.Options);
+        if ((options & A.SetModeOption) != 0)
+            return;
+        options |= A.SetModeOption;
+        _memory.Write(save2 + A.Options, [(byte)options, (byte)(options >> 8)]);
+    }
+
+    /// <summary>Takes away any HP the given party members have been healed.</summary>
+    internal void KeepFainted(IReadOnlyCollection<string> keys)
+    {
+        const uint hpOffset = 86;
+        Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
+        foreach (string key in keys)
+        {
+            if (FindInParty(key, data) is { } address && BinaryPrimitives.ReadUInt16LittleEndian(data[(int)hpOffset..]) != 0)
+                _memory.Write(address + hpOffset, [0, 0]);
+        }
     }
 
     private bool HasPokeBalls(uint save1)

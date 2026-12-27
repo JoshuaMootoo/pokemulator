@@ -19,6 +19,7 @@ public sealed class GameSession : IDisposable
     private readonly IAudioSink _audio;
     private readonly string _suspendPath;
     private readonly EmeraldReader? _reader;
+    private readonly RuleEnforcer? _enforcer;
     private readonly Thread _thread;
     private readonly Lock _gate = new();
     private readonly ManualResetEventSlim _paused = new(false);
@@ -41,6 +42,7 @@ public sealed class GameSession : IDisposable
         _reader = EmeraldReader.TryCreate(_emulator);
         if (_reader is not null)
         {
+            _enforcer = new RuleEnforcer(_emulator, _reader);
             Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, "runs")));
             Tracker.EventLogged += entry => EventLogged?.Invoke(entry);
         }
@@ -245,6 +247,7 @@ public sealed class GameSession : IDisposable
             return;
         Latest = snapshot;
         Tracker!.Update(snapshot, _reader.ReadBoxes);
+        _enforcer!.Apply(Tracker.RestrictionsFor(snapshot), snapshot.PlayerIsFree);
     }
 
     private void ResumeSuspendedGame()

@@ -14,16 +14,32 @@ The app reads the game's memory while you play, so there is nothing to type in.
 - **Rule breaks:** a second catch in one area, or a dead Pokemon in your party when a battle starts.
 - **Badges, gifts, evolutions, shinies** and whether the run has ended.
 
-The duplicates and shiny clauses can be turned off in Settings. If the tracker gets something wrong, tap the Pokemon or
+If the tracker gets something wrong, tap the Pokemon or
 encounter in the Tracker panel to correct it. Battle Frontier and link battles are ignored.
 
 The encounter list can show every area, reveal areas as you visit them, or stay hidden. Everything in it, gifts and trades
 included, is read from your ROM.
 
+## Choosing rules
+
+You pick the rules before a run starts, and can change them later from Menu > Nuzlocke rules.
+
+| Rule | What the app does |
+|---|---|
+| Fainted Pokemon stay fainted | Healing one puts it back to 0 HP, unless it is the only Pokemon you have |
+| One catch per area | Poke Balls are refused after an area's first encounter. The duplicates and shiny clauses allow exceptions |
+| Level cap | No experience or Rare Candies at the level of the next gym leader's strongest Pokemon, read from your ROM |
+| No items in battle | Everything except Poke Balls is refused |
+| Set mode | The game's battle style option is kept on Set |
+| Nickname everything, no gifts | Recorded as rule breaks, not blocked |
+
+After the eighth badge the cap is the last Elite Four member's strongest Pokemon, then the Champion's once the League has
+begun. The rules work by changing a few instructions in the running game. The ROM file is never changed.
+
 ## Playing
 
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
-  with it. Turn that off in Settings to keep every death.
+  with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, IVs, EVs and moves. Drag it onto another to swap them, while you are free to walk.
 
 Each in-game trainer has its own record, so starting a new game starts a new run.

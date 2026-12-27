@@ -4,7 +4,7 @@ using Android.Views;
 
 namespace Pokemulator.Android;
 
-internal sealed record PartyMember(string Key, string Name, int Level, int Hp, int MaxHp, bool IsDead, bool IsEgg);
+internal sealed record PartyMember(string Key, string Name, int Level, int Hp, int MaxHp, bool IsDead, bool IsEgg, bool AtLevelCap);
 
 /// <summary>Your party at a glance, under the game. Tap one for its details, or drag it onto another to swap them.</summary>
 internal sealed class PartyStrip(Context context) : View(context)
@@ -102,7 +102,7 @@ internal sealed class PartyStrip(Context context) : View(context)
         if (member.IsEgg)
             return;
 
-        _paint.Color = member.IsDead ? Ui.Bad : Ui.Muted;
+        _paint.Color = member.IsDead ? Ui.Bad : member.AtLevelCap ? Ui.Warning : Ui.Muted;
         _paint.TextSize = Context!.Dp(10);
         canvas.DrawText(member.IsDead ? "Dead" : $"Lv {member.Level}", centre, Height * 0.62f, _paint);
 

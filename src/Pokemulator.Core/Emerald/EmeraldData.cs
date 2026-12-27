@@ -11,8 +11,9 @@ public sealed class EmeraldData
     private readonly string[] _areas;
     private readonly bool[][] _ancestors;
 
-    private EmeraldData(string[] species, string[] areas, bool[][] ancestors, IReadOnlyList<AreaEncounters> encounters)
+    private EmeraldData(string[] species, string[] areas, bool[][] ancestors, IReadOnlyList<AreaEncounters> encounters, IReadOnlyList<Boss> bosses)
     {
+        Bosses = bosses;
         Encounters = encounters;
         _species = species;
         _areas = areas;
@@ -21,6 +22,9 @@ public sealed class EmeraldData
 
     /// <summary>Every area where a Pokemon can be found or received, in the game's own order.</summary>
     public IReadOnlyList<AreaEncounters> Encounters { get; }
+
+    /// <summary>The trainers who set the level cap, in the order they are fought.</summary>
+    public IReadOnlyList<Boss> Bosses { get; }
 
     public string SpeciesName(int species) =>
         (uint)species < _species.Length ? _species[species] : $"Unknown ({species})";
@@ -48,7 +52,7 @@ public sealed class EmeraldData
     }
 
     internal static EmeraldData Load(IGameMemory memory) =>
-        new(LoadSpecies(memory), LoadAreas(memory), LoadEvolutionLines(memory), EncounterGuide.Load(memory));
+        new(LoadSpecies(memory), LoadAreas(memory), LoadEvolutionLines(memory), EncounterGuide.Load(memory), LevelCaps.Load(memory));
 
     private static string[] LoadSpecies(IGameMemory memory)
     {

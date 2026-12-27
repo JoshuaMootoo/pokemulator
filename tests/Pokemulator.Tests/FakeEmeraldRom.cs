@@ -78,6 +78,19 @@ internal sealed class FakeEmeraldRom
         Put32(entry + 20, 0xFFFF);
     }
 
+    /// <summary>Gives a boss a team with these levels.</summary>
+    public void SetBoss(int trainer, string name, params byte[] levels)
+    {
+        uint party = Allocate(levels.Length * 8), entry = 0x08310030 + (uint)trainer * 40;
+        Encode(name, 12).CopyTo(_rom, (int)(entry - RomBase) + 4);
+        for (int i = 0; i < levels.Length; i++)
+            _rom[party - RomBase + i * 8 + 2] = levels[i];
+        Put32(entry + 32, (uint)levels.Length);
+        Put32(entry + 36, party);
+    }
+
+    public void SetCode(uint address, params byte[] code) => code.CopyTo(_rom, (int)(address - RomBase));
+
     public void SetStarter(int choice, int species) =>
         BinaryPrimitives.WriteUInt16LittleEndian(_rom.AsSpan((int)(0x085B1DF8 - RomBase) + choice * 2), (ushort)species);
 

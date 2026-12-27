@@ -16,6 +16,7 @@ internal static class EmeraldAddresses
     public const uint RegionMapEntries = 0x085A147C;
     public const uint OverworldCallback = 0x08085E5C | 1; // Thumb function pointers have bit 0 set.
 
+    public const uint Trainers = 0x08310030;
     public const uint MoveNames = 0x0831977C;
     public const uint TypeNames = 0x0831AE38;
     public const uint AbilityNames = 0x0831B6DB;
@@ -56,17 +57,23 @@ internal static class EmeraldAddresses
     public const int PokeBallsPocketSlots = 16;
     public const uint Flags = 0x1270;
     public const int FirstBadgeFlag = 0x867;
+    public const int GameClearFlag = 0x864;
+    public const int FirstEliteFourFlag = 0x4FB;
 
     // Offsets inside save block 2
     public const uint PlayerName = 0x00;
     public const int PlayerNameLength = 7;
     public const uint TrainerId = 0x0A;
+    public const uint Options = 0x14;
+    public const ushort SetModeOption = 1 << 9;
 
     // Offsets inside Pokemon storage
     public const uint Boxes = 0x04;
     public const int BoxSlots = 14 * 30;
 
     // Table shapes
+    public const int TrainerSize = 40;
+    public const int TrainerNameLength = 12;
     public const int MoveCount = 355;
     public const int MoveNameLength = 13;
     public const int MoveSize = 12;

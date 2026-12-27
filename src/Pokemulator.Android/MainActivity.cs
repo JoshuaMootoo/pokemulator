@@ -234,6 +234,11 @@ public sealed class MainActivity : Activity
         ShowGame();
         _session.Start();
         _handler.PostDelayed(RefreshParty, RefreshMilliseconds);
+
+        bool needsRules = false;
+        _session.Synchronized(() => needsRules = _session.Tracker?.NeedsRules ?? false);
+        if (needsRules)
+            ShowRules("Choose your rules", canCancel: false);
     }
 
     private void CloseGame()
@@ -348,6 +353,8 @@ public sealed class MainActivity : Activity
         _tracker?.Refresh();
         if (entry.Kind is not RunEventKind.Revived)
             Toast(entry.Text);
+        if (entry.Kind == RunEventKind.RunStarted && _session.Tracker!.StartedWithoutRules)
+            ShowRules("Choose your rules for this run", canCancel: false);
     }
 
     private void RefreshParty()
@@ -368,10 +375,11 @@ public sealed class MainActivity : Activity
         List<PartyMember> party = [];
         session.Synchronized(() =>
         {
+            int cap = session.Latest is { } game ? session.Tracker?.CurrentCap(game)?.TopLevel ?? int.MaxValue : int.MaxValue;
             foreach (Gen3Pokemon pokemon in session.Latest?.Party ?? [])
             {
                 bool dead = session.Tracker?.Run?.Find(pokemon.Key)?.IsDead ?? false;
-                party.Add(new PartyMember(pokemon.Key, pokemon.IsEgg ? "Egg" : pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp, dead, pokemon.IsEgg));
+                party.Add(new PartyMember(pokemon.Key, pokemon.IsEgg ? "Egg" : pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp, dead, pokemon.IsEgg, pokemon.Level >= cap));
             }
         });
         return party;
@@ -477,7 +485,7 @@ public sealed class MainActivity : Activity
             return;
         var items = new List<(string Label, Action Action)>
         {
-            ("Settings", ShowSettings),
+            ("Encounter list settings", ShowSettings),
             (_muted ? "Turn sound on" : "Turn sound off", () => { _muted = !_muted; _audio!.Muted = _muted; }),
             ("Export save", ExportSave),
             ("Import save", () => PickFile(PickSave)),
@@ -485,6 +493,8 @@ public sealed class MainActivity : Activity
             ("Choose another game", () => { CloseGame(); ShowLibrary(); }),
             ("Licences", ShowLicences),
         };
+        if (session.Tracker is not null)
+            items.Insert(0, ("Nuzlocke rules", () => ShowRules("Nuzlocke rules")));
         if (session.Latest?.Party.Count > 0)
             items.Insert(0, ("Party", ShowParty));
 
@@ -516,18 +526,6 @@ public sealed class MainActivity : Activity
         int pad = this.Dp(20);
         content.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
 
-        CheckBox? dupes = null, shiny = null, rewind = null;
-        NuzlockeRules? rules = null;
-        session.Synchronized(() => rules = session.Tracker?.Run?.Rules);
-        if (rules is not null)
-        {
-            AddHeading("Rules for this run");
-            dupes = AddCheck("Duplicates do not use up an area", rules.DupesClause);
-            shiny = AddCheck("Shinies can always be caught", rules.ShinyClause);
-            rewind = AddCheck("Loading a save state also rewinds the tracker", rules.RewindWithStates);
-        }
-
-        AddHeading("Encounter list");
         var choices = new RadioGroup(this);
         foreach ((EncounterList value, string label) in new[]
         {
@@ -542,31 +540,44 @@ public sealed class MainActivity : Activity
         }
         choices.Check((int)_preferences.Encounters + 1);
         content.AddView(choices);
-        CheckBox special = AddCheck("Include gifts, trades and one-off battles", _preferences.ShowSpecial);
+        var special = new CheckBox(this) { Text = "Include gifts, trades and one-off battles", Checked = _preferences.ShowSpecial };
+        special.SetTextColor(Ui.Text);
+        content.AddView(special);
 
         var scroll = new ScrollView(this);
         scroll.AddView(content);
-        ShowPaused(new AlertDialog.Builder(this).SetTitle("Settings")!.SetView(scroll)!
+        ShowPaused(new AlertDialog.Builder(this).SetTitle("Encounter list settings")!.SetView(scroll)!
             .SetPositiveButton("Save", (_, _) =>
             {
                 _preferences.Encounters = (EncounterList)(choices.CheckedRadioButtonId - 1);
                 _preferences.ShowSpecial = special.Checked;
-                if (rules is not null)
-                    session.Synchronized(() => session.Tracker!.SetRules(dupes!.Checked, shiny!.Checked, rewind!.Checked));
                 _tracker?.Refresh();
             })!
             .SetNegativeButton("Cancel", (_, _) => { })!);
+    }
 
-        void AddHeading(string text) =>
-            content.AddView(Ui.Label(this, text, 14, Ui.Good, bold: true), Ui.Linear(Ui.Wrap, Ui.Wrap, 0, this.Dp(6)));
+    /// <summary>Shows the rules for the current run, or the next one if none has started.</summary>
+    private void ShowRules(string title, bool canCancel = true)
+    {
+        GameSession session = _session!;
+        NuzlockeRules rules = new();
+        session.Synchronized(() => rules = session.Tracker!.Rules);
+        var view = new RulesView(this, rules);
+        int pad = this.Dp(16);
+        view.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
+        var scroll = new ScrollView(this);
+        scroll.AddView(view);
 
-        CheckBox AddCheck(string text, bool on)
-        {
-            var check = new CheckBox(this) { Text = text, Checked = on };
-            check.SetTextColor(Ui.Text);
-            content.AddView(check);
-            return check;
-        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetTitle(title)!.SetView(scroll)!
+            .SetCancelable(canCancel)!
+            .SetPositiveButton(canCancel ? "Save" : "Start", (_, _) =>
+            {
+                session.Synchronized(() => session.Tracker!.SetRules(view.Rules));
+                _tracker?.Refresh();
+            })!;
+        if (canCancel)
+            dialog.SetNegativeButton("Cancel", (_, _) => { });
+        ShowPaused(dialog);
     }
 
     private void ExportSave()
