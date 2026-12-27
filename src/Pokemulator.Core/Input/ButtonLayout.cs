@@ -1,0 +1,67 @@
+using System.Globalization;
+
+namespace Pokemulator.Core.Input;
+
+/// <summary>Where an on-screen button is. X and Y are its centre, from 0 to 1 across the area.</summary>
+public readonly record struct ButtonPlace(float X, float Y, float Scale);
+
+/// <summary>The player's changes to the on-screen buttons. Anything not in here stays where the app puts it.</summary>
+public sealed class ButtonLayout
+{
+    public const float SmallestScale = 0.5f, LargestScale = 2f;
+    public const float FaintestOpacity = 0.1f;
+
+    private readonly Dictionary<string, ButtonPlace> _places = [];
+
+    /// <summary>From 0 to 1, or null for the app's own choice.</summary>
+    public float? Opacity { get; set; }
+
+    public ButtonPlace? this[string button]
+    {
+        get => _places.TryGetValue(button, out ButtonPlace place) ? place : null;
+        set
+        {
+            if (value is { } place)
+                _places[button] = place;
+            else
+                _places.Remove(button);
+        }
+    }
+
+    public void Reset()
+    {
+        _places.Clear();
+        Opacity = null;
+    }
+
+    /// <summary>Reads what <see cref="ToString"/> wrote, skipping anything damaged.</summary>
+    public static ButtonLayout Parse(string? text)
+    {
+        var layout = new ButtonLayout();
+        foreach (string entry in (text ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] parts = entry.Split('=');
+            if (parts.Length != 2)
+                continue;
+            float[] numbers = [.. parts[1].Split(',').Select(n =>
+                float.TryParse(n, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : float.NaN)];
+            if (numbers.Any(n => !float.IsFinite(n)))
+                continue;
+            if (parts[0] == nameof(Opacity) && numbers.Length == 1)
+                layout.Opacity = Math.Clamp(numbers[0], FaintestOpacity, 1);
+            else if (numbers.Length == 3)
+                layout[parts[0]] = new ButtonPlace(Math.Clamp(numbers[0], 0, 1), Math.Clamp(numbers[1], 0, 1),
+                    Math.Clamp(numbers[2], SmallestScale, LargestScale));
+        }
+        return layout;
+    }
+
+    public override string ToString()
+    {
+        IEnumerable<string> entries = _places.Select(p =>
+            string.Create(CultureInfo.InvariantCulture, $"{p.Key}={p.Value.X},{p.Value.Y},{p.Value.Scale}"));
+        if (Opacity is { } opacity)
+            entries = entries.Append(string.Create(CultureInfo.InvariantCulture, $"{nameof(Opacity)}={opacity}"));
+        return string.Join(';', entries);
+    }
+}

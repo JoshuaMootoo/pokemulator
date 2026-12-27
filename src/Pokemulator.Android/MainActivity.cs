@@ -6,6 +6,7 @@ using Android.OS;
 using Android.Views;
 using Pokemulator.Core.Emerald;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Input;
 using Pokemulator.Core.Tracking;
 using Orientation = Android.Widget.Orientation;
 using Uri = Android.Net.Uri;
@@ -19,17 +20,6 @@ public sealed class MainActivity : Activity
 {
     private const int PickRom = 1, PickSave = 2, CreateSave = 3;
     private const int RefreshMilliseconds = 250;
-
-    private static readonly Dictionary<Keycode, GbaKeys> KeyMap = new()
-    {
-        [Keycode.DpadUp] = GbaKeys.Up, [Keycode.DpadDown] = GbaKeys.Down,
-        [Keycode.DpadLeft] = GbaKeys.Left, [Keycode.DpadRight] = GbaKeys.Right,
-        [Keycode.ButtonA] = GbaKeys.A, [Keycode.ButtonB] = GbaKeys.B,
-        [Keycode.ButtonL1] = GbaKeys.L, [Keycode.ButtonR1] = GbaKeys.R,
-        [Keycode.ButtonStart] = GbaKeys.Start, [Keycode.ButtonSelect] = GbaKeys.Select,
-        [Keycode.X] = GbaKeys.A, [Keycode.Z] = GbaKeys.B, [Keycode.A] = GbaKeys.L, [Keycode.S] = GbaKeys.R,
-        [Keycode.Enter] = GbaKeys.Start, [Keycode.Del] = GbaKeys.Select,
-    };
 
     private readonly Handler _handler = new(Looper.MainLooper!);
     private GameLibrary _library = null!;
@@ -45,13 +35,21 @@ public sealed class MainActivity : Activity
     private bool _muted;
     private int _openDialogs;
     private int? _area;
-    private GbaKeys _touchKeys, _controllerKeys;
+    private FrameLayout? _root;
+    private LinearLayout? _toolbar;
+    private Button? _speed;
+    private LayoutEditor? _layoutEditor;
+    private ControllerState _controller = null!;
+    private ControllerBindings _bindings = null!;
+    private GbaKeys _touchKeys;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         _library = new GameLibrary(this);
         _preferences = new Preferences(this);
+        _bindings = _preferences.Controller;
+        _controller = new ControllerState(_bindings);
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
 
         // Reopen the game Android closed, but only then. Choosing the app fresh starts at the library.
@@ -77,8 +75,7 @@ public sealed class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
-        if (_openDialogs == 0)
-            _session?.Resume();
+        ResumeIfIdle();
     }
 
     protected override void OnDestroy()
@@ -90,14 +87,23 @@ public sealed class MainActivity : Activity
     public override void OnConfigurationChanged(Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
-        if (_session is not null)
-            ShowGame();
+        if (_session is null)
+            return;
+        bool editing = _layoutEditor is not null;
+        if (editing)
+            _preferences.SetButtons(_gamepad!.IsOverlay, _gamepad.Arrangement); // Turning the phone moves on to its other layout.
+        _layoutEditor = null;
+        ShowGame();
+        if (editing)
+            EditLayout();
     }
 
 #pragma warning disable CA1422 // The replacement needs Android 13, and this still works on every version.
     public override void OnBackPressed()
     {
-        if (_tracker is not null)
+        if (_layoutEditor is not null)
+            CloseLayoutEditor(save: false);
+        else if (_tracker is not null)
             ToggleTracker();
         else if (_session is not null)
             ShowMenu();
@@ -106,13 +112,117 @@ public sealed class MainActivity : Activity
     }
 #pragma warning restore CA1422
 
+    // Controllers and keyboards
+
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
-        if (_session is null || _tracker is not null || e is null || !KeyMap.TryGetValue(e.KeyCode, out GbaKeys key))
+        if (e is null || _session is null || _layoutEditor is not null || _bindings.Find((int)e.KeyCode) is not { } action)
             return base.DispatchKeyEvent(e);
-        _controllerKeys = e.Action == KeyEventActions.Down ? _controllerKeys | key : _controllerKeys & ~key;
-        SendKeys();
+        // The tracker is moved through with the same buttons, so only the one that closes it is ours.
+        if (_tracker is not null && action != InputAction.Tracker)
+            return base.DispatchKeyEvent(e);
+
+        if (ControllerButtons.IsController(e))
+            HideButtons();
+        Apply(_controller.SetButton((int)e.KeyCode, e.Action == KeyEventActions.Down));
         return true;
+    }
+
+    public override bool DispatchGenericMotionEvent(MotionEvent? e)
+    {
+        if (e is null || _session is null || _layoutEditor is not null || _tracker is not null || !ControllerButtons.IsStickMove(e))
+            return base.DispatchGenericMotionEvent(e);
+        int[] held = [.. ControllerButtons.Held(e)];
+        if (held.Length > 0)
+            HideButtons();
+        Apply(_controller.SetAxes(held));
+        return true;
+    }
+
+    public override bool DispatchTouchEvent(MotionEvent? e)
+    {
+        if (_gamepad is not null)
+            _gamepad.Visibility = ViewStates.Visible;
+        return base.DispatchTouchEvent(e);
+    }
+
+    /// <summary>A dialog or another app now gets the button releases, so nothing may stay held here.</summary>
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (!hasFocus)
+            ReleaseButtons();
+    }
+
+    private void HideButtons()
+    {
+        if (_preferences.HideButtonsForController && _gamepad is not null)
+            _gamepad.Visibility = ViewStates.Invisible;
+    }
+
+    private void Apply(IReadOnlyList<InputAction> started)
+    {
+        SendKeys();
+        foreach (InputAction action in started)
+        {
+            switch (action)
+            {
+                case InputAction.Speed: ToggleSpeed(); break;
+                case InputAction.Menu: ShowMenu(); break;
+                case InputAction.States: ShowStates(); break;
+                case InputAction.Tracker: ToggleTracker(); break;
+            }
+        }
+    }
+
+    private void SendKeys()
+    {
+        if (_session is not null)
+            _session.Keys = _touchKeys | _controller.Keys;
+    }
+
+    private void ReleaseButtons()
+    {
+        _gamepad?.Release();
+        _controller.Release();
+        SendKeys();
+    }
+
+    private void ShowController()
+    {
+        var view = new ControllerView(this, _preferences.Controller, _preferences.HideButtonsForController);
+        ShowPaused(new AlertDialog.Builder(this).SetTitle("Controller")!.SetView(view)!
+            .SetPositiveButton("Save", (_, _) =>
+            {
+                _preferences.Controller = _bindings = view.Bindings;
+                _preferences.HideButtonsForController = view.HideButtons;
+                _controller = new ControllerState(_bindings);
+            })!
+            .SetNegativeButton("Cancel", (_, _) => { })!);
+    }
+
+    // On-screen buttons
+
+    private void EditLayout()
+    {
+        if (_tracker is not null)
+            ToggleTracker();
+        _session!.Pause();
+        _toolbar!.Visibility = _party!.Visibility = ViewStates.Invisible;
+        _gamepad!.Visibility = ViewStates.Visible;
+        _gamepad.Editing = true;
+        _layoutEditor = new LayoutEditor(this, _gamepad, () => CloseLayoutEditor(save: true), () => CloseLayoutEditor(save: false));
+        int width = Math.Min(Resources!.DisplayMetrics!.WidthPixels, this.Dp(340));
+        _root!.AddView(_layoutEditor, new FrameLayout.LayoutParams(width, Ui.Wrap, GravityFlags.Top | GravityFlags.CenterHorizontal));
+    }
+
+    private void CloseLayoutEditor(bool save)
+    {
+        _layoutEditor = null;
+        if (save)
+            _preferences.SetButtons(IsLandscape, _gamepad!.Arrangement);
+        ShowGame();
+        ResumeIfIdle();
     }
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
@@ -253,33 +363,39 @@ public sealed class MainActivity : Activity
         _game = null;
         _tracker = null;
         _area = null;
-        _touchKeys = _controllerKeys = GbaKeys.None;
+        _gamepad = null;
+        _layoutEditor = null;
+        _touchKeys = GbaKeys.None;
+        _controller.Release();
     }
+
+    private bool IsLandscape =>
+        Resources!.Configuration!.Orientation == global::Android.Content.Res.Orientation.Landscape;
 
     private void ShowGame()
     {
-        bool landscape = Resources!.Configuration!.Orientation == global::Android.Content.Res.Orientation.Landscape;
+        bool landscape = IsLandscape;
         bool trackerWasOpen = _tracker is not null;
         _tracker = null;
         _touchKeys = GbaKeys.None;
         SendKeys();
 
         var game = new GameView(this);
-        _gamepad = new GamepadView(this, landscape);
+        _gamepad = new GamepadView(this, landscape, _preferences.GetButtons(landscape));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this);
         _party.Tapped += ShowPokemon;
         _party.Swapped += (first, second) => SwapParty(first, second);
-        LinearLayout bar = BuildToolbar();
+        LinearLayout bar = _toolbar = BuildToolbar();
 
-        var root = new FrameLayout(this);
+        FrameLayout root = _root = new FrameLayout(this);
         if (landscape)
         {
             root.AddView(game, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
             root.AddView(_gamepad, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
             root.AddView(bar, new FrameLayout.LayoutParams(Ui.Wrap, this.Dp(48), GravityFlags.Top | GravityFlags.End));
             _trackerHost = new FrameLayout(this);
-            root.AddView(_trackerHost, new FrameLayout.LayoutParams(Resources.DisplayMetrics!.WidthPixels / 2, Ui.Fill, GravityFlags.Start));
+            root.AddView(_trackerHost, new FrameLayout.LayoutParams(Resources!.DisplayMetrics!.WidthPixels / 2, Ui.Fill, GravityFlags.Start));
         }
         else
         {
@@ -308,36 +424,29 @@ public sealed class MainActivity : Activity
         var bar = new LinearLayout(this);
         bar.SetGravity(GravityFlags.CenterVertical);
         int margin = this.Dp(4);
-        Button speed = null!;
-        speed = Ui.Button(this, SpeedLabel(), () =>
-        {
-            _session!.FastForward = !_session.FastForward;
-            speed.Text = SpeedLabel();
-        });
-        speed.ContentDescription = "Change speed";
+        _speed = Ui.Button(this, SpeedLabel(), ToggleSpeed);
+        _speed.ContentDescription = "Change speed";
         bar.AddView(Ui.Button(this, "Tracker", ToggleTracker), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
-        bar.AddView(speed, Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
+        bar.AddView(_speed, Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         bar.AddView(Ui.Button(this, "States", ShowStates), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         bar.AddView(Ui.Button(this, "Menu", ShowMenu), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         return bar;
-
-        string SpeedLabel() => _session!.FastForward ? "4x" : "1x";
     }
 
-    private void SendKeys()
+    private void ToggleSpeed()
     {
-        if (_session is not null)
-            _session.Keys = _touchKeys | _controllerKeys;
+        _session!.FastForward = !_session.FastForward;
+        _speed!.Text = SpeedLabel();
     }
+
+    private string SpeedLabel() => _session!.FastForward ? "4x" : "1x";
 
     private void ToggleTracker()
     {
         if (_session is null || _trackerHost is null)
             return;
         _trackerHost.RemoveAllViews();
-        _gamepad?.Release();
-        _controllerKeys = GbaKeys.None;
-        SendKeys();
+        ReleaseButtons();
         _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences) : null;
         if (_tracker is not null)
         {
@@ -519,6 +628,8 @@ public sealed class MainActivity : Activity
             return;
         var items = new List<(string Label, Action Action)>
         {
+            ("Button layout", EditLayout),
+            ("Controller", ShowController),
             ("Encounter list settings", ShowSettings),
             (_muted ? "Turn sound on" : "Turn sound off", () => { _muted = !_muted; _audio!.Muted = _muted; }),
             ("Export save", ExportSave),
@@ -546,11 +657,18 @@ public sealed class MainActivity : Activity
         AlertDialog dialog = builder.Create()!;
         dialog.DismissEvent += (_, _) =>
         {
-            if (--_openDialogs == 0 && session == _session)
-                session?.Resume();
+            _openDialogs--;
+            if (session == _session)
+                ResumeIfIdle();
         };
         dialog.Show();
         return dialog;
+    }
+
+    private void ResumeIfIdle()
+    {
+        if (_openDialogs == 0 && _layoutEditor is null)
+            _session?.Resume();
     }
 
     private void ShowSettings()

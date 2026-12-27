@@ -44,6 +44,13 @@ begun. The rules work by changing a few instructions in the running game. The RO
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 
+### Controls
+
+- **On-screen buttons:** Menu > Button layout lets you drag each button, resize it and fade them all. Upright and sideways
+  have their own layouts.
+- **Controllers:** Bluetooth and USB controllers work straight away, with the D-pad or left stick to move, the right trigger to
+  change speed and the left trigger to open the menu. Menu > Controller changes any of it. Keyboards work too.
+
 Each in-game trainer has its own record, so starting a new game starts a new run.
 
 ## Project layout

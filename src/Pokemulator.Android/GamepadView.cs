@@ -2,55 +2,128 @@ using Android.Content;
 using Android.Graphics;
 using Android.Views;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Input;
 
 namespace Pokemulator.Android;
 
 /// <summary>On-screen buttons. Every finger is tracked, so sliding and pressing several at once both work.</summary>
-internal sealed class GamepadView(Context context, bool overlay) : View(context)
+/// <param name="overlay">Whether the buttons are drawn over the game.</param>
+internal sealed class GamepadView(Context context, bool overlay, ButtonLayout layout) : View(context)
 {
+    private const string Pad = "Pad";
+
     private readonly Paint _paint = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
-    private readonly List<(RectF Bounds, GbaKeys Key, string Label)> _buttons = [];
-    private PointF _pad = new();
-    private float _padRadius;
+    private readonly List<Control> _controls = [];
     private GbaKeys _pressed;
+    private bool _editing;
+    private Control? _selected;
+    private float _grabX, _grabY;
 
     public event Action<GbaKeys>? KeysChanged;
+
+    /// <summary>Raised while editing when a different button is touched.</summary>
+    public event Action? SelectionChanged;
+
+    public ButtonLayout Arrangement => layout;
+    public bool IsOverlay => overlay;
+
+    /// <summary>While on, buttons are dragged instead of pressed.</summary>
+    public bool Editing
+    {
+        get => _editing;
+        set
+        {
+            Release();
+            _editing = value;
+            _selected = null;
+            Invalidate();
+        }
+    }
+
+    public string? SelectedName => _selected?.Name switch { null => null, Pad => "D-pad", { } name => name };
+
+    public float SelectedScale
+    {
+        get => _selected?.Scale ?? 1;
+        set
+        {
+            if (_selected is { } control)
+                Place(control, control.X, control.Y, value);
+        }
+    }
+
+    public float Opacity
+    {
+        get => layout.Opacity ?? (overlay ? 0.6f : 1);
+        set
+        {
+            layout.Opacity = value;
+            Invalidate();
+        }
+    }
+
+    public void ResetLayout()
+    {
+        layout.Reset();
+        _selected = null;
+        Arrange();
+    }
 
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
+        Arrange();
+    }
+
+    private void Arrange()
+    {
+        int w = Width, h = Height;
+        if (w == 0 || h == 0)
+            return;
         float unit = Math.Min(w / 9f, h / 7f);
         if (overlay)
             unit = Math.Min(unit, Context!.Dp(52));
-
         float middle = overlay ? h - unit * 2.6f : h * 0.52f;
-        _padRadius = unit * 1.75f;
-        _pad = new PointF(unit * 2.1f, middle);
+        float shoulder = (overlay ? middle - unit * 3.4f : unit * 0.15f) + unit * 0.475f;
+        float menu = h - unit * 0.6f;
 
-        _buttons.Clear();
-        float face = unit * 0.85f;
-        AddCircle(w - unit * 1.2f, middle - unit * 0.6f, face, GbaKeys.A, "A");
-        AddCircle(w - unit * 3.1f, middle + unit * 0.6f, face, GbaKeys.B, "B");
+        string? selected = _selected?.Name;
+        _controls.Clear();
+        Add("A", GbaKeys.A, w - unit * 1.2f, middle - unit * 0.6f, unit * 1.7f, unit * 1.7f);
+        Add("B", GbaKeys.B, w - unit * 3.1f, middle + unit * 0.6f, unit * 1.7f, unit * 1.7f);
+        Add("L", GbaKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
+        Add("R", GbaKeys.R, w - unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
+        Add("Select", GbaKeys.Select, w / 2f - unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+        Add("Start", GbaKeys.Start, w / 2f + unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+        Add(Pad, GbaKeys.None, unit * 2.1f, middle, unit * 3.5f, unit * 3.5f);
+        _selected = _controls.Find(c => c.Name == selected);
+        Invalidate();
 
-        float shoulderTop = overlay ? middle - unit * 3.4f : unit * 0.15f;
-        AddBox(unit * 0.3f, shoulderTop, unit * 2.4f, unit * 0.95f, GbaKeys.L, "L");
-        AddBox(w - unit * 2.7f, shoulderTop, unit * 2.4f, unit * 0.95f, GbaKeys.R, "R");
-
-        float menuTop = h - unit * 0.95f;
-        AddBox(w / 2f - unit * 1.95f, menuTop, unit * 1.8f, unit * 0.7f, GbaKeys.Select, "Select");
-        AddBox(w / 2f + unit * 0.15f, menuTop, unit * 1.8f, unit * 0.7f, GbaKeys.Start, "Start");
+        void Add(string name, GbaKeys key, float x, float y, float width, float height)
+        {
+            var control = new Control(name, key, width, height) { X = x, Y = y };
+            if (layout[name] is { } place)
+                control.MoveTo(place.X * w, place.Y * h, place.Scale, w, h);
+            _controls.Add(control);
+        }
     }
 
-    private void AddCircle(float x, float y, float radius, GbaKeys key, string label) =>
-        _buttons.Add((new RectF(x - radius, y - radius, x + radius, y + radius), key, label));
-
-    private void AddBox(float x, float y, float width, float height, GbaKeys key, string label) =>
-        _buttons.Add((new RectF(x, y, x + width, y + height), key, label));
+    private void Place(Control control, float x, float y, float scale)
+    {
+        control.MoveTo(x, y, scale, Width, Height);
+        layout[control.Name] = new ButtonPlace(control.X / Width, control.Y / Height, control.Scale);
+        Invalidate();
+    }
 
     public override bool OnTouchEvent(MotionEvent? e)
     {
         if (e is null)
             return false;
+        if (_editing)
+        {
+            Edit(e);
+            return true;
+        }
 
         int lifted = e.ActionMasked is MotionEventActions.PointerUp ? e.ActionIndex : -1;
         GbaKeys keys = GbaKeys.None;
@@ -69,6 +142,24 @@ internal sealed class GamepadView(Context context, bool overlay) : View(context)
         return true;
     }
 
+    private void Edit(MotionEvent e)
+    {
+        float x = e.GetX(), y = e.GetY();
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down:
+                _selected = ControlAt(x, y);
+                if (_selected is { } touched)
+                    (_grabX, _grabY) = (touched.X - x, touched.Y - y);
+                SelectionChanged?.Invoke();
+                Invalidate();
+                break;
+            case MotionEventActions.Move when _selected is { } held:
+                Place(held, x + _grabX, y + _grabY, held.Scale);
+                break;
+        }
+    }
+
     public void Release() => SetPressed(GbaKeys.None);
 
     private void SetPressed(GbaKeys keys)
@@ -84,16 +175,14 @@ internal sealed class GamepadView(Context context, bool overlay) : View(context)
 
     private GbaKeys KeysAt(float x, float y)
     {
-        float slack = Context!.Dp(8); // Fingers are not precise.
-        foreach ((RectF bounds, GbaKeys key, _) in _buttons)
-        {
-            if (x >= bounds.Left - slack && x <= bounds.Right + slack && y >= bounds.Top - slack && y <= bounds.Bottom + slack)
-                return key;
-        }
+        if (ControlAt(x, y) is not { } control)
+            return GbaKeys.None;
+        if (control.Name != Pad)
+            return control.Key;
 
-        float dx = x - _pad.X, dy = y - _pad.Y;
+        float dx = x - control.X, dy = y - control.Y;
         float distance = MathF.Sqrt(dx * dx + dy * dy);
-        if (distance > _padRadius * 1.35f || distance < _padRadius * 0.18f)
+        if (distance < control.Width * 0.09f)
             return GbaKeys.None;
 
         // Eight directions. A diagonal needs both axes to be at least 0.42 of the way out (about 25 degrees).
@@ -105,36 +194,97 @@ internal sealed class GamepadView(Context context, bool overlay) : View(context)
         return keys;
     }
 
+    /// <summary>The nearest control within reach, because fingers are not precise.</summary>
+    private Control? ControlAt(float x, float y)
+    {
+        float slack = Context!.Dp(8);
+        return _controls
+            .Select(c => (Control: c, Distance: c.DistanceTo(x, y)))
+            .Where(c => c.Distance <= (c.Control.Name == Pad ? c.Control.Width * 0.175f : slack))
+            .OrderBy(c => c.Distance)
+            .Select(c => c.Control)
+            .FirstOrDefault();
+    }
+
     protected override void OnDraw(Canvas canvas)
     {
-        float arm = _padRadius * 0.36f;
-        DrawArm(canvas, -arm, -_padRadius, arm, -arm, GbaKeys.Up);
-        DrawArm(canvas, -arm, arm, arm, _padRadius, GbaKeys.Down);
-        DrawArm(canvas, -_padRadius, -arm, -arm, arm, GbaKeys.Left);
-        DrawArm(canvas, arm, -arm, _padRadius, arm, GbaKeys.Right);
-        SetFill(false);
-        canvas.DrawRect(_pad.X - arm, _pad.Y - arm, _pad.X + arm, _pad.Y + arm, _paint);
-
-        foreach ((RectF bounds, GbaKeys key, string label) in _buttons)
+        foreach (Control control in _controls)
         {
-            SetFill((_pressed & key) != 0);
-            canvas.DrawRoundRect(bounds, bounds.Height() / 2, bounds.Height() / 2, _paint);
-            _paint.Color = Ui.Text;
-            _paint.TextSize = bounds.Height() * (label.Length > 1 ? 0.42f : 0.5f);
-            canvas.DrawText(label, bounds.CenterX(), bounds.CenterY() - (_paint.Ascent() + _paint.Descent()) / 2, _paint);
+            if (control.Name == Pad)
+                DrawPad(canvas, control);
+            else
+                DrawButton(canvas, control);
+        }
+
+        if (_selected is { } selected)
+        {
+            RectF bounds = selected.Bounds;
+            _paint.SetStyle(Paint.Style.Stroke);
+            _paint.StrokeWidth = Context!.Dp(2);
+            _paint.Color = Ui.Good;
+            canvas.DrawRect(bounds, _paint);
+            _paint.SetStyle(Paint.Style.Fill);
         }
     }
 
-    private void DrawArm(Canvas canvas, float left, float top, float right, float bottom, GbaKeys key)
+    private void DrawButton(Canvas canvas, Control control)
     {
-        SetFill((_pressed & key) != 0);
-        float corner = _padRadius * 0.1f;
-        canvas.DrawRoundRect(_pad.X + left, _pad.Y + top, _pad.X + right, _pad.Y + bottom, corner, corner, _paint);
+        RectF bounds = control.Bounds;
+        SetColor((_pressed & control.Key) != 0 ? Ui.Good : Ui.Raised);
+        canvas.DrawRoundRect(bounds, bounds.Height() / 2, bounds.Height() / 2, _paint);
+        SetColor(Ui.Text);
+        _paint.TextSize = bounds.Height() * (control.Name.Length > 1 ? 0.42f : 0.5f);
+        canvas.DrawText(control.Name, control.X, control.Y - (_paint.Ascent() + _paint.Descent()) / 2, _paint);
     }
 
-    private void SetFill(bool pressed)
+    private void DrawPad(Canvas canvas, Control pad)
     {
-        _paint.Color = pressed ? Ui.Good : Ui.Raised;
-        _paint.Alpha = overlay ? 150 : 255;
+        float radius = pad.Width / 2, arm = radius * 0.36f, corner = radius * 0.1f;
+        DrawArm(-arm, -radius, arm, -arm, GbaKeys.Up);
+        DrawArm(-arm, arm, arm, radius, GbaKeys.Down);
+        DrawArm(-radius, -arm, -arm, arm, GbaKeys.Left);
+        DrawArm(arm, -arm, radius, arm, GbaKeys.Right);
+        SetColor(Ui.Raised);
+        canvas.DrawRect(pad.X - arm, pad.Y - arm, pad.X + arm, pad.Y + arm, _paint);
+
+        void DrawArm(float left, float top, float right, float bottom, GbaKeys key)
+        {
+            SetColor((_pressed & key) != 0 ? Ui.Good : Ui.Raised);
+            canvas.DrawRoundRect(pad.X + left, pad.Y + top, pad.X + right, pad.Y + bottom, corner, corner, _paint);
+        }
+    }
+
+    private void SetColor(Color color)
+    {
+        _paint.Color = color;
+        _paint.Alpha = (int)(Opacity * 255);
+    }
+
+    private sealed class Control(string name, GbaKeys key, float baseWidth, float baseHeight)
+    {
+        public string Name => name;
+        public GbaKeys Key => key;
+        public float X { get; set; }
+        public float Y { get; set; }
+        public float Scale { get; private set; } = 1;
+        public float Width => baseWidth * Scale;
+        public float Height => baseHeight * Scale;
+        public RectF Bounds => new(X - Width / 2, Y - Height / 2, X + Width / 2, Y + Height / 2);
+
+        /// <summary>Moves and resizes, keeping the whole control inside the area.</summary>
+        public void MoveTo(float x, float y, float scale, float areaWidth, float areaHeight)
+        {
+            float largest = Math.Min(ButtonLayout.LargestScale, Math.Min(areaWidth / baseWidth, areaHeight / baseHeight));
+            Scale = Math.Clamp(scale, Math.Min(ButtonLayout.SmallestScale, largest), largest);
+            X = Math.Clamp(x, Width / 2, Math.Max(Width / 2, areaWidth - Width / 2));
+            Y = Math.Clamp(y, Height / 2, Math.Max(Height / 2, areaHeight - Height / 2));
+        }
+
+        /// <summary>How far a point is outside the control, or 0 inside it.</summary>
+        public float DistanceTo(float x, float y)
+        {
+            float dx = Math.Max(0, Math.Abs(x - X) - Width / 2), dy = Math.Max(0, Math.Abs(y - Y) - Height / 2);
+            return MathF.Sqrt(dx * dx + dy * dy);
+        }
     }
 }
