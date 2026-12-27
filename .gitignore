@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+native/build/
+# Never commit games or saves.
+*.gba
+*.sav
+*.state

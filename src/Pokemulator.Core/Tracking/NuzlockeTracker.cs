@@ -1,0 +1,405 @@
+using Pokemulator.Core.Emerald;
+
+namespace Pokemulator.Core.Tracking;
+
+/// <summary>
+/// Turns a stream of game snapshots into a Nuzlocke record. Feed it a snapshot a few times a second;
+/// it compares each one with what it already knows.
+/// </summary>
+public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvider? clock = null)
+{
+    // The game rearranges the party while loading and during tag battles. Only trust what holds still.
+    private const int SamplesBeforeStarting = 15;
+    private const int SamplesBeforeReceiving = 15;
+    private const int SamplesBeforeDeath = 2;
+
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly Dictionary<string, int> _newPartyMembers = [];
+    private readonly Dictionary<string, int> _faintedSamples = [];
+    private int _startSamples;
+    private uint _candidateTrainer;
+    private Battle? _battle;
+    private bool _changed;
+
+    public NuzlockeRun? Run { get; private set; }
+
+    /// <summary>Raised for things worth telling the player about.</summary>
+    public event Action<RunEvent>? EventLogged;
+
+    /// <param name="readBoxes">Reads the PC. Only called when a run starts.</param>
+    public void Update(GameSnapshot game, Func<IReadOnlyList<Gen3Pokemon>> readBoxes)
+    {
+        if (!SelectRun(game, readBoxes))
+            return;
+
+        TrackBattle(game);
+        if (!IsExhibition(game))
+        {
+            TrackDeaths(game);
+            if (game.InOverworld)
+                TrackParty(game);
+        }
+        TrackBadges(game);
+        SaveIfChanged();
+    }
+
+    /// <summary>Records or undoes a death by hand.</summary>
+    public void SetDead(string key, bool dead)
+    {
+        if (Run?.Find(key) is not { } pokemon || pokemon.IsDead == dead)
+            return;
+        pokemon.IsDead = dead;
+        pokemon.DeathArea = null;
+        pokemon.KilledBySpecies = null;
+        pokemon.DeathForgiven = !dead;
+        Log(dead ? RunEventKind.Died : RunEventKind.Revived,
+            $"{pokemon.Nickname} was marked as {(dead ? "dead" : "alive")} by hand.");
+        SaveIfChanged();
+    }
+
+    /// <summary>Frees an area so its next wild Pokemon counts as the first encounter.</summary>
+    public void ClearEncounter(int area)
+    {
+        if (Run is null || Run.Encounters.RemoveAll(e => e.Area == area) == 0)
+            return;
+        _changed = true;
+        SaveIfChanged();
+    }
+
+    public void SetRules(bool dupesClause, bool shinyClause)
+    {
+        if (Run is null)
+            return;
+        Run.Rules.DupesClause = dupesClause;
+        Run.Rules.ShinyClause = shinyClause;
+        _changed = true;
+        SaveIfChanged();
+    }
+
+    private bool SelectRun(GameSnapshot game, Func<IReadOnlyList<Gen3Pokemon>> readBoxes)
+    {
+        if (Run?.TrainerId == game.TrainerId)
+            return true;
+
+        if (_candidateTrainer != game.TrainerId)
+        {
+            _candidateTrainer = game.TrainerId;
+            _startSamples = 0;
+        }
+
+        if (store.Load(game.TrainerId) is { } saved)
+        {
+            ResetWorkingState();
+            Run = saved;
+            return true;
+        }
+
+        // A new run begins once the player is walking around with a Pokemon.
+        bool ready = game.InOverworld && !game.PartyIsBorrowed && game.Party.Any(p => !p.IsEgg);
+        _startSamples = ready ? _startSamples + 1 : 0;
+        if (_startSamples < SamplesBeforeStarting)
+            return false;
+
+        ResetWorkingState();
+        Run = new NuzlockeRun
+        {
+            TrainerId = game.TrainerId,
+            PlayerName = game.PlayerName,
+            StartedAt = _clock.GetUtcNow(),
+            Badges = game.Badges,
+        };
+        Log(RunEventKind.RunStarted, $"Started tracking {game.PlayerName}'s run.");
+
+        IReadOnlyList<Gen3Pokemon> boxed = readBoxes();
+        bool isFreshStart = game.Badges == 0 && boxed.Count == 0 && game.Party.Count == 1;
+        PokemonOrigin origin = isFreshStart ? PokemonOrigin.Received : PokemonOrigin.BeforeTracking;
+        foreach (Gen3Pokemon pokemon in game.Party.Concat(boxed).Where(p => !p.IsEgg && Run.Find(p.Key) is null))
+            AddPokemon(pokemon, game.Area, origin);
+        return true;
+    }
+
+    private void ResetWorkingState()
+    {
+        _newPartyMembers.Clear();
+        _faintedSamples.Clear();
+        _battle = null;
+        _startSamples = 0;
+    }
+
+    private void TrackBattle(GameSnapshot game)
+    {
+        if (game.InBattle)
+        {
+            if (_battle is null)
+            {
+                _battle = new Battle(game.BattleTypes);
+                if (!IsExhibition(game))
+                    CheckForDeadPartyMembers(game);
+            }
+            if (_battle.IsWild && _battle.Wild is null && game.Enemy is { } enemy)
+                StartWildEncounter(_battle, enemy, game);
+            _battle.OpposingSpecies = game.Enemy?.Species ?? _battle.OpposingSpecies;
+            return;
+        }
+
+        if (_battle is not { } finished)
+        {
+            // The app closed mid-battle and the game went on without us seeing the result.
+            if (game.InOverworld && Run!.Encounters.Find(e => e.Status == EncounterStatus.InProgress) is { } abandoned)
+                Miss(abandoned);
+            return;
+        }
+
+        _battle = null;
+        if (finished.Wild is not null)
+            FinishWildEncounter(finished, game);
+        if (game.BattleOutcome == BattleOutcome.Lost
+            && (finished.Types & (BattleTypes.Exhibition | BattleTypes.FirstBattle)) == 0
+            && !game.PartyIsBorrowed && !Run!.HasFailed)
+        {
+            Run.HasFailed = true;
+            Log(RunEventKind.RunFailed, $"Whited out at {data.AreaName(game.Area)}. The run is over.");
+        }
+    }
+
+    private void StartWildEncounter(Battle battle, Gen3Pokemon enemy, GameSnapshot game)
+    {
+        battle.Wild = enemy;
+        battle.Area = game.Area;
+        string name = data.SpeciesName(enemy.Species);
+        string area = data.AreaName(game.Area);
+
+        if (Run!.EncounterIn(game.Area) is { } existing)
+        {
+            // The same Pokemon again means the app was restarted during this battle.
+            bool resumed = existing.PokemonKey == enemy.Key && existing.Status == EncounterStatus.InProgress;
+            battle.Verdict = resumed ? Verdict.Counts
+                : Run.Rules.ShinyClause && enemy.IsShiny ? Verdict.Shiny
+                : Verdict.AreaUsed;
+            return;
+        }
+
+        // Before the first Poke Balls there is nothing to catch with. The Safari Zone lends its own.
+        if (!game.HasPokeBalls && (game.BattleTypes & BattleTypes.Safari) == 0)
+        {
+            battle.Verdict = Verdict.NotStarted;
+            return;
+        }
+
+        if (Run.Rules.ShinyClause && enemy.IsShiny)
+        {
+            battle.Verdict = Verdict.Shiny;
+            Log(RunEventKind.EncounterSkipped, $"Shiny {name}! It can be caught without using {area}'s encounter.");
+            return;
+        }
+
+        if (Run.Rules.DupesClause && Run.Pokemon.Exists(p => data.SameEvolutionLine(p.Species, enemy.Species)))
+        {
+            battle.Verdict = Verdict.Duplicate;
+            Log(RunEventKind.EncounterSkipped, $"{name} is a duplicate, so {area} is still open.");
+            return;
+        }
+
+        battle.Verdict = Verdict.Counts;
+        AddEncounter(battle, EncounterStatus.InProgress);
+        Log(RunEventKind.Encounter, $"First encounter at {area}: {name}, level {enemy.Level}.");
+    }
+
+    private void FinishWildEncounter(Battle battle, GameSnapshot game)
+    {
+        Gen3Pokemon wild = battle.Wild!;
+        string name = data.SpeciesName(wild.Species);
+        string area = data.AreaName(battle.Area);
+        Encounter? encounter = Run!.EncounterIn(battle.Area);
+
+        if (game.BattleOutcome != BattleOutcome.Caught)
+        {
+            if (battle.Verdict == Verdict.Counts && encounter is not null)
+                Miss(encounter);
+            return;
+        }
+
+        if (Run.Find(wild.Key) is not null)
+            return;
+
+        switch (battle.Verdict)
+        {
+            case Verdict.Counts:
+                if (encounter is not null)
+                    encounter.Status = EncounterStatus.Caught;
+                AddPokemon(wild, battle.Area, PokemonOrigin.Caught);
+                break;
+            case Verdict.Shiny:
+                AddPokemon(wild, battle.Area, PokemonOrigin.ShinyClause);
+                break;
+            case Verdict.Duplicate:
+            case Verdict.NotStarted:
+                // Choosing to catch it makes it the area's encounter.
+                AddEncounter(battle, EncounterStatus.Caught);
+                AddPokemon(wild, battle.Area, PokemonOrigin.Caught);
+                break;
+            case Verdict.AreaUsed:
+                AddPokemon(wild, battle.Area, PokemonOrigin.RuleBreak);
+                Log(RunEventKind.RuleBroken, $"Caught {name}, but {area}'s encounter was already used.");
+                break;
+        }
+    }
+
+    private void Miss(Encounter encounter)
+    {
+        encounter.Status = EncounterStatus.Missed;
+        Log(RunEventKind.Missed, $"Missed {data.SpeciesName(encounter.Species)} at {data.AreaName(encounter.Area)}.");
+    }
+
+    private void CheckForDeadPartyMembers(GameSnapshot game)
+    {
+        foreach (Gen3Pokemon member in game.Party)
+        {
+            if (member.Hp > 0 && Run!.Find(member.Key) is { IsDead: true } dead)
+                Log(RunEventKind.RuleBroken, $"{dead.Nickname} is dead but went into battle with your party.");
+        }
+    }
+
+    private void TrackDeaths(GameSnapshot game)
+    {
+        foreach (Gen3Pokemon member in game.Party)
+        {
+            if (Run!.Find(member.Key) is not { } pokemon)
+                continue;
+
+            if (member.Hp > 0)
+            {
+                _faintedSamples.Remove(member.Key);
+                if (pokemon.DeathForgiven)
+                {
+                    pokemon.DeathForgiven = false;
+                    _changed = true;
+                }
+                continue;
+            }
+
+            if (pokemon.IsDead || pokemon.DeathForgiven || member.MaxHp == 0)
+                continue;
+
+            int samples = _faintedSamples.GetValueOrDefault(member.Key) + 1;
+            _faintedSamples[member.Key] = samples;
+            if (samples < SamplesBeforeDeath)
+                continue;
+
+            pokemon.IsDead = true;
+            pokemon.Level = member.Level;
+            pokemon.DeathArea = game.Area;
+            pokemon.KilledBySpecies = game.InBattle ? _battle?.OpposingSpecies : null;
+            string killer = pokemon.KilledBySpecies is { } species ? $" against {data.SpeciesName(species)}" : "";
+            Log(RunEventKind.Died, $"{pokemon.Nickname} died at {data.AreaName(game.Area)}{killer}.");
+        }
+    }
+
+    private void TrackParty(GameSnapshot game)
+    {
+        foreach (string key in _newPartyMembers.Keys.Where(key => !game.Party.Any(p => p.Key == key)).ToList())
+            _newPartyMembers.Remove(key);
+
+        foreach (Gen3Pokemon member in game.Party.Where(p => !p.IsEgg))
+        {
+            if (Run!.Find(member.Key) is { } known)
+            {
+                if ((known.Species, known.Level, known.Nickname) == (member.Species, member.Level, member.Nickname))
+                    continue;
+                known.Species = member.Species;
+                known.Level = member.Level;
+                known.Nickname = member.Nickname;
+                _changed = true;
+                continue;
+            }
+
+            int samples = _newPartyMembers.GetValueOrDefault(member.Key) + 1;
+            _newPartyMembers[member.Key] = samples;
+            if (samples < SamplesBeforeReceiving)
+                continue;
+            _newPartyMembers.Remove(member.Key);
+            AddPokemon(member, game.Area, PokemonOrigin.Received);
+        }
+    }
+
+    private void TrackBadges(GameSnapshot game)
+    {
+        if (game.Badges == Run!.Badges)
+            return;
+        // Fewer badges means the player went back to an older save, which is not news.
+        bool earned = game.Badges > Run.Badges;
+        Run.Badges = game.Badges;
+        _changed = true;
+        if (earned)
+            Log(RunEventKind.BadgeEarned, $"Earned badge {game.Badges} of 8.");
+    }
+
+    private void AddEncounter(Battle battle, EncounterStatus status) => Run!.Encounters.Add(new Encounter
+    {
+        Area = battle.Area,
+        PokemonKey = battle.Wild!.Key,
+        Species = battle.Wild.Species,
+        Level = battle.Wild.Level,
+        IsShiny = battle.Wild.IsShiny,
+        Status = status,
+    });
+
+    private void AddPokemon(Gen3Pokemon pokemon, int area, PokemonOrigin origin)
+    {
+        Run!.Pokemon.Add(new TrackedPokemon
+        {
+            Key = pokemon.Key,
+            Species = pokemon.Species,
+            Nickname = pokemon.Nickname,
+            Level = pokemon.Level,
+            Area = area,
+            Origin = origin,
+            IsShiny = pokemon.IsShiny,
+        });
+        _changed = true;
+
+        string name = data.SpeciesName(pokemon.Species);
+        if (origin is PokemonOrigin.Caught or PokemonOrigin.ShinyClause)
+            Log(RunEventKind.Caught, $"Caught {name} at {data.AreaName(area)}.");
+        else if (origin == PokemonOrigin.Received)
+            Log(RunEventKind.Received, $"Received {name} at {data.AreaName(area)}.");
+    }
+
+    private void Log(RunEventKind kind, string text)
+    {
+        var entry = new RunEvent(_clock.GetUtcNow(), kind, text);
+        Run!.Events.Add(entry);
+        _changed = true;
+        EventLogged?.Invoke(entry);
+    }
+
+    private void SaveIfChanged()
+    {
+        if (!_changed || Run is null)
+            return;
+        store.Save(Run);
+        _changed = false;
+    }
+
+    private static bool IsExhibition(GameSnapshot game) =>
+        game.PartyIsBorrowed || (game.InBattle && (game.BattleTypes & BattleTypes.Exhibition) != 0);
+
+    private enum Verdict
+    {
+        Counts,
+        Shiny,
+        Duplicate,
+        AreaUsed,
+        NotStarted,
+    }
+
+    private sealed class Battle(BattleTypes types)
+    {
+        public BattleTypes Types => types;
+        public bool IsWild => (types & BattleTypes.NotWild) == 0;
+        public Gen3Pokemon? Wild { get; set; }
+        public Verdict Verdict { get; set; }
+        public int Area { get; set; }
+        public int? OpposingSpecies { get; set; }
+    }
+}

@@ -1,0 +1,142 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using Pokemulator.Core.Emulation;
+using A = Pokemulator.Core.Emerald.EmeraldAddresses;
+
+namespace Pokemulator.Core.Emerald;
+
+/// <summary>Reads game state out of a running copy of Pokemon Emerald (USA).</summary>
+public sealed class EmeraldReader
+{
+    private const int PartySlots = 6;
+
+    private readonly IGameMemory _memory;
+
+    private EmeraldReader(IGameMemory memory)
+    {
+        _memory = memory;
+        Data = EmeraldData.Load(memory);
+    }
+
+    /// <summary>Names and evolutions, read from the player's own ROM.</summary>
+    public EmeraldData Data { get; }
+
+    /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
+    public static EmeraldReader? TryCreate(IGameMemory memory)
+    {
+        Span<byte> code = stackalloc byte[4];
+        memory.Read(A.GameCode, code);
+        if (!code.SequenceEqual("BPEE"u8) || memory.ReadU8(A.Revision) != 0)
+            return null;
+
+        // ROM hacks often keep Emerald's game code but move everything. Check a table is where we expect.
+        // A whole-file hash would be stricter, but would reject every randomised ROM. Ignore case because
+        // the Universal Pokemon Randomizer has an option that rewrites names as "Bulbasaur".
+        Span<byte> name = stackalloc byte[A.SpeciesNameLength];
+        memory.Read(A.SpeciesNames + A.SpeciesNameLength, name);
+        return Gen3Text.Decode(name).Equals("BULBASAUR", StringComparison.OrdinalIgnoreCase) ? new EmeraldReader(memory) : null;
+    }
+
+    /// <summary>Returns null while no save is loaded or the game is part way through updating its data.</summary>
+    public GameSnapshot? Read()
+    {
+        uint save1 = _memory.ReadU32(A.SaveBlock1Pointer);
+        uint save2 = _memory.ReadU32(A.SaveBlock2Pointer);
+        if (!IsWorkRam(save1) || !IsWorkRam(save2))
+            return null;
+
+        uint trainerId = _memory.ReadU32(save2 + A.TrainerId);
+        if (trainerId == 0)
+            return null;
+
+        if (ReadParty() is not { } party)
+            return null;
+
+        bool inBattle = (_memory.ReadU8(A.MainInBattle) & 0b10) != 0;
+        int area = _memory.ReadU8(A.MapHeaderSection);
+        Span<byte> name = stackalloc byte[A.PlayerNameLength];
+        _memory.Read(save2 + A.PlayerName, name);
+
+        return new GameSnapshot
+        {
+            TrainerId = trainerId,
+            PlayerName = Gen3Text.Decode(name),
+            Area = area,
+            InOverworld = !inBattle && _memory.ReadU32(A.MainCallback2) == A.OverworldCallback,
+            InBattle = inBattle,
+            BattleTypes = (BattleTypes)_memory.ReadU32(A.BattleTypeFlags),
+            BattleOutcome = (BattleOutcome)_memory.ReadU8(A.BattleOutcome),
+            PartyIsBorrowed = area == A.BattleFrontierArea
+                || A.IsBattleTent(_memory.ReadU8(save1 + A.MapGroup), _memory.ReadU8(save1 + A.MapNumber)),
+            Party = party,
+            Enemy = inBattle ? ReadPokemon(A.EnemyParty, Gen3Pokemon.PartySize) : null,
+            Badges = CountBadges(save1),
+            HasPokeBalls = HasPokeBalls(save1),
+        };
+    }
+
+    /// <summary>Everything in the PC. Slow enough that it should not run every frame.</summary>
+    public IReadOnlyList<Gen3Pokemon> ReadBoxes()
+    {
+        uint storage = _memory.ReadU32(A.PokemonStoragePointer);
+        if (!IsWorkRam(storage))
+            return [];
+
+        var boxed = new List<Gen3Pokemon>();
+        for (uint slot = 0; slot < A.BoxSlots; slot++)
+        {
+            if (ReadPokemon(storage + A.Boxes + slot * Gen3Pokemon.BoxSize, Gen3Pokemon.BoxSize) is { } pokemon)
+                boxed.Add(pokemon);
+        }
+        return boxed;
+    }
+
+    private List<Gen3Pokemon>? ReadParty()
+    {
+        var party = new List<Gen3Pokemon>(PartySlots);
+        Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
+        for (uint slot = 0; slot < PartySlots; slot++)
+        {
+            _memory.Read(A.PlayerParty + slot * Gen3Pokemon.PartySize, data);
+            if (Gen3Pokemon.IsEmpty(data))
+                continue;
+            if (!Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon))
+            {
+                // The game clears a slot without zeroing every byte, leaving species 0.
+                if (IsClearedSlot(data))
+                    continue;
+                return null;
+            }
+            party.Add(pokemon!);
+        }
+        return party;
+    }
+
+    private static bool IsClearedSlot(ReadOnlySpan<byte> data) =>
+        BinaryPrimitives.ReadUInt64LittleEndian(data) == 0; // No personality and no trainer.
+
+    private Gen3Pokemon? ReadPokemon(uint address, int size)
+    {
+        Span<byte> data = stackalloc byte[size];
+        _memory.Read(address, data);
+        return !Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
+    }
+
+    private int CountBadges(uint save1)
+    {
+        ushort flags = _memory.ReadU16(save1 + A.Flags + A.FirstBadgeFlag / 8);
+        return BitOperations.PopCount((uint)(flags >> (A.FirstBadgeFlag % 8)) & 0xFF);
+    }
+
+    private bool HasPokeBalls(uint save1)
+    {
+        for (uint slot = 0; slot < A.PokeBallsPocketSlots; slot++)
+        {
+            if (_memory.ReadU16(save1 + A.PokeBallsPocket + slot * 4) != 0)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsWorkRam(uint address) => address is >= 0x02000000 and < 0x02040000;
+}

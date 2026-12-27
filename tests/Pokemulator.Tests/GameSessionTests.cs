@@ -1,0 +1,130 @@
+using System.Runtime.InteropServices;
+using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Tracking;
+using static Pokemulator.Tests.FakeEmeraldRom;
+
+namespace Pokemulator.Tests;
+
+/// <summary>Runs the fake Emerald on the real mGBA core, so memory addresses are exercised end to end.</summary>
+public sealed class GameSessionTests : IDisposable
+{
+    private const uint Player = 0x1234ABCD;
+    private readonly string _directory = Directory.CreateTempSubdirectory("pokemulator").FullName;
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Tracks_a_playthrough_on_the_real_core(bool randomised)
+    {
+        RequireCore();
+        FakeEmeraldRom rom = DemoGame.Create(randomised);
+
+        using var session = new GameSession(rom.Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 1100);
+
+        NuzlockeRun run = session.Tracker!.Run!;
+        Assert.Equal("JOSH", run.PlayerName);
+        Assert.Equal(1, run.Badges);
+        Assert.Equal(
+            [(Route101, EncounterStatus.Caught), (Route102, EncounterStatus.Missed)],
+            run.Encounters.Select(e => (e.Area, e.Status)));
+        Assert.Equal(["Biter", "Boxed", "Muddy"], run.Pokemon.Select(p => p.Nickname).Order(StringComparer.Ordinal));
+        TrackedPokemon dead = Assert.Single(run.Pokemon, p => p.IsDead);
+        Assert.Equal(("Biter", Route102, Zigzagoon), (dead.Nickname, dead.DeathArea, dead.KilledBySpecies));
+        Assert.True(File.Exists(Path.Combine(_directory, "runs", "run-1234ABCD.json")));
+    }
+
+    [SkippableFact]
+    public void Draws_plays_sound_and_reads_the_buttons()
+    {
+        RequireCore();
+        using var emulator = new GbaEmulator(new FakeEmeraldRom().Save(_directory), Path.Combine(_directory, "a.sav"));
+        var samples = new short[8192];
+        int total = 0;
+        bool heard = false;
+        for (int i = 0; i < 320; i++)
+        {
+            emulator.RunFrame(GbaKeys.Start);
+            int count = emulator.ReadAudio(samples);
+            total += count / 2;
+            heard |= samples.AsSpan(0, count).ContainsAnyExcept((short)0);
+        }
+
+        var pixels = new int[GbaEmulator.Width * GbaEmulator.Height];
+        Marshal.Copy(emulator.VideoBuffer, pixels, 0, pixels.Length);
+        Assert.All(pixels, p => Assert.Equal(0xFF, (byte)(p >> 24)));
+        int Pixel(int button) => pixels[80 * GbaEmulator.Width + button * 24 + 12] & 0xFFFFFF;
+        Assert.True(Pixel(3) >= 0xF8F8F8); // Start is held and lights up,
+        Assert.True(Pixel(0) < 0xF8F8F8); // A is not.
+
+        Assert.True(heard);
+        Assert.InRange(total / (320 / GbaEmulator.FramesPerSecond), 32000, 33500);
+    }
+
+    [SkippableFact]
+    public void Battery_saves_persist_and_a_suspend_state_is_used_once()
+    {
+        RequireCore();
+        string rom = DemoGame.Create(false).Save(_directory);
+        string save = Path.Combine(_directory, GameSession.SaveFileName);
+        string suspend = Path.Combine(_directory, "suspend.state");
+
+        using (var session = new GameSession(rom, _directory, new NoAudio()) { Keys = GbaKeys.A })
+        {
+            RunFrames(session, 300);
+            session.Pause();
+            Assert.True(File.Exists(suspend));
+        }
+        Assert.Equal(128 * 1024, new FileInfo(save).Length / 1024 * 1024);
+        Assert.Equal(0x42, File.ReadAllBytes(save)[0]);
+
+        // The game continues from where it was: the save is already loaded, long before the script would load it.
+        using (var session = new GameSession(rom, _directory, new NoAudio()))
+        {
+            Assert.False(File.Exists(suspend));
+            RunFrames(session, 8);
+            Assert.Equal(Player, session.Latest!.TrainerId);
+        }
+        Assert.Equal(0x42, File.ReadAllBytes(save)[0]);
+    }
+
+    [SkippableFact]
+    public void Rejects_files_that_are_not_gba_games()
+    {
+        RequireCore();
+        string path = Path.Combine(_directory, "notes.gba");
+        File.WriteAllText(path, new string('x', 1000));
+        Assert.Throws<InvalidDataException>(() => new GameSession(path, _directory, new NoAudio()));
+    }
+
+    private static void RunFrames(GameSession session, int count)
+    {
+        using var done = new ManualResetEventSlim();
+        Exception? error = null;
+        int frames = 0;
+        void OnFrame(nint _)
+        {
+            if (Interlocked.Increment(ref frames) >= count)
+                done.Set();
+        }
+        session.FrameReady += OnFrame;
+        session.Crashed += e => { error = e; done.Set(); };
+        session.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "The game stopped producing frames.");
+        session.Pause();
+        session.FrameReady -= OnFrame;
+        Assert.Null(error);
+    }
+
+    private static void RequireCore() => Skip.IfNot(
+        NativeLibrary.TryLoad("nuzcore", typeof(GbaEmulator).Assembly, null, out _),
+        "libnuzcore has not been built for this computer. See the README.");
+
+    private sealed class NoAudio : IAudioSink
+    {
+        public void Write(ReadOnlySpan<short> stereoSamples) { }
+    }
+}

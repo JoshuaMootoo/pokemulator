@@ -1,0 +1,345 @@
+using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Tracking;
+using static Pokemulator.Tests.FakeEmeraldRom;
+
+namespace Pokemulator.Tests;
+
+/// <summary>Drives the tracker with hand-made snapshots, without an emulator.</summary>
+public sealed class NuzlockeTrackerTests : IDisposable
+{
+    private const uint Player = 0x1234ABCD;
+
+    private readonly string _directory = Directory.CreateTempSubdirectory("pokemulator").FullName;
+    private readonly EmeraldData _data;
+    private readonly Gen3Pokemon _starter = Pokemon(100, Mudkip, "Muddy");
+    private NuzlockeTracker _tracker;
+
+    public NuzlockeTrackerTests()
+    {
+        var rom = new FakeEmeraldRom();
+        _data = EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory))))!.Data;
+        _tracker = NewTracker();
+    }
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private NuzlockeRun Run => _tracker.Run!;
+
+    [Fact]
+    public void Starts_a_run_once_the_player_has_a_pokemon()
+    {
+        Send(Walking(Littleroot) with { Party = [] }, 40);
+        Assert.Null(_tracker.Run);
+
+        Send(Walking(Littleroot, _starter), 40);
+        Assert.Equal(PokemonOrigin.Received, Assert.Single(Run.Pokemon).Origin);
+        Assert.Empty(Run.Encounters);
+    }
+
+    [Fact]
+    public void Joining_an_existing_save_also_records_the_boxes()
+    {
+        Gen3Pokemon boxed = Pokemon(7, Pikachu, "Sparky");
+        for (int i = 0; i < 40; i++)
+            _tracker.Update(Walking(Route103, _starter) with { Badges = 3 }, () => [boxed]);
+
+        Assert.Equal(2, Run.Pokemon.Count);
+        Assert.All(Run.Pokemon, p => Assert.Equal(PokemonOrigin.BeforeTracking, p.Origin));
+        Assert.DoesNotContain(Run.Events, e => e.Kind == RunEventKind.BadgeEarned);
+    }
+
+    [Fact]
+    public void Records_a_catch_as_the_areas_encounter()
+    {
+        Begin();
+        Gen3Pokemon wild = Pokemon(200, Poochyena, "POOCHYENA", level: 3);
+        Fight(wild, Route101, BattleOutcome.Caught);
+
+        Encounter encounter = Assert.Single(Run.Encounters);
+        Assert.Equal((Route101, EncounterStatus.Caught), (encounter.Area, encounter.Status));
+        Assert.Equal(PokemonOrigin.Caught, Run.Find(wild.Key)!.Origin);
+
+        Send(Walking(Route101, _starter, wild), 40); // Joining the party must not add it twice.
+        Assert.Equal(2, Run.Pokemon.Count);
+    }
+
+    [Theory]
+    [InlineData(BattleOutcome.Won)]
+    [InlineData(BattleOutcome.Ran)]
+    [InlineData(BattleOutcome.PokemonFled)]
+    public void Anything_but_a_catch_misses_the_encounter(BattleOutcome outcome)
+    {
+        Begin();
+        Fight(Pokemon(200, Poochyena, "X"), Route101, outcome);
+        Assert.Equal(EncounterStatus.Missed, Assert.Single(Run.Encounters).Status);
+    }
+
+    [Fact]
+    public void Flags_a_second_catch_in_the_same_area()
+    {
+        Begin();
+        Fight(Pokemon(200, Poochyena, "X"), Route101, BattleOutcome.Won);
+        Gen3Pokemon second = Pokemon(201, Wurmple, "Y");
+        Fight(second, Route101, BattleOutcome.Caught);
+
+        Assert.Equal(Poochyena, Assert.Single(Run.Encounters).Species);
+        Assert.Equal(PokemonOrigin.RuleBreak, Run.Find(second.Key)!.Origin);
+        Assert.Contains(Run.Events, e => e.Kind == RunEventKind.RuleBroken);
+    }
+
+    [Fact]
+    public void Encounters_before_the_first_poke_balls_do_not_count()
+    {
+        Begin();
+        Fight(Pokemon(200, Poochyena, "X"), Route101, BattleOutcome.Won, balls: false);
+        Assert.Empty(Run.Encounters);
+        Fight(Pokemon(201, Wurmple, "Y"), Route101, BattleOutcome.Won);
+        Assert.Equal(Wurmple, Assert.Single(Run.Encounters).Species);
+    }
+
+    [Theory]
+    [InlineData(BattleTypes.Trainer)]
+    [InlineData(BattleTypes.FirstBattle)]
+    [InlineData(BattleTypes.WallyTutorial)]
+    public void Scripted_and_trainer_battles_are_not_encounters(BattleTypes types)
+    {
+        Begin();
+        Fight(Pokemon(200, Zigzagoon, "X"), Route101, BattleOutcome.Won, types);
+        Assert.Empty(Run.Encounters);
+    }
+
+    [Fact]
+    public void Dupes_clause_keeps_the_area_open()
+    {
+        Begin();
+        Fight(Pokemon(200, Marshtomp, "X"), Route101, BattleOutcome.Won);
+        Assert.Empty(Run.Encounters);
+        Fight(Pokemon(201, Wurmple, "Y"), Route101, BattleOutcome.Caught);
+        Assert.Equal(Wurmple, Assert.Single(Run.Encounters).Species);
+    }
+
+    [Fact]
+    public void Dupes_clause_can_be_turned_off()
+    {
+        Begin();
+        _tracker.SetRules(dupesClause: false, shinyClause: true);
+        Fight(Pokemon(200, Marshtomp, "X"), Route101, BattleOutcome.Won);
+        Assert.Single(Run.Encounters);
+    }
+
+    [Fact]
+    public void Shinies_are_extra()
+    {
+        Begin();
+        Fight(Pokemon(200, Poochyena, "X"), Route101, BattleOutcome.Won);
+        Gen3Pokemon shiny = Pokemon((Player >> 16) ^ (Player & 0xFFFF), Wurmple, "Y");
+        Assert.True(shiny.IsShiny);
+        Fight(shiny, Route101, BattleOutcome.Caught);
+
+        Assert.Equal(PokemonOrigin.ShinyClause, Run.Find(shiny.Key)!.Origin);
+        Assert.DoesNotContain(Run.Events, e => e.Kind == RunEventKind.RuleBroken);
+    }
+
+    [Fact]
+    public void Records_deaths_and_who_caused_them()
+    {
+        Begin();
+        Gen3Pokemon enemy = Pokemon(900, Zigzagoon, "X");
+        Send(Battling(enemy, Route103, BattleTypes.Trainer, _starter), 3);
+        Send(Battling(enemy, Route103, BattleTypes.Trainer, _starter with { Hp = 0 }), 1);
+        Assert.Equal(0, Run.DeathCount); // One sample could be a half-finished write.
+        Send(Battling(enemy, Route103, BattleTypes.Trainer, _starter with { Hp = 0 }), 1);
+
+        TrackedPokemon dead = Assert.Single(Run.Pokemon);
+        Assert.True(dead.IsDead);
+        Assert.Equal((Route103, Zigzagoon), (dead.DeathArea, dead.KilledBySpecies));
+    }
+
+    [Fact]
+    public void Reviving_in_game_does_not_undo_a_death_and_using_it_is_flagged()
+    {
+        Begin();
+        Send(Walking(Route101, _starter with { Hp = 0 }), 3); // Poison
+        Send(Walking(Route101, _starter), 3);
+        Assert.Equal(1, Run.DeathCount);
+
+        Fight(Pokemon(900, Zigzagoon, "X"), Route101, BattleOutcome.Won, BattleTypes.Trainer);
+        Assert.Single(Run.Events, e => e.Kind == RunEventKind.RuleBroken);
+    }
+
+    [Fact]
+    public void A_death_undone_by_hand_is_not_recorded_again_until_it_faints_again()
+    {
+        Begin();
+        Send(Walking(Route101, _starter with { Hp = 0 }), 3);
+        _tracker.SetDead(_starter.Key, false);
+        Send(Walking(Route101, _starter with { Hp = 0 }), 10);
+        Assert.Equal(0, Run.DeathCount);
+
+        Send(Walking(Route101, _starter), 3);
+        Send(Walking(Route101, _starter with { Hp = 0 }), 3);
+        Assert.Equal(1, Run.DeathCount);
+    }
+
+    [Fact]
+    public void Battle_facilities_do_not_kill_or_add_pokemon()
+    {
+        Begin();
+        Gen3Pokemon rental = Pokemon(5, Pikachu, "Rental");
+        GameSnapshot frontier = Walking(BattleFrontier, rental) with { PartyIsBorrowed = true };
+        Send(frontier, 40);
+        Send(Battling(rental, BattleFrontier, BattleTypes.Trainer | BattleTypes.Factory, _starter with { Hp = 0 })
+            with { PartyIsBorrowed = true }, 5);
+        Send(frontier with { BattleOutcome = BattleOutcome.Lost }, 5);
+
+        Assert.Single(Run.Pokemon);
+        Assert.Equal(0, Run.DeathCount);
+        Assert.False(Run.HasFailed);
+    }
+
+    [Fact]
+    public void A_partners_pokemon_seen_briefly_are_not_added()
+    {
+        Begin();
+        Send(Walking(Route101, _starter, Pokemon(5, Pikachu, "Partner")), 5);
+        Send(Walking(Route101, _starter), 40);
+        Assert.Single(Run.Pokemon);
+    }
+
+    [Fact]
+    public void Whiting_out_fails_the_run()
+    {
+        Begin();
+        Fight(Pokemon(900, Zigzagoon, "X"), Route103, BattleOutcome.Lost, BattleTypes.Trainer);
+        Assert.True(Run.HasFailed);
+    }
+
+    [Fact]
+    public void Evolving_updates_the_same_pokemon()
+    {
+        Begin();
+        Send(Walking(Route101, _starter with { Species = Marshtomp, Level = 16 }), 3);
+        TrackedPokemon pokemon = Assert.Single(Run.Pokemon);
+        Assert.Equal((Marshtomp, 16), (pokemon.Species, pokemon.Level));
+    }
+
+    [Fact]
+    public void Eggs_are_added_when_they_hatch()
+    {
+        Begin();
+        Gen3Pokemon egg = Pokemon(50, Pikachu, "EGG") with { IsEgg = true };
+        Send(Walking(Route101, _starter, egg), 40);
+        Assert.Single(Run.Pokemon);
+        Send(Walking(Route102, _starter, egg with { IsEgg = false }), 40);
+        Assert.Equal(Route102, Run.Find(egg.Key)!.Area);
+    }
+
+    [Fact]
+    public void Survives_the_app_closing_mid_battle()
+    {
+        Begin();
+        Gen3Pokemon wild = Pokemon(200, Poochyena, "X");
+        Send(Battling(wild, Route101, BattleTypes.None, _starter), 3);
+
+        _tracker = NewTracker();
+        Send(Battling(wild, Route101, BattleTypes.None, _starter), 3);
+        Send(Walking(Route101, _starter) with { BattleOutcome = BattleOutcome.Caught }, 3);
+
+        Assert.Equal(EncounterStatus.Caught, Assert.Single(Run.Encounters).Status);
+        Assert.NotNull(Run.Find(wild.Key));
+    }
+
+    [Fact]
+    public void Each_save_has_its_own_run()
+    {
+        Begin();
+        Send(Walking(Littleroot, _starter) with { TrainerId = 99 }, 40);
+        Assert.Equal(99u, Run.TrainerId);
+        Send(Walking(Littleroot, _starter), 1);
+        Assert.Equal(Player, Run.TrainerId);
+    }
+
+    [Fact]
+    public void Clearing_an_encounter_reopens_the_area()
+    {
+        Begin();
+        Fight(Pokemon(200, Poochyena, "X"), Route101, BattleOutcome.Won);
+        _tracker.ClearEncounter(Route101);
+        Fight(Pokemon(201, Wurmple, "Y"), Route101, BattleOutcome.Won);
+        Assert.Equal(Wurmple, Assert.Single(Run.Encounters).Species);
+    }
+
+    [Fact]
+    public void Randomised_evolutions_decide_what_is_a_duplicate()
+    {
+        var rom = new FakeEmeraldRom(lowerCaseNames: true);
+        rom.SetEvolution(Zigzagoon, 0, Pikachu);
+        rom.SetEvolution(Pikachu, 0, Zigzagoon); // A loop, which the randomiser can produce.
+        rom.SetEvolution(Mudkip, 0, Poochyena);
+        EmeraldData data = EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "random.gba"))))!.Data;
+
+        Assert.True(data.SameEvolutionLine(Pikachu, Zigzagoon));
+        Assert.True(data.SameEvolutionLine(Poochyena, Mudkip));
+        Assert.False(data.SameEvolutionLine(Mudkip, Marshtomp));
+        Assert.True(data.SameEvolutionLine(Silcoon, Cascoon));
+        Assert.Equal("Mudkip", data.SpeciesName(Mudkip));
+    }
+
+    [Theory]
+    [InlineData(0xAF, (byte)'J')] // Japanese
+    [InlineData(0xBC, 1)] // Another revision
+    public void Refuses_games_with_another_layout(int offset, byte value)
+    {
+        var rom = new FakeEmeraldRom();
+        rom.SetHeaderByte(offset, value);
+        Assert.Null(EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "other.gba")))));
+    }
+
+    private NuzlockeTracker NewTracker() => new(_data, new RunStore(Path.Combine(_directory, "runs")));
+
+    private void Begin() => Send(Walking(Littleroot, _starter), 40);
+
+    private void Fight(Gen3Pokemon enemy, int area, BattleOutcome outcome, BattleTypes types = BattleTypes.None, bool balls = true)
+    {
+        Send(Battling(enemy, area, types, _starter) with { HasPokeBalls = balls }, 3);
+        Send(Walking(area, _starter) with { BattleOutcome = outcome, BattleTypes = types, HasPokeBalls = balls }, 3);
+    }
+
+    private void Send(GameSnapshot snapshot, int times)
+    {
+        for (int i = 0; i < times; i++)
+            _tracker.Update(snapshot, () => []);
+    }
+
+    private static GameSnapshot Walking(int area, params Gen3Pokemon[] party) => new()
+    {
+        TrainerId = Player,
+        PlayerName = "JOSH",
+        Area = area,
+        InOverworld = true,
+        HasPokeBalls = true,
+        Party = party,
+    };
+
+    private static GameSnapshot Battling(Gen3Pokemon enemy, int area, BattleTypes types, params Gen3Pokemon[] party) =>
+        Walking(area, party) with { InOverworld = false, InBattle = true, BattleTypes = types, Enemy = enemy };
+
+    private static Gen3Pokemon Pokemon(uint personality, int species, string nickname, int level = 5) => new()
+    {
+        Personality = personality,
+        OriginalTrainerId = Player,
+        Species = species,
+        Nickname = nickname,
+        IsEgg = false,
+        Level = level,
+        Hp = 20,
+        MaxHp = 20,
+    };
+
+    private sealed class RomMemory(byte[] rom) : IGameMemory
+    {
+        public void Read(uint address, Span<byte> destination) =>
+            rom.AsSpan((int)(address - 0x08000000), destination.Length).CopyTo(destination);
+    }
+}
