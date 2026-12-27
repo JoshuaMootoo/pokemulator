@@ -8,3 +8,6 @@ native/build/
 *.gba
 *.sav
 *.state
+# Never commit signing keys.
+*.keystore
+*.jks

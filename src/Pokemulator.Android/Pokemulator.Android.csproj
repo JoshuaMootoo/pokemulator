@@ -11,6 +11,14 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
   </PropertyGroup>
+  <!-- Release signing. The keystore and password stay outside the repository; see the README. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(POKEMULATOR_KEYSTORE)' != ''">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(POKEMULATOR_KEYSTORE)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>$(POKEMULATOR_KEY_ALIAS)</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>env:POKEMULATOR_KEYSTORE_PASSWORD</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>env:POKEMULATOR_KEYSTORE_PASSWORD</AndroidSigningKeyPass>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Pokemulator.Core/Pokemulator.Core.csproj" />
     <AndroidAsset Include="../../THIRD_PARTY_NOTICES.md" Link="Assets/THIRD_PARTY_NOTICES.md" />

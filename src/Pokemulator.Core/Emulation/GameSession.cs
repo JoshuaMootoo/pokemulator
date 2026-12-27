@@ -27,6 +27,7 @@ public sealed class GameSession : IDisposable
     private volatile bool _stopping;
     private volatile uint _keys;
     private int _frame;
+    private int _waiting;
 
     /// <param name="directory">Holds this game's battery save, suspend state and run records.</param>
     public GameSession(string romPath, string directory, IAudioSink audio)
@@ -92,8 +93,16 @@ public sealed class GameSession : IDisposable
     /// <summary>Runs an action between frames, when tracker data is safe to read or change.</summary>
     public void Synchronized(Action action)
     {
-        lock (_gate)
-            action();
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+            lock (_gate)
+                action();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
     }
 
     public void Dispose()
@@ -136,12 +145,13 @@ public sealed class GameSession : IDisposable
 
     private void RunFrame()
     {
+        // Playing one frame's audio for every few frames run is what makes fast forward fast.
         int written = 0;
-        lock (_gate)
+        int frames = FastForward ? FastForwardSpeed : 1;
+        for (int i = 0; i < frames; i++)
         {
-            // Playing one frame's audio for every few frames run is what makes fast forward fast.
-            int frames = FastForward ? FastForwardSpeed : 1;
-            for (int i = 0; i < frames; i++)
+            LetOthersIn();
+            lock (_gate)
             {
                 _emulator.RunFrame(Keys);
                 written = _emulator.ReadAudio(_samples);
@@ -151,6 +161,16 @@ public sealed class GameSession : IDisposable
         }
         FrameReady?.Invoke(_emulator.VideoBuffer);
         _audio.Write(_samples.AsSpan(0, written));
+    }
+
+    /// <summary>
+    /// On a slow phone this thread barely rests between frames, and would keep retaking the lock before the
+    /// screen gets a turn. Stand aside while anyone is waiting.
+    /// </summary>
+    private void LetOthersIn()
+    {
+        while (Volatile.Read(ref _waiting) > 0)
+            Thread.Sleep(1);
     }
 
     private void TakeSnapshot()

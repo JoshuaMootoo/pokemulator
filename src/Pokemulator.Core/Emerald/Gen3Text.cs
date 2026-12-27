@@ -6,14 +6,19 @@ namespace Pokemulator.Core.Emerald;
 public static class Gen3Text
 {
     private const byte Terminator = 0xFF;
+    private const byte Placeholder = 0xFD; // The next byte picks a word to insert, such as the rival's name.
 
     public static string Decode(ReadOnlySpan<byte> bytes)
     {
         var text = new StringBuilder(bytes.Length);
-        foreach (byte value in bytes)
+        for (int i = 0; i < bytes.Length && bytes[i] != Terminator; i++)
         {
-            if (value == Terminator)
-                break;
+            byte value = bytes[i];
+            if (value == Placeholder)
+            {
+                i++;
+                continue;
+            }
             text.Append(value switch
             {
                 0x00 or 0xFE => ' ',

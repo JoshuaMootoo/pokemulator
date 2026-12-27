@@ -40,7 +40,7 @@ public sealed class MainActivity : Activity
     private PartyStrip? _party;
     private TrackerPanel? _tracker;
     private ViewGroup? _trackerHost;
-    private bool _muted;
+    private bool _muted, _menuOpen;
     private GbaKeys _touchKeys, _controllerKeys;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -72,7 +72,8 @@ public sealed class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
-        _session?.Resume();
+        if (!_menuOpen)
+            _session?.Resume();
     }
 
     protected override void OnDestroy()
@@ -169,7 +170,19 @@ public sealed class MainActivity : Activity
         var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
         intent.SetType("*/*"); // Android has no file type for .gba or .sav.
-        StartActivityForResult(intent, request);
+        OpenPicker(intent, request);
+    }
+
+    private void OpenPicker(Intent intent, int request)
+    {
+        try
+        {
+            StartActivityForResult(intent, request);
+        }
+        catch (ActivityNotFoundException)
+        {
+            ShowError("This device has no file picker. Enable or install the Files app and try again.");
+        }
     }
 
     private void ImportRom(Uri uri)
@@ -348,6 +361,7 @@ public sealed class MainActivity : Activity
         if (_session is not { } session)
             return;
         session.Pause();
+        _menuOpen = true;
 
         var items = new List<(string Label, Action Action)>
         {
@@ -365,7 +379,11 @@ public sealed class MainActivity : Activity
             .SetTitle(_game!.Name)!
             .SetItems([.. items.Select(i => i.Label)], (_, e) => items[e.Which].Action())!
             .Create()!;
-        dialog.DismissEvent += (_, _) => session.Resume();
+        dialog.DismissEvent += (_, _) =>
+        {
+            _menuOpen = false;
+            session.Resume();
+        };
         dialog.Show();
     }
 
@@ -389,7 +407,7 @@ public sealed class MainActivity : Activity
         intent.AddCategory(Intent.CategoryOpenable);
         intent.SetType("application/octet-stream");
         intent.PutExtra(Intent.ExtraTitle, $"{_game!.Name}.sav");
-        StartActivityForResult(intent, CreateSave);
+        OpenPicker(intent, CreateSave);
     }
 
     private void ConfirmRestart() => new AlertDialog.Builder(this)

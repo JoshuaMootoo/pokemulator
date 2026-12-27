@@ -49,4 +49,12 @@ public class Gen3PokemonTests
     [InlineData("HO-OH", "Ho-Oh")]
     [InlineData("FARFETCH’D", "Farfetch’d")]
     public void Title_cases_names(string raw, string expected) => Assert.Equal(expected, Gen3Text.ToTitleCase(raw));
+
+    [Fact]
+    public void Leaves_out_placeholders_the_game_fills_in()
+    {
+        // The villains' base is stored as "[team] HIDEOUT", with the team name chosen while playing.
+        byte[] raw = [0xFD, 0x07, .. FakeEmeraldRom.Encode(" HIDEOUT", 10)];
+        Assert.Equal("HIDEOUT", Gen3Text.Decode(raw));
+    }
 }

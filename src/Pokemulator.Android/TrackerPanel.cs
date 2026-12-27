@@ -65,7 +65,7 @@ internal sealed class TrackerPanel : LinearLayout
                 return;
             }
 
-            _summary.Text = $"{(run.HasFailed ? "Run over" : run.PlayerName)}  ·  {run.Badges} badges  ·  {run.DeathCount} dead";
+            _summary.Text = $"{(run.HasFailed ? "Run over" : run.PlayerName)}  ·  {run.Badges} {(run.Badges == 1 ? "badge" : "badges")}  ·  {run.DeathCount} dead";
             _summary.SetTextColor(run.HasFailed ? Ui.Bad : Ui.Text);
             switch (_tab)
             {
