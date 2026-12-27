@@ -41,6 +41,8 @@ begun. The rules work by changing a few instructions in the running game. The RO
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, IVs, EVs and moves. Drag it onto another to swap them, while you are free to walk.
+- **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
+  in the game to keep the name in its save file.
 
 Each in-game trainer has its own record, so starting a new game starts a new run.
 

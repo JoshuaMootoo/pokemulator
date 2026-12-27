@@ -7,6 +7,8 @@ public sealed record Gen3Pokemon
 {
     public const int BoxSize = 80;
     public const int PartySize = 100;
+    public const int NicknameLength = 10;
+    internal const int NicknameOffset = 8;
 
     private const int DataOffset = 32;
     private const int BlockSize = 12;
@@ -69,7 +71,7 @@ public sealed record Gen3Pokemon
             Personality = BinaryPrimitives.ReadUInt32LittleEndian(data),
             OriginalTrainerId = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]),
             Species = species,
-            Nickname = Gen3Text.Decode(data.Slice(8, 10)),
+            Nickname = Gen3Text.Decode(data.Slice(NicknameOffset, NicknameLength)),
             IsEgg = (ivsAndFlags & (1u << 30)) != 0,
             Level = inParty ? data[84] : 0,
             Hp = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(data[86..]) : 0,

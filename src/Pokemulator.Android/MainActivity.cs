@@ -431,7 +431,8 @@ public sealed class MainActivity : Activity
         if (sheet is null)
             dialog.SetTitle(tracked!.Nickname)!.SetMessage("Not in your party or PC, so there are no details to show.");
         else
-            dialog.SetTitle(PokemonView.Title(sheet))!.SetView(new PokemonView(this, sheet));
+            dialog.SetTitle(PokemonView.Title(sheet))!.SetView(new PokemonView(this, sheet))!
+                .SetNegativeButton("Rename", (_, _) => ShowRename(sheet));
         if (tracked is not null)
         {
             bool dead = tracked.IsDead;
@@ -442,6 +443,39 @@ public sealed class MainActivity : Activity
             });
         }
         ShowPaused(dialog);
+    }
+
+    private void ShowRename(PokemonSheet sheet)
+    {
+        GameSession session = _session!;
+        var name = new EditText(this) { Text = sheet.Pokemon.Nickname, Hint = sheet.Species };
+        name.SetSingleLine();
+        name.SetSelectAllOnFocus(true);
+        name.SetFilters([new global::Android.Text.InputFilterLengthFilter(Gen3Pokemon.NicknameLength)]);
+        var content = new FrameLayout(this);
+        int pad = this.Dp(20);
+        content.SetPadding(pad, this.Dp(8), pad, 0);
+        content.AddView(name);
+
+        AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle($"Rename {sheet.Pokemon.Nickname}")!
+            .SetMessage($"Up to {Gen3Pokemon.NicknameLength} characters. Leave it empty to go back to {sheet.Species}.")!
+            .SetView(content)!
+            .SetPositiveButton("Rename", (_, _) => { })!
+            .SetNegativeButton("Cancel", (_, _) => { })!);
+        // Replaces the default click, which would close the dialog even when the name cannot be used.
+        dialog.GetButton((int)DialogButtonType.Positive)!.Click += (_, _) =>
+        {
+            string wanted = name.Text!.Trim();
+            if (!Gen3Text.CanEncode(wanted))
+            {
+                name.Error = "The game can only show plain letters, numbers and simple punctuation";
+                return;
+            }
+            if (!session.TryRename(sheet.Pokemon.Key, wanted))
+                Toast("You can only rename Pokemon while you are free to walk around.");
+            dialog.Dismiss();
+            _tracker?.Refresh();
+        };
     }
 
     // Save states

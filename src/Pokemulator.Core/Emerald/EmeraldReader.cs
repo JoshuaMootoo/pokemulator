@@ -103,17 +103,33 @@ public sealed class EmeraldReader
         if (FindInParty(key, data) is not null)
             return PokemonSheet.Read(_memory, Data, data);
 
-        uint storage = _memory.ReadU32(A.PokemonStoragePointer);
-        if (!IsWorkRam(storage))
-            return null;
         data = data[..Gen3Pokemon.BoxSize];
-        for (uint slot = 0; slot < A.BoxSlots; slot++)
-        {
-            _memory.Read(storage + A.Boxes + slot * Gen3Pokemon.BoxSize, data);
-            if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
-                return PokemonSheet.Read(_memory, Data, data);
-        }
-        return null;
+        return FindInBoxes(key, data) is not null ? PokemonSheet.Read(_memory, Data, data) : null;
+    }
+
+    /// <summary>
+    /// Renames a Pokemon in the party or PC. An empty name gives it back its species name. Refuses unless the player
+    /// is free to walk around, because battles and menus keep their own copies of names.
+    /// </summary>
+    public bool TryRename(string key, string name)
+    {
+        if (name.Length > Gen3Pokemon.NicknameLength || !Gen3Text.CanEncode(name)
+            || Read() is not { PlayerIsFree: true, PartyIsBorrowed: false })
+            return false;
+
+        Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
+        if ((FindInParty(key, data) ?? FindInBoxes(key, data[..Gen3Pokemon.BoxSize])) is not { } address
+            || !Gen3Pokemon.TryDecode(data[..Gen3Pokemon.BoxSize], out Gen3Pokemon? pokemon) || pokemon!.IsEgg)
+            return false;
+
+        Span<byte> encoded = stackalloc byte[Gen3Pokemon.NicknameLength];
+        encoded.Fill(Gen3Text.Terminator);
+        if (string.IsNullOrWhiteSpace(name))
+            _memory.Read(A.SpeciesNames + (uint)pokemon.Species * A.SpeciesNameLength, encoded);
+        else
+            Gen3Text.Encode(name).CopyTo(encoded);
+        _memory.Write(address + Gen3Pokemon.NicknameOffset, encoded);
+        return true;
     }
 
     /// <summary>
@@ -138,6 +154,21 @@ public sealed class EmeraldReader
         for (uint slot = 0; slot < PartySlots; slot++)
         {
             uint address = A.PlayerParty + slot * Gen3Pokemon.PartySize;
+            _memory.Read(address, data);
+            if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
+                return address;
+        }
+        return null;
+    }
+
+    private uint? FindInBoxes(string key, Span<byte> data)
+    {
+        uint storage = _memory.ReadU32(A.PokemonStoragePointer);
+        if (!IsWorkRam(storage))
+            return null;
+        for (uint slot = 0; slot < A.BoxSlots; slot++)
+        {
+            uint address = storage + A.Boxes + slot * Gen3Pokemon.BoxSize;
             _memory.Read(address, data);
             if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
                 return address;

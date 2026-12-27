@@ -156,6 +156,32 @@ public sealed class GameSessionTests : IDisposable
     }
 
     [SkippableFact]
+    public void Renames_in_the_party_and_the_pc_only_while_walking()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        NuzlockeRun run = session.Tracker!.Run!;
+        string party = run.Pokemon.Single(p => p.Nickname == "Muddy").Key, boxed = run.Pokemon.Single(p => p.Nickname == "Boxed").Key;
+
+        Assert.True(session.TryRename(party, "Mr. O'Dig2"));
+        Assert.True(session.TryRename(boxed, "Al"));
+        Assert.Equal("Mr. O’Dig2", session.Latest!.Party[0].Nickname);
+        Assert.Equal("Al", session.ReadSheet(boxed)!.Pokemon.Nickname);
+        Assert.Equal(["Mr. O’Dig2", "Al"], new[] { party, boxed }.Select(k => run.Find(k)!.Nickname));
+
+        Assert.True(session.TryRename(party, ""));
+        Assert.Equal(session.ReadSheet(party)!.Species, session.Latest!.Party[0].Nickname, ignoreCase: true);
+
+        Assert.False(session.TryRename(party, "Eleven chars"));
+        Assert.False(session.TryRename(party, "日本"));
+        Assert.False(session.TryRename("missing", "Bob"));
+
+        RunFrames(session, 60); // Now in a battle.
+        Assert.False(session.TryRename(party, "Bob"));
+    }
+
+    [SkippableFact]
     public void Finds_details_in_the_party_and_the_pc()
     {
         RequireCore();

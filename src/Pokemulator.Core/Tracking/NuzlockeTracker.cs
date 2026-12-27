@@ -60,6 +60,16 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         SaveIfChanged();
     }
 
+    /// <summary>Call after changing a Pokemon's name in the game, so the record shows it straight away.</summary>
+    public void OnRenamed(string key, string nickname)
+    {
+        if (Run?.Find(key) is not { } pokemon)
+            return;
+        pokemon.Nickname = nickname;
+        _changed = true;
+        SaveIfChanged();
+    }
+
     /// <summary>Frees an area so its next wild Pokemon counts as the first encounter.</summary>
     public void ClearEncounter(int area)
     {
@@ -421,7 +431,7 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
             || !member.Nickname.Equals(data.SpeciesName(member.Species), StringComparison.OrdinalIgnoreCase))
             return;
         known.NicknameReminded = true;
-        Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} has no nickname. The Name Rater in Slateport can give it one.");
+        Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} has no nickname. Tap it to rename it.");
     }
 
     private void TrackBadges(GameSnapshot game)

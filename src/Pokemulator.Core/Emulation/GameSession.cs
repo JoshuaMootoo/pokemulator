@@ -149,6 +149,26 @@ public sealed class GameSession : IDisposable
         return swapped;
     }
 
+    /// <summary>
+    /// Renames a Pokemon in the party or PC, or restores its species name if the new one is empty. Returns false when
+    /// the name does not fit or the game is not in a state where that is safe.
+    /// </summary>
+    public bool TryRename(string key, string name)
+    {
+        bool renamed = false;
+        Synchronized(() =>
+        {
+            renamed = _reader?.TryRename(key, name) ?? false;
+            if (!renamed)
+                return;
+            Latest = _reader!.Read() ?? Latest;
+            Tracker?.OnRenamed(key, _reader.ReadSheet(key)!.Pokemon.Nickname);
+            if (!_wake.IsSet)
+                _emulator.SaveState(_suspendPath);
+        });
+        return renamed;
+    }
+
     /// <summary>Runs an action between frames, when tracker data is safe to read or change.</summary>
     public void Synchronized(Action action)
     {

@@ -5,7 +5,7 @@ namespace Pokemulator.Core.Emerald;
 /// <summary>The character encoding used by the western Gen 3 games.</summary>
 public static class Gen3Text
 {
-    private const byte Terminator = 0xFF;
+    internal const byte Terminator = 0xFF;
     private const byte Placeholder = 0xFD; // The next byte picks a word to insert, such as the rival's name.
 
     public static string Decode(ReadOnlySpan<byte> bytes)
@@ -46,15 +46,36 @@ public static class Gen3Text
         return text.ToString().Trim();
     }
 
-    /// <summary>Encodes letters, spaces and full stops, without the terminator.</summary>
-    internal static byte[] Encode(string text) => [.. text.Select(c => c switch
+    /// <summary>Whether the game has every character in the text.</summary>
+    public static bool CanEncode(string text) => text.All(c => EncodeCharacter(c) is not null);
+
+    /// <summary>Encodes text without the terminator. Throws if the game lacks a character.</summary>
+    internal static byte[] Encode(string text) =>
+        [.. text.Select(c => EncodeCharacter(c) ?? throw new ArgumentException($"No encoding for '{c}'."))];
+
+    private static byte? EncodeCharacter(char c) => c switch
     {
-        ' ' => (byte)0x00,
-        '.' => (byte)0xAD,
+        ' ' => 0x00,
+        'é' => 0x1B,
+        '&' => 0x2D,
+        >= '0' and <= '9' => (byte)(0xA1 + c - '0'),
+        '!' => 0xAB,
+        '?' => 0xAC,
+        '.' => 0xAD,
+        '-' => 0xAE,
+        '…' => 0xB0,
+        '“' or '"' => 0xB1,
+        '”' => 0xB2,
+        '‘' => 0xB3,
+        '’' or '\'' => 0xB4,
+        '♂' => 0xB5,
+        '♀' => 0xB6,
+        ',' => 0xB8,
+        '/' => 0xBA,
         >= 'A' and <= 'Z' => (byte)(0xBB + c - 'A'),
         >= 'a' and <= 'z' => (byte)(0xD5 + c - 'a'),
-        _ => throw new ArgumentException($"No encoding for '{c}'."),
-    })];
+        _ => null,
+    };
 
     /// <summary>Turns the game's capitals into normal names: "MT. PYRE" becomes "Mt. Pyre".</summary>
     public static string ToTitleCase(string text)
