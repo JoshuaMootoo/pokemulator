@@ -10,16 +10,18 @@ public sealed record Gen3Pokemon
 
     private const int DataOffset = 32;
     private const int BlockSize = 12;
+    internal const int BlocksSize = BlockSize * 4;
+    internal const int AttacksBlock = BlockSize;
+    internal const int EffortBlock = BlockSize * 2;
+    internal const int MiscBlock = BlockSize * 3;
     private const int Shedinja = 303;
 
-    // The four data blocks are shuffled by personality % 24. Each entry gives, for that
-    // ordering, the position of the growth block (species) and the misc block (egg flag).
-    private static readonly (byte Growth, byte Misc)[] BlockOrder =
+    // The four data blocks are shuffled by personality % 24. Each entry gives, for that ordering,
+    // the positions of the growth, attacks, effort and misc blocks.
+    private static readonly string[] BlockOrder =
     [
-        (0, 3), (0, 2), (0, 3), (0, 2), (0, 1), (0, 1),
-        (1, 3), (1, 2), (2, 3), (3, 2), (2, 1), (3, 1),
-        (1, 3), (1, 2), (2, 3), (3, 2), (2, 1), (3, 1),
-        (1, 0), (1, 0), (2, 0), (3, 0), (2, 0), (3, 0),
+        "0123", "0132", "0213", "0312", "0231", "0321", "1023", "1032", "2013", "3012", "2031", "3021",
+        "1203", "1302", "2103", "3102", "2301", "3201", "1230", "1320", "2130", "3120", "2310", "3210",
     ];
 
     public required uint Personality { get; init; }
@@ -52,33 +54,20 @@ public sealed record Gen3Pokemon
     public static bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon)
     {
         pokemon = null;
-        uint personality = BinaryPrimitives.ReadUInt32LittleEndian(data);
-        uint trainerId = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
-        uint key = personality ^ trainerId;
-
-        Span<byte> blocks = stackalloc byte[BlockSize * 4];
-        ushort checksum = 0;
-        for (int i = 0; i < blocks.Length; i += 4)
-        {
-            uint word = BinaryPrimitives.ReadUInt32LittleEndian(data[(DataOffset + i)..]) ^ key;
-            BinaryPrimitives.WriteUInt32LittleEndian(blocks[i..], word);
-            checksum += (ushort)word;
-            checksum += (ushort)(word >> 16);
-        }
-        if (checksum != BinaryPrimitives.ReadUInt16LittleEndian(data[28..]))
+        Span<byte> blocks = stackalloc byte[BlocksSize];
+        if (!TryDecrypt(data, blocks))
             return false;
 
-        (byte growthPosition, byte miscPosition) = BlockOrder[personality % 24];
-        int species = BinaryPrimitives.ReadUInt16LittleEndian(blocks[(growthPosition * BlockSize)..]);
-        uint ivsAndFlags = BinaryPrimitives.ReadUInt32LittleEndian(blocks[(miscPosition * BlockSize + 4)..]);
+        int species = BinaryPrimitives.ReadUInt16LittleEndian(blocks);
+        uint ivsAndFlags = BinaryPrimitives.ReadUInt32LittleEndian(blocks[(MiscBlock + 4)..]);
         if (species is 0 or >= EmeraldAddresses.SpeciesCount)
             return false;
 
         bool inParty = data.Length >= PartySize;
         pokemon = new Gen3Pokemon
         {
-            Personality = personality,
-            OriginalTrainerId = trainerId,
+            Personality = BinaryPrimitives.ReadUInt32LittleEndian(data),
+            OriginalTrainerId = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]),
             Species = species,
             Nickname = Gen3Text.Decode(data.Slice(8, 10)),
             IsEgg = (ivsAndFlags & (1u << 30)) != 0,
@@ -87,5 +76,26 @@ public sealed record Gen3Pokemon
             MaxHp = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(data[88..]) : 0,
         };
         return true;
+    }
+
+    /// <summary>Decrypts the four data blocks and puts them in growth, attacks, effort, misc order.</summary>
+    internal static bool TryDecrypt(ReadOnlySpan<byte> data, Span<byte> blocks)
+    {
+        uint personality = BinaryPrimitives.ReadUInt32LittleEndian(data);
+        uint key = personality ^ BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+        string order = BlockOrder[personality % 24];
+        ushort checksum = 0;
+        for (int block = 0; block < 4; block++)
+        {
+            int source = DataOffset + (order[block] - '0') * BlockSize;
+            for (int i = 0; i < BlockSize; i += 4)
+            {
+                uint word = BinaryPrimitives.ReadUInt32LittleEndian(data[(source + i)..]) ^ key;
+                BinaryPrimitives.WriteUInt32LittleEndian(blocks[(block * BlockSize + i)..], word);
+                checksum += (ushort)word;
+                checksum += (ushort)(word >> 16);
+            }
+        }
+        return checksum == BinaryPrimitives.ReadUInt16LittleEndian(data[28..]);
     }
 }

@@ -4,6 +4,7 @@ using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
 using Android.Views;
+using Pokemulator.Core.Emerald;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Tracking;
 using Orientation = Android.Widget.Orientation;
@@ -40,13 +41,17 @@ public sealed class MainActivity : Activity
     private PartyStrip? _party;
     private TrackerPanel? _tracker;
     private ViewGroup? _trackerHost;
-    private bool _muted, _menuOpen;
+    private Preferences _preferences = null!;
+    private bool _muted;
+    private int _openDialogs;
+    private int? _area;
     private GbaKeys _touchKeys, _controllerKeys;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         _library = new GameLibrary(this);
+        _preferences = new Preferences(this);
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
 
         // Reopen the game Android closed, but only then. Choosing the app fresh starts at the library.
@@ -72,7 +77,7 @@ public sealed class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
-        if (!_menuOpen)
+        if (_openDialogs == 0)
             _session?.Resume();
     }
 
@@ -242,6 +247,7 @@ public sealed class MainActivity : Activity
         _audio = null;
         _game = null;
         _tracker = null;
+        _area = null;
         _touchKeys = _controllerKeys = GbaKeys.None;
     }
 
@@ -257,6 +263,8 @@ public sealed class MainActivity : Activity
         _gamepad = new GamepadView(this, landscape);
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this);
+        _party.Tapped += ShowPokemon;
+        _party.Swapped += (first, second) => SwapParty(first, second);
         LinearLayout bar = BuildToolbar();
 
         var root = new FrameLayout(this);
@@ -301,12 +309,14 @@ public sealed class MainActivity : Activity
             _session!.FastForward = !_session.FastForward;
             speed.Text = SpeedLabel();
         });
+        speed.ContentDescription = "Change speed";
         bar.AddView(Ui.Button(this, "Tracker", ToggleTracker), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         bar.AddView(speed, Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
+        bar.AddView(Ui.Button(this, "States", ShowStates), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         bar.AddView(Ui.Button(this, "Menu", ShowMenu), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         return bar;
 
-        string SpeedLabel() => _session!.FastForward ? "Speed 4x" : "Speed 1x";
+        string SpeedLabel() => _session!.FastForward ? "4x" : "1x";
     }
 
     private void SendKeys()
@@ -323,9 +333,12 @@ public sealed class MainActivity : Activity
         _gamepad?.Release();
         _controllerKeys = GbaKeys.None;
         SendKeys();
-        _tracker = _tracker is null ? new TrackerPanel(this, _session) : null;
+        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences) : null;
         if (_tracker is not null)
+        {
+            _tracker.PokemonTapped += ShowPokemon;
             _trackerHost.AddView(_tracker, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
+        }
     }
 
     private void OnRunEvent(RunEvent entry)
@@ -341,17 +354,119 @@ public sealed class MainActivity : Activity
     {
         if (_session is not { } session)
             return;
+        _party?.Show(ReadParty(session));
+        if (session.Latest?.Area != _area)
+        {
+            _area = session.Latest?.Area;
+            _tracker?.Refresh();
+        }
+        _handler.PostDelayed(RefreshParty, RefreshMilliseconds);
+    }
+
+    private static List<PartyMember> ReadParty(GameSession session)
+    {
         List<PartyMember> party = [];
         session.Synchronized(() =>
         {
-            foreach (Core.Emerald.Gen3Pokemon pokemon in session.Latest?.Party ?? [])
+            foreach (Gen3Pokemon pokemon in session.Latest?.Party ?? [])
             {
                 bool dead = session.Tracker?.Run?.Find(pokemon.Key)?.IsDead ?? false;
-                party.Add(new PartyMember(pokemon.IsEgg ? "Egg" : pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp, dead));
+                party.Add(new PartyMember(pokemon.Key, pokemon.IsEgg ? "Egg" : pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp, dead, pokemon.IsEgg));
             }
         });
-        _party?.Show(party);
-        _handler.PostDelayed(RefreshParty, RefreshMilliseconds);
+        return party;
+    }
+
+    // Party
+
+    private bool SwapParty(PartyMember first, PartyMember second)
+    {
+        bool swapped = _session?.TrySwapParty(first.Key, second.Key) ?? false;
+        if (!swapped)
+            Toast("You can only change the order while you are free to walk around.");
+        return swapped;
+    }
+
+    private void ShowParty()
+    {
+        GameSession session = _session!;
+        var view = new PartyView(this);
+        view.Tapped += ShowPokemon;
+        view.Swapped += (first, second) =>
+        {
+            if (SwapParty(first, second))
+                view.Show(ReadParty(session));
+        };
+        view.Show(ReadParty(session));
+        ShowPaused(new AlertDialog.Builder(this).SetTitle("Party")!.SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
+    }
+
+    private void ShowPokemon(PartyMember member)
+    {
+        if (member.IsEgg)
+            Toast("It is still an egg.");
+        else
+            ShowPokemon(member.Key);
+    }
+
+    private void ShowPokemon(string key)
+    {
+        if (_session is not { } session)
+            return;
+        PokemonSheet? sheet = session.ReadSheet(key);
+        TrackedPokemon? tracked = null;
+        session.Synchronized(() => tracked = session.Tracker?.Run?.Find(key));
+        if (sheet is null && tracked is null)
+            return;
+
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetPositiveButton("Close", (_, _) => { })!;
+        if (sheet is null)
+            dialog.SetTitle(tracked!.Nickname)!.SetMessage("Not in your party or PC, so there are no details to show.");
+        else
+            dialog.SetTitle(PokemonView.Title(sheet))!.SetView(new PokemonView(this, sheet));
+        if (tracked is not null)
+        {
+            bool dead = tracked.IsDead;
+            dialog.SetNeutralButton(dead ? "Mark alive" : "Mark dead", (_, _) =>
+            {
+                session.Synchronized(() => session.Tracker!.SetDead(key, !dead));
+                _tracker?.Refresh();
+            });
+        }
+        ShowPaused(dialog);
+    }
+
+    // Save states
+
+    private void ShowStates()
+    {
+        if (_session is not { } session)
+            return;
+        var view = new StatesView(this, session.States);
+        AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle("Save states")!
+            .SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
+        view.SaveClicked += (slot, used) =>
+        {
+            if (!used)
+                Save(slot);
+            else
+                ShowPaused(new AlertDialog.Builder(this).SetMessage($"Replace the state in slot {slot}?")!
+                    .SetPositiveButton("Replace", (_, _) => Save(slot))!.SetNegativeButton("Cancel", (_, _) => { })!);
+        };
+        view.LoadClicked += slot => Attempt(() =>
+        {
+            if (!session.LoadState(slot))
+                throw new InvalidDataException("That save state could not be loaded. Your game has not changed.");
+            dialog.Dismiss();
+            _tracker?.Refresh();
+        });
+
+        void Save(int slot) => Attempt(() =>
+        {
+            session.SaveState(slot);
+            view.Refresh();
+            Toast($"Saved to slot {slot}.");
+        });
     }
 
     // Menu
@@ -360,11 +475,9 @@ public sealed class MainActivity : Activity
     {
         if (_session is not { } session)
             return;
-        session.Pause();
-        _menuOpen = true;
-
         var items = new List<(string Label, Action Action)>
         {
+            ("Settings", ShowSettings),
             (_muted ? "Turn sound on" : "Turn sound off", () => { _muted = !_muted; _audio!.Muted = _muted; }),
             ("Export save", ExportSave),
             ("Import save", () => PickFile(PickSave)),
@@ -372,33 +485,88 @@ public sealed class MainActivity : Activity
             ("Choose another game", () => { CloseGame(); ShowLibrary(); }),
             ("Licences", ShowLicences),
         };
-        if (session.Tracker?.Run is not null)
-            items.Insert(0, ("Nuzlocke rules", ShowRules));
+        if (session.Latest?.Party.Count > 0)
+            items.Insert(0, ("Party", ShowParty));
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        ShowPaused(new AlertDialog.Builder(this)
             .SetTitle(_game!.Name)!
-            .SetItems([.. items.Select(i => i.Label)], (_, e) => items[e.Which].Action())!
-            .Create()!;
-        dialog.DismissEvent += (_, _) =>
-        {
-            _menuOpen = false;
-            session.Resume();
-        };
-        dialog.Show();
+            .SetItems([.. items.Select(i => i.Label)], (_, e) => items[e.Which].Action())!);
     }
 
-    private void ShowRules()
+    /// <summary>Shows a dialog with the game paused until it, and any opened from it, are closed.</summary>
+    private AlertDialog ShowPaused(AlertDialog.Builder builder)
+    {
+        GameSession? session = _session;
+        session?.Pause();
+        _openDialogs++;
+        AlertDialog dialog = builder.Create()!;
+        dialog.DismissEvent += (_, _) =>
+        {
+            if (--_openDialogs == 0 && session == _session)
+                session?.Resume();
+        };
+        dialog.Show();
+        return dialog;
+    }
+
+    private void ShowSettings()
     {
         GameSession session = _session!;
-        NuzlockeRules rules = session.Tracker!.Run!.Rules;
-        bool[] values = [rules.DupesClause, rules.ShinyClause];
-        new AlertDialog.Builder(this)
-            .SetTitle("Nuzlocke rules")!
-            .SetMultiChoiceItems(["Duplicates do not use up an area", "Shinies can always be caught"], values,
-                (_, e) => values[e.Which] = e.IsChecked)!
-            .SetPositiveButton("Save", (_, _) => session.Synchronized(() => session.Tracker!.SetRules(values[0], values[1])))!
-            .SetNegativeButton("Cancel", (_, _) => { })!
-            .Show();
+        var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        int pad = this.Dp(20);
+        content.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
+
+        CheckBox? dupes = null, shiny = null, rewind = null;
+        NuzlockeRules? rules = null;
+        session.Synchronized(() => rules = session.Tracker?.Run?.Rules);
+        if (rules is not null)
+        {
+            AddHeading("Rules for this run");
+            dupes = AddCheck("Duplicates do not use up an area", rules.DupesClause);
+            shiny = AddCheck("Shinies can always be caught", rules.ShinyClause);
+            rewind = AddCheck("Loading a save state also rewinds the tracker", rules.RewindWithStates);
+        }
+
+        AddHeading("Encounter list");
+        var choices = new RadioGroup(this);
+        foreach ((EncounterList value, string label) in new[]
+        {
+            (EncounterList.All, "Show every area"),
+            (EncounterList.Visited, "Show areas once I have visited them"),
+            (EncounterList.Hidden, "Hide, and show only my own encounters"),
+        })
+        {
+            var choice = new RadioButton(this) { Text = label, Id = (int)value + 1 };
+            choice.SetTextColor(Ui.Text);
+            choices.AddView(choice);
+        }
+        choices.Check((int)_preferences.Encounters + 1);
+        content.AddView(choices);
+        CheckBox special = AddCheck("Include gifts, trades and one-off battles", _preferences.ShowSpecial);
+
+        var scroll = new ScrollView(this);
+        scroll.AddView(content);
+        ShowPaused(new AlertDialog.Builder(this).SetTitle("Settings")!.SetView(scroll)!
+            .SetPositiveButton("Save", (_, _) =>
+            {
+                _preferences.Encounters = (EncounterList)(choices.CheckedRadioButtonId - 1);
+                _preferences.ShowSpecial = special.Checked;
+                if (rules is not null)
+                    session.Synchronized(() => session.Tracker!.SetRules(dupes!.Checked, shiny!.Checked, rewind!.Checked));
+                _tracker?.Refresh();
+            })!
+            .SetNegativeButton("Cancel", (_, _) => { })!);
+
+        void AddHeading(string text) =>
+            content.AddView(Ui.Label(this, text, 14, Ui.Good, bold: true), Ui.Linear(Ui.Wrap, Ui.Wrap, 0, this.Dp(6)));
+
+        CheckBox AddCheck(string text, bool on)
+        {
+            var check = new CheckBox(this) { Text = text, Checked = on };
+            check.SetTextColor(Ui.Text);
+            content.AddView(check);
+            return check;
+        }
     }
 
     private void ExportSave()
@@ -410,16 +578,15 @@ public sealed class MainActivity : Activity
         OpenPicker(intent, CreateSave);
     }
 
-    private void ConfirmRestart() => new AlertDialog.Builder(this)
+    private void ConfirmRestart() => ShowPaused(new AlertDialog.Builder(this)
         .SetMessage("Restart the game? Anything since your last in-game save is lost. Your Nuzlocke record is kept.")!
         .SetPositiveButton("Restart", (_, _) => _session?.Reset())!
-        .SetNegativeButton("Cancel", (_, _) => { })!
-        .Show();
+        .SetNegativeButton("Cancel", (_, _) => { })!);
 
     private void ShowLicences()
     {
         using var reader = new StreamReader(Assets!.Open("THIRD_PARTY_NOTICES.md"));
-        new AlertDialog.Builder(this).SetMessage(reader.ReadToEnd())!.SetPositiveButton("Close", (_, _) => { })!.Show();
+        ShowPaused(new AlertDialog.Builder(this).SetMessage(reader.ReadToEnd())!.SetPositiveButton("Close", (_, _) => { })!);
     }
 
     private void Attempt(Action action)

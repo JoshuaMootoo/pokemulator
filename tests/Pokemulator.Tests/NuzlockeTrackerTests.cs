@@ -123,7 +123,7 @@ public sealed class NuzlockeTrackerTests : IDisposable
     public void Dupes_clause_can_be_turned_off()
     {
         Begin();
-        _tracker.SetRules(dupesClause: false, shinyClause: true);
+        _tracker.SetRules(dupesClause: false, shinyClause: true, rewindWithStates: true);
         Fight(Pokemon(200, Marshtomp, "X"), Route101, BattleOutcome.Won);
         Assert.Single(Run.Encounters);
     }
@@ -296,6 +296,15 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Assert.Null(EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "other.gba")))));
     }
 
+    [Fact]
+    public void Remembers_where_the_player_has_been()
+    {
+        Begin();
+        Send(Walking(Route101, _starter), 5);
+        Send(Walking(Littleroot, _starter), 5);
+        Assert.Equal([Littleroot, Route101], Run.VisitedAreas);
+    }
+
     private NuzlockeTracker NewTracker() => new(_data, new RunStore(Path.Combine(_directory, "runs")));
 
     private void Begin() => Send(Walking(Littleroot, _starter), 40);
@@ -339,6 +348,8 @@ public sealed class NuzlockeTrackerTests : IDisposable
 
     private sealed class RomMemory(byte[] rom) : IGameMemory
     {
+        public void Write(uint address, ReadOnlySpan<byte> data) => throw new NotSupportedException();
+
         public void Read(uint address, Span<byte> destination) =>
             rom.AsSpan((int)(address - 0x08000000), destination.Length).CopyTo(destination);
     }

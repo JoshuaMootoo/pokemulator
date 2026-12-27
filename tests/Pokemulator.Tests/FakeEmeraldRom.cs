@@ -62,6 +62,32 @@ internal sealed class FakeEmeraldRom
         Put32(entry + 4, (uint)to);
     }
 
+    /// <summary>Puts wild Pokemon on a map. Each slot is a species and its lowest and highest level.</summary>
+    public void SetWalkingEncounters(int index, int map, int area, params (int Species, byte Low, byte High)[] slots)
+    {
+        uint header = Allocate(0x1C), maps = 0x08700000 - 0x1000, info = Allocate(8), table = Allocate(slots.Length * 4);
+        Put32(0x08486578, maps);
+        Put32(maps + (uint)map * 4, header);
+        _rom[header - RomBase + 0x14] = (byte)area;
+        for (int i = 0; i < slots.Length; i++)
+            Put32(table + (uint)i * 4, slots[i].Low | (uint)slots[i].High << 8 | (uint)slots[i].Species << 16);
+        Put32(info + 4, table);
+        uint entry = 0x08552D48 + (uint)index * 20;
+        Put32(entry, (uint)map << 8);
+        Put32(entry + 4, info);
+        Put32(entry + 20, 0xFFFF);
+    }
+
+    public void SetStarter(int choice, int species) =>
+        BinaryPrimitives.WriteUInt16LittleEndian(_rom.AsSpan((int)(0x085B1DF8 - RomBase) + choice * 2), (ushort)species);
+
+    private uint Allocate(int size)
+    {
+        uint address = _freeText;
+        _freeText += (uint)(size + 3) & ~3u;
+        return address;
+    }
+
     public void SetHeaderByte(int offset, byte value) => _rom[offset] = value;
 
     /// <summary>Schedules a memory write. Calls must be in frame order.</summary>

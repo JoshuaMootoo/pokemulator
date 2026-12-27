@@ -11,18 +11,23 @@ public sealed class EmeraldData
     private readonly string[] _areas;
     private readonly bool[][] _ancestors;
 
-    private EmeraldData(string[] species, string[] areas, bool[][] ancestors)
+    private EmeraldData(string[] species, string[] areas, bool[][] ancestors, IReadOnlyList<AreaEncounters> encounters)
     {
+        Encounters = encounters;
         _species = species;
         _areas = areas;
         _ancestors = ancestors;
     }
 
+    /// <summary>Every area where a Pokemon can be found or received, in the game's own order.</summary>
+    public IReadOnlyList<AreaEncounters> Encounters { get; }
+
     public string SpeciesName(int species) =>
         (uint)species < _species.Length ? _species[species] : $"Unknown ({species})";
 
     public string AreaName(int area) =>
-        (uint)area < _areas.Length && _areas[area].Length > 0 ? _areas[area] : $"Area {area}";
+        area == EncounterGuide.Roaming ? "Roaming Hoenn"
+        : (uint)area < _areas.Length && _areas[area].Length > 0 ? _areas[area] : $"Area {area}";
 
     /// <summary>
     /// Whether two species belong to the same evolution line, meaning both come from some shared species.
@@ -43,7 +48,7 @@ public sealed class EmeraldData
     }
 
     internal static EmeraldData Load(IGameMemory memory) =>
-        new(LoadSpecies(memory), LoadAreas(memory), LoadEvolutionLines(memory));
+        new(LoadSpecies(memory), LoadAreas(memory), LoadEvolutionLines(memory), EncounterGuide.Load(memory));
 
     private static string[] LoadSpecies(IGameMemory memory)
     {
@@ -67,6 +72,8 @@ public sealed class EmeraldData
                 continue;
             memory.Read(pointer, text);
             names[i] = Gen3Text.ToTitleCase(Gen3Text.Decode(text));
+            if (A.RouteAbove(i) is { } route)
+                names[i] += $" (Route {route})";
         }
         return names;
     }

@@ -57,6 +57,12 @@ public sealed partial class GbaEmulator : IGameMemory, IDisposable
             Native.ReadMemory(Handle, address, pointer, destination.Length);
     }
 
+    public unsafe void Write(uint address, ReadOnlySpan<byte> data)
+    {
+        fixed (byte* pointer = data)
+            Native.WriteMemory(Handle, address, pointer, data.Length);
+    }
+
     public bool SaveState(string path) => Native.SaveState(Handle, path) != 0;
 
     public bool LoadState(string path) => Native.LoadState(Handle, path) != 0;
@@ -93,6 +99,9 @@ public sealed partial class GbaEmulator : IGameMemory, IDisposable
 
         [LibraryImport(Library, EntryPoint = "nz_read_memory")]
         public static partial void ReadMemory(nint emulator, uint address, byte* destination, int length);
+
+        [LibraryImport(Library, EntryPoint = "nz_write_memory")]
+        public static partial void WriteMemory(nint emulator, uint address, byte* data, int length);
 
         [LibraryImport(Library, EntryPoint = "nz_save_state", StringMarshalling = StringMarshalling.Utf8)]
         public static partial int SaveState(nint emulator, string path);

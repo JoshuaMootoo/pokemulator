@@ -31,6 +31,9 @@ NZ_API int32_t nz_read_audio(nz_emu* emu, int16_t* out, int32_t max_frames);
 /* Copies emulated memory without side effects on the game. */
 NZ_API void nz_read_memory(nz_emu* emu, uint32_t address, uint8_t* out, int32_t length);
 
+/* Changes emulated memory between frames. */
+NZ_API void nz_write_memory(nz_emu* emu, uint32_t address, const uint8_t* data, int32_t length);
+
 NZ_API int32_t nz_save_state(nz_emu* emu, const char* path);
 NZ_API int32_t nz_load_state(nz_emu* emu, const char* path);
 

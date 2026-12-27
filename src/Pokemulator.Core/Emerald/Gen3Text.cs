@@ -55,6 +55,6 @@ public static class Gen3Text
             result.Append(startOfWord ? char.ToUpperInvariant(c) : char.ToLowerInvariant(c));
             startOfWord = c is ' ' or '-' or '.';
         }
-        return result.ToString();
+        return result.Replace(" Of ", " of ").ToString();
     }
 }

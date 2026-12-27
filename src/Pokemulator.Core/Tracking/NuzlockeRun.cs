@@ -40,6 +40,7 @@ public enum RunEventKind
     BadgeEarned,
     RuleBroken,
     RunFailed,
+    StateLoaded,
 }
 
 public sealed class TrackedPokemon
@@ -81,6 +82,9 @@ public sealed class NuzlockeRules
 
     /// <summary>Shiny Pokemon can always be caught.</summary>
     public bool ShinyClause { get; set; } = true;
+
+    /// <summary>Loading a save state also takes this record back to when the state was made.</summary>
+    public bool RewindWithStates { get; set; } = true;
 }
 
 /// <summary>Everything recorded about one playthrough.</summary>
@@ -89,10 +93,13 @@ public sealed class NuzlockeRun
     public required uint TrainerId { get; init; }
     public required string PlayerName { get; init; }
     public required DateTimeOffset StartedAt { get; init; }
-    public NuzlockeRules Rules { get; init; } = new();
+    public NuzlockeRules Rules { get; set; } = new();
     public List<TrackedPokemon> Pokemon { get; init; } = [];
     public List<Encounter> Encounters { get; init; } = [];
     public List<RunEvent> Events { get; init; } = [];
+
+    /// <summary>Areas the player has walked in, oldest first.</summary>
+    public List<int> VisitedAreas { get; set; } = [];
     public int Badges { get; set; }
     public bool HasFailed { get; set; }
 

@@ -14,8 +14,17 @@ The app reads the game's memory while you play, so there is nothing to type in.
 - **Rule breaks:** a second catch in one area, or a dead Pokemon in your party when a battle starts.
 - **Badges, gifts, evolutions, shinies** and whether the run has ended.
 
-The duplicates and shiny clauses can be turned off in the menu. If the tracker gets something wrong, tap the Pokemon or
+The duplicates and shiny clauses can be turned off in Settings. If the tracker gets something wrong, tap the Pokemon or
 encounter in the Tracker panel to correct it. Battle Frontier and link battles are ignored.
+
+The encounter list can show every area, reveal areas as you visit them, or stay hidden. Everything in it, gifts and trades
+included, is read from your ROM.
+
+## Playing
+
+- **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
+  with it. Turn that off in Settings to keep every death.
+- **Party:** tap a Pokemon for its stats, IVs, EVs and moves. Drag it onto another to swap them, while you are free to walk.
 
 Each in-game trainer has its own record, so starting a new game starts a new run.
 

@@ -34,6 +34,7 @@ public sealed class GameSession : IDisposable
     {
         Directory.CreateDirectory(directory);
         _audio = audio;
+        States = new SaveStates(Path.Combine(directory, "states"));
         _suspendPath = Path.Combine(directory, SuspendFileName);
         _emulator = new GbaEmulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
@@ -51,6 +52,8 @@ public sealed class GameSession : IDisposable
 
     /// <summary>Null when the game is playable but not one the tracker supports. Use inside <see cref="Synchronized"/>.</summary>
     public NuzlockeTracker? Tracker { get; }
+
+    public SaveStates States { get; }
 
     public EmeraldData? Data => _reader?.Data;
 
@@ -89,6 +92,60 @@ public sealed class GameSession : IDisposable
     public void Resume() => _wake.Set();
 
     public void Reset() => Synchronized(_emulator.Reset);
+
+    public void SaveState(int slot) => Synchronized(() =>
+    {
+        PrepareState(slot);
+        States.Commit(slot);
+    });
+
+    /// <summary>
+    /// Goes to a save state, first keeping the current moment in <see cref="SaveStates.UndoSlot"/>. Loading that slot
+    /// swaps back. Returns false, changing nothing, if the state cannot be read.
+    /// </summary>
+    public bool LoadState(int slot)
+    {
+        bool loaded = false;
+        Synchronized(() =>
+        {
+            if (States.Read(slot) is not { } info)
+                return;
+            PrepareState(SaveStates.UndoSlot);
+            loaded = _emulator.LoadState(States.StatePath(slot));
+            if (!loaded)
+                return;
+            States.Commit(SaveStates.UndoSlot);
+            Latest = _reader?.Read();
+            Tracker?.OnStateLoaded(info.Run, info.SavedAt);
+            if (!_wake.IsSet)
+                _emulator.SaveState(_suspendPath); // Written when the game paused, so it holds the moment just left.
+        });
+        return loaded;
+    }
+
+    /// <summary>The full details of a Pokemon in the party or PC, or null if it is in neither.</summary>
+    public PokemonSheet? ReadSheet(string key)
+    {
+        PokemonSheet? sheet = null;
+        Synchronized(() => sheet = _reader?.ReadSheet(key));
+        return sheet;
+    }
+
+    /// <summary>Swaps two party members. Returns false when the game is not in a state where that is safe.</summary>
+    public bool TrySwapParty(string firstKey, string secondKey)
+    {
+        bool swapped = false;
+        Synchronized(() =>
+        {
+            swapped = _reader?.TrySwapParty(firstKey, secondKey) ?? false;
+            if (!swapped)
+                return;
+            Latest = _reader!.Read() ?? Latest;
+            if (!_wake.IsSet)
+                _emulator.SaveState(_suspendPath);
+        });
+        return swapped;
+    }
 
     /// <summary>Runs an action between frames, when tracker data is safe to read or change.</summary>
     public void Synchronized(Action action)
@@ -171,6 +228,15 @@ public sealed class GameSession : IDisposable
     {
         while (Volatile.Read(ref _waiting) > 0)
             Thread.Sleep(1);
+    }
+
+    private unsafe void PrepareState(int slot)
+    {
+        string summary = Latest is { } game && _reader is not null
+            ? $"{_reader.Data.AreaName(game.Area)}, {game.Badges} {(game.Badges == 1 ? "badge" : "badges")}"
+            : "No save loaded yet";
+        var picture = new ReadOnlySpan<byte>((void*)_emulator.VideoBuffer, GbaEmulator.Width * GbaEmulator.Height * 4);
+        States.Prepare(slot, new SaveStateInfo(DateTimeOffset.UtcNow, summary, Tracker?.Run), picture, _emulator.SaveState);
     }
 
     private void TakeSnapshot()

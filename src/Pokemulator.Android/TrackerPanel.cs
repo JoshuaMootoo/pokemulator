@@ -17,11 +17,14 @@ internal sealed class TrackerPanel : LinearLayout
     private readonly LinearLayout _tabs;
     private readonly LinearLayout _rows;
     private readonly TextView _summary;
+    private readonly Preferences _preferences;
+    private readonly HashSet<int> _open = [];
     private Tab _tab = Tab.Pokemon;
 
-    public TrackerPanel(Context context, GameSession session) : base(context)
+    public TrackerPanel(Context context, GameSession session, Preferences preferences) : base(context)
     {
         _session = session;
+        _preferences = preferences;
         Orientation = Orientation.Vertical;
         SetBackgroundColor(Ui.Panel);
         int pad = context.Dp(12);
@@ -38,6 +41,9 @@ internal sealed class TrackerPanel : LinearLayout
         AddView(scroll, Ui.Linear(Ui.Fill, 0, 1));
         Refresh();
     }
+
+    /// <summary>Raised with the key of a Pokemon the player tapped.</summary>
+    public event Action<string>? PokemonTapped;
 
     public void Refresh()
     {
@@ -74,10 +80,7 @@ internal sealed class TrackerPanel : LinearLayout
                         AddPokemon(pokemon, data);
                     break;
                 case Tab.Encounters:
-                    if (run.Encounters.Count == 0)
-                        AddNote("No encounters yet. They count from when you have your first Poke Balls.");
-                    foreach (Encounter encounter in Enumerable.Reverse(run.Encounters))
-                        AddEncounter(encounter, data);
+                    AddEncounters(run, data);
                     break;
                 case Tab.History:
                     foreach (RunEvent entry in Enumerable.Reverse(run.Events))
@@ -121,28 +124,113 @@ internal sealed class TrackerPanel : LinearLayout
 
         Color color = pokemon.IsDead ? Ui.Bad : pokemon.Origin == PokemonOrigin.RuleBreak ? Ui.Warning : Ui.Text;
         string key = pokemon.Key;
-        bool dead = pokemon.IsDead;
-        AddRow(title, from, color, () => Confirm(
-            dead ? $"Mark {pokemon.Nickname} as alive?" : $"Mark {pokemon.Nickname} as dead?",
-            dead ? "Mark alive" : "Mark dead",
-            () => _session.Synchronized(() => _session.Tracker!.SetDead(key, !dead))));
+        AddRow(title, from, color, () => PokemonTapped?.Invoke(key));
     }
 
-    private void AddEncounter(Encounter encounter, EmeraldData data)
+    private void AddEncounters(NuzlockeRun run, EmeraldData data)
     {
-        (string status, Color color) = encounter.Status switch
+        int? here = _session.Latest?.Area;
+        EncounterList list = _preferences.Encounters;
+        Dictionary<int, AreaEncounters> guide = list == EncounterList.Hidden ? []
+            : data.Encounters.Where(a => list == EncounterList.All || run.VisitedAreas.Contains(a.Area))
+                .Where(a => a.Wild.Count > 0 || (_preferences.ShowSpecial && a.Special.Count > 0))
+                .ToDictionary(a => a.Area);
+
+        // Where you are now comes first, then the game's own order, which roughly follows the story.
+        int[] areas = [.. guide.Keys.Union(run.Encounters.Select(e => e.Area)).OrderBy(a => a != here).ThenBy(a => a < 0).ThenBy(a => a)];
+        if (areas.Length == 0)
         {
-            EncounterStatus.Caught => ("Caught", Ui.Good),
-            EncounterStatus.Missed => ("Missed", Ui.Warning),
-            _ => ("In battle", Ui.Text),
-        };
-        string area = data.AreaName(encounter.Area);
-        int areaId = encounter.Area;
-        AddRow(area, $"{status}: {data.SpeciesName(encounter.Species)}, level {encounter.Level}", color, () => Confirm(
-            $"Clear the encounter for {area}? The next wild Pokemon there will count as the first.",
-            "Clear",
-            () => _session.Synchronized(() => _session.Tracker!.ClearEncounter(areaId))));
+            AddNote(list == EncounterList.Visited ? "Areas appear here once you have been to them."
+                : "No encounters yet. They count from when you have your first Poke Balls.");
+            return;
+        }
+        foreach (int area in areas)
+            AddArea(area, guide.GetValueOrDefault(area), run, data, area == here);
     }
+
+    private void AddArea(int area, AreaEncounters? guide, NuzlockeRun run, EmeraldData data, bool isHere)
+    {
+        Encounter? used = run.EncounterIn(area);
+        (string status, Color color) = used?.Status switch
+        {
+            EncounterStatus.Caught => ($"Caught: {Describe(used)}", Ui.Good),
+            EncounterStatus.Missed => ($"Missed: {Describe(used)}", Ui.Warning),
+            EncounterStatus.InProgress => ($"In battle: {Describe(used)}", Ui.Text),
+            _ => guide!.Wild.Count > 0 ? ("No encounter yet", Ui.Text) : ("Gifts and one-offs only", Ui.Text),
+        };
+        bool open = _open.Contains(area);
+        LinearLayout row = AddRow($"{(open ? "▾" : "▸")} {data.AreaName(area)}{(isHere ? "  ·  you are here" : "")}", status, color, () =>
+        {
+            if (!_open.Remove(area))
+                _open.Add(area);
+            Refresh();
+        });
+        if (!open)
+            return;
+
+        foreach (IGrouping<EncounterMethod, WildPokemon> method in guide?.Wild.GroupBy(w => w.Method) ?? [])
+        {
+            AddDetail(row, MethodName(method.Key), Ui.Good, 8);
+            foreach (WildPokemon wild in method)
+            {
+                string levels = wild.MinLevel == wild.MaxLevel ? $"level {wild.MinLevel}" : $"level {wild.MinLevel} to {wild.MaxLevel}";
+                AddSpecies(row, wild.Species, $"{levels}, {wild.Chance}%", wild.Note, run, data);
+            }
+        }
+        if (_preferences.ShowSpecial && guide?.Special.Count > 0)
+        {
+            AddDetail(row, "Gifts, trades and one-offs", Ui.Good, 8);
+            foreach (SpecialPokemon special in guide.Special)
+            {
+                string how = special.Kind switch
+                {
+                    SpecialKind.Starter => $"starter, level {special.Level}",
+                    SpecialKind.Gift => $"gift, level {special.Level}",
+                    SpecialKind.Egg => "from an egg",
+                    SpecialKind.Trade => $"trade for {data.SpeciesName(special.WantedSpecies)}",
+                    _ => $"one-off battle, level {special.Level}",
+                };
+                AddSpecies(row, special.Species, how, special.Note, run, data);
+            }
+        }
+        if (used is not null)
+        {
+            Button clear = Ui.Button(Context!, "Clear this encounter", () => Confirm(
+                $"Clear the encounter for {data.AreaName(area)}? The next wild Pokemon there will count as the first.",
+                "Clear",
+                () => _session.Synchronized(() => _session.Tracker!.ClearEncounter(area))));
+            clear.Background = Ui.Rounded(Context!, Ui.Panel);
+            row.AddView(clear, Ui.Linear(Ui.Fill, Context!.Dp(40), 0, Context!.Dp(6)));
+        }
+
+        string Describe(Encounter encounter) => $"{data.SpeciesName(encounter.Species)}, level {encounter.Level}";
+    }
+
+    private void AddSpecies(LinearLayout row, int species, string detail, string? note, NuzlockeRun run, EmeraldData data)
+    {
+        bool owned = run.Pokemon.Exists(p => data.SameEvolutionLine(p.Species, species));
+        AddDetail(row, $"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Ui.Muted : Ui.Text, 2);
+        if (note is not null)
+            AddDetail(row, note, Ui.Muted, 0);
+    }
+
+    private void AddDetail(LinearLayout row, string text, Color color, int above)
+    {
+        LinearLayout.LayoutParams layout = Ui.Linear(Ui.Fill, Ui.Wrap);
+        layout.TopMargin = Context!.Dp(above);
+        row.AddView(Ui.Label(Context!, text, 13, color), layout);
+    }
+
+    private static string MethodName(EncounterMethod method) => method switch
+    {
+        EncounterMethod.Walking => "Walking",
+        EncounterMethod.Surfing => "Surfing",
+        EncounterMethod.RockSmash => "Rock Smash",
+        EncounterMethod.OldRod => "Old Rod",
+        EncounterMethod.GoodRod => "Good Rod",
+        EncounterMethod.SuperRod => "Super Rod",
+        _ => "Any rod",
+    };
 
     private void Confirm(string question, string action, Action confirmed) => new AlertDialog.Builder(Context!)
         .SetMessage(question)!
@@ -156,7 +244,7 @@ internal sealed class TrackerPanel : LinearLayout
         _rows.AddView(note, Ui.Linear(Ui.Fill, Ui.Wrap, 0, Context!.Dp(8)));
     }
 
-    private void AddRow(string title, string detail, Color color, Action? clicked = null)
+    private LinearLayout AddRow(string title, string detail, Color color, Action? clicked = null)
     {
         var row = new LinearLayout(Context!) { Orientation = Orientation.Vertical, Background = Ui.Rounded(Context!, Ui.Raised) };
         int pad = Context!.Dp(10);
@@ -166,5 +254,6 @@ internal sealed class TrackerPanel : LinearLayout
         if (clicked is not null)
             row.Click += (_, _) => clicked();
         _rows.AddView(row, Ui.Linear(Ui.Fill, Ui.Wrap, 0, Context!.Dp(3)));
+        return row;
     }
 }

@@ -91,6 +91,101 @@ public sealed class GameSessionTests : IDisposable
         Assert.Equal(0x42, File.ReadAllBytes(save)[0]);
     }
 
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Save_states_go_back_and_can_be_undone(bool rewind)
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420); // Biter has been caught.
+        session.SaveState(3);
+        RunFrames(session, 540); // Biter has died and the badge is won.
+        NuzlockeTracker tracker = session.Tracker!;
+        tracker.SetRules(true, true, rewind);
+        Assert.Equal((1, 1), (tracker.Run!.DeathCount, tracker.Run.Badges));
+
+        Assert.True(session.LoadState(3));
+        Assert.Equal(["Muddy", "Biter"], session.Latest!.Party.Select(p => p.Nickname));
+        Assert.All(session.Latest.Party, p => Assert.True(p.Hp > 0));
+        Assert.Equal(rewind ? 0 : 1, tracker.Run.DeathCount);
+        Assert.Equal(rewind, tracker.Run.Rules.RewindWithStates);
+        Assert.Contains(Route102, tracker.Run.VisitedAreas);
+        Assert.StartsWith("Route 102", session.States.Read(3)!.Summary);
+        Assert.Equal(GbaEmulator.Width * GbaEmulator.Height * 4, session.States.ReadPicture(3).Length);
+
+        Assert.True(session.LoadState(SaveStates.UndoSlot));
+        Assert.Equal(0, session.Latest.Party[1].Hp);
+        Assert.Equal((1, 1), (tracker.Run.DeathCount, tracker.Run.Badges));
+        Assert.False(session.LoadState(5)); // Empty
+    }
+
+    [SkippableFact]
+    public void Closing_the_app_after_loading_a_state_does_not_bring_the_old_moment_back()
+    {
+        RequireCore();
+        string rom = DemoGame.Create(false).Save(_directory);
+        using (var session = new GameSession(rom, _directory, new NoAudio()))
+        {
+            RunFrames(session, 420);
+            session.SaveState(1);
+            RunFrames(session, 540);
+            session.LoadState(1);
+        }
+        using (var session = new GameSession(rom, _directory, new NoAudio()))
+        {
+            RunFrames(session, 8);
+            Assert.True(session.Latest!.Party[1].Hp > 0);
+            Assert.Equal(0, session.Tracker!.Run!.DeathCount);
+        }
+    }
+
+    [SkippableFact]
+    public void Swaps_the_party_only_while_walking()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        string[] keys = [.. session.Latest!.Party.Select(p => p.Key)];
+        Assert.True(session.TrySwapParty(keys[0], keys[1]));
+        Assert.Equal(["Biter", "Muddy"], session.Latest!.Party.Select(p => p.Nickname));
+
+        RunFrames(session, 60); // Now in a battle.
+        Assert.True(session.Latest!.InBattle);
+        Assert.False(session.TrySwapParty(keys[0], keys[1]));
+    }
+
+    [SkippableFact]
+    public void Finds_details_in_the_party_and_the_pc()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        NuzlockeRun run = session.Tracker!.Run!;
+        Assert.True(session.ReadSheet(run.Pokemon.Single(p => p.Nickname == "Muddy").Key)!.InParty);
+        Assert.False(session.ReadSheet(run.Pokemon.Single(p => p.Nickname == "Boxed").Key)!.InParty);
+        Assert.Null(session.ReadSheet("missing"));
+    }
+
+    [SkippableFact]
+    public void Lists_encounters_from_the_rom()
+    {
+        RequireCore();
+        var rom = new FakeEmeraldRom();
+        // Two maps in one area, as with the floors of a cave.
+        rom.SetWalkingEncounters(0, 0, Route102, [(Wurmple, 3, 4), (Poochyena, 2, 2), (Wurmple, 5, 5)]);
+        rom.SetWalkingEncounters(1, 1, Route102, [(Poochyena, 6, 7)]);
+        rom.SetStarter(1, Pikachu);
+        using var session = new GameSession(rom.Save(_directory), _directory, new NoAudio());
+
+        IReadOnlyList<AreaEncounters> areas = session.Data!.Encounters;
+        Assert.Equal([Route101, Route102], areas.Select(a => a.Area));
+        Assert.Equal((SpecialKind.Starter, Pikachu, 5), (areas[0].Special[0].Kind, areas[0].Special[0].Species, areas[0].Special[0].Level));
+        Assert.Equal(
+            [new WildPokemon(EncounterMethod.Walking, Wurmple, 3, 5, 30), new WildPokemon(EncounterMethod.Walking, Poochyena, 2, 7, 20)],
+            areas[1].Wild);
+    }
+
     [SkippableFact]
     public void Rejects_files_that_are_not_gba_games()
     {
@@ -112,7 +207,10 @@ public sealed class GameSessionTests : IDisposable
         }
         session.FrameReady += OnFrame;
         session.Crashed += e => { error = e; done.Set(); };
-        session.Start();
+        if (session.Latest is null)
+            session.Start();
+        else
+            session.Resume();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "The game stopped producing frames.");
         session.Pause();
         session.FrameReady -= OnFrame;

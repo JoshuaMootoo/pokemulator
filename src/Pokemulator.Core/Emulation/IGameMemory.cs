@@ -1,9 +1,10 @@
 namespace Pokemulator.Core.Emulation;
 
-/// <summary>Read-only view of the emulated GBA address space.</summary>
+/// <summary>The emulated GBA address space, seen between frames.</summary>
 public interface IGameMemory
 {
     void Read(uint address, Span<byte> destination);
+    void Write(uint address, ReadOnlySpan<byte> data);
 }
 
 public static class GameMemoryExtensions

@@ -124,6 +124,12 @@ void nz_read_memory(nz_emu* emu, uint32_t address, uint8_t* out, int32_t length)
 	}
 }
 
+void nz_write_memory(nz_emu* emu, uint32_t address, const uint8_t* data, int32_t length) {
+	for (int32_t i = 0; i < length; ++i) {
+		emu->core->rawWrite8(emu->core, address + (uint32_t) i, -1, data[i]);
+	}
+}
+
 int32_t nz_save_state(nz_emu* emu, const char* path) {
 	struct VFile* file = VFileOpen(path, O_CREAT | O_TRUNC | O_RDWR);
 	if (!file) {

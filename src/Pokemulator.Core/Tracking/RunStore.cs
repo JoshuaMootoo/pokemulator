@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Pokemulator.Core.Emulation;
 
 namespace Pokemulator.Core.Tracking;
 
@@ -39,4 +40,5 @@ public sealed class RunStore(string directory)
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(NuzlockeRun))]
+[JsonSerializable(typeof(SaveStateInfo))]
 internal sealed partial class RunJson : JsonSerializerContext;

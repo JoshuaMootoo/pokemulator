@@ -91,6 +91,55 @@ public sealed class EmeraldReader
         return boxed;
     }
 
+    /// <summary>The full details of a Pokemon in the party or PC, or null if it is in neither.</summary>
+    public PokemonSheet? ReadSheet(string key)
+    {
+        Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
+        if (FindInParty(key, data) is not null)
+            return PokemonSheet.Read(_memory, Data, data);
+
+        uint storage = _memory.ReadU32(A.PokemonStoragePointer);
+        if (!IsWorkRam(storage))
+            return null;
+        data = data[..Gen3Pokemon.BoxSize];
+        for (uint slot = 0; slot < A.BoxSlots; slot++)
+        {
+            _memory.Read(storage + A.Boxes + slot * Gen3Pokemon.BoxSize, data);
+            if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
+                return PokemonSheet.Read(_memory, Data, data);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Swaps two party members in the running game. Refuses unless the player is free to walk around, because
+    /// battles, menus and conversations remember party positions.
+    /// </summary>
+    public bool TrySwapParty(string firstKey, string secondKey)
+    {
+        if (Read() is not { InOverworld: true, PartyIsBorrowed: false } || _memory.ReadU8(A.FieldControlsLocked) != 0)
+            return false;
+
+        Span<byte> first = stackalloc byte[Gen3Pokemon.PartySize], second = stackalloc byte[Gen3Pokemon.PartySize];
+        if (FindInParty(firstKey, first) is not { } firstAddress || FindInParty(secondKey, second) is not { } secondAddress)
+            return false;
+        _memory.Write(firstAddress, second);
+        _memory.Write(secondAddress, first);
+        return true;
+    }
+
+    private uint? FindInParty(string key, Span<byte> data)
+    {
+        for (uint slot = 0; slot < PartySlots; slot++)
+        {
+            uint address = A.PlayerParty + slot * Gen3Pokemon.PartySize;
+            _memory.Read(address, data);
+            if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
+                return address;
+        }
+        return null;
+    }
+
     private List<Gen3Pokemon>? ReadParty()
     {
         var party = new List<Gen3Pokemon>(PartySlots);

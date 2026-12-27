@@ -1,3 +1,4 @@
+using System.Globalization;
 using Pokemulator.Core.Emerald;
 
 namespace Pokemulator.Core.Tracking;
@@ -32,6 +33,8 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         if (!SelectRun(game, readBoxes))
             return;
 
+        if (game.InOverworld)
+            Visit(game.Area);
         TrackBattle(game);
         if (!IsExhibition(game))
         {
@@ -66,14 +69,53 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         SaveIfChanged();
     }
 
-    public void SetRules(bool dupesClause, bool shinyClause)
+    public void SetRules(bool dupesClause, bool shinyClause, bool rewindWithStates)
     {
         if (Run is null)
             return;
         Run.Rules.DupesClause = dupesClause;
         Run.Rules.ShinyClause = shinyClause;
+        Run.Rules.RewindWithStates = rewindWithStates;
         _changed = true;
         SaveIfChanged();
+    }
+
+    /// <summary>Call after the game has jumped to a save state.</summary>
+    /// <param name="then">The record kept with the state, or null if tracking had not begun.</param>
+    public void OnStateLoaded(NuzlockeRun? then, DateTimeOffset savedAt)
+    {
+        ResetWorkingState();
+        if (then is null)
+        {
+            // The state is from before this playthrough was tracked. The next snapshot finds the right record.
+            Run = null;
+            return;
+        }
+
+        NuzlockeRun now = (Run?.TrainerId == then.TrainerId ? Run : store.Load(then.TrainerId)) ?? then;
+        string made = savedAt.ToLocalTime().ToString("d MMM, HH:mm", CultureInfo.InvariantCulture);
+        if (now.Rules.RewindWithStates)
+        {
+            // Rules are the player's current choice, and having seen a place cannot be undone.
+            then.Rules = now.Rules;
+            then.VisitedAreas = [.. then.VisitedAreas.Union(now.VisitedAreas)];
+            Run = then;
+            Log(RunEventKind.StateLoaded, $"Loaded the save state from {made}. This record went back with it.");
+        }
+        else
+        {
+            Run = now;
+            Log(RunEventKind.StateLoaded, $"Loaded the save state from {made}. This record was kept.");
+        }
+        SaveIfChanged();
+    }
+
+    private void Visit(int area)
+    {
+        if (Run!.VisitedAreas.Contains(area))
+            return;
+        Run.VisitedAreas.Add(area);
+        _changed = true;
     }
 
     private bool SelectRun(GameSnapshot game, Func<IReadOnlyList<Gen3Pokemon>> readBoxes)
@@ -91,6 +133,9 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         {
             ResetWorkingState();
             Run = saved;
+            // Records from before visits were kept can still tell some of where the player has been.
+            if (saved.VisitedAreas.Count == 0)
+                saved.VisitedAreas.AddRange(saved.Encounters.Select(e => e.Area).Concat(saved.Pokemon.Select(p => p.Area)).Distinct());
             return true;
         }
 
