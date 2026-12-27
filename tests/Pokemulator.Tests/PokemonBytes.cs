@@ -18,7 +18,7 @@ internal static class PokemonBytes
         var data = new byte[100];
         BinaryPrimitives.WriteUInt32LittleEndian(data, personality);
         BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), trainerId);
-        FakeEmeraldRom.Encode(nickname, 10).CopyTo(data, 8);
+        FakeRom.Encode(nickname, 10).CopyTo(data, 8);
 
         string layout = Layouts[personality % 24];
         Span<byte> blocks = data.AsSpan(32, 48);

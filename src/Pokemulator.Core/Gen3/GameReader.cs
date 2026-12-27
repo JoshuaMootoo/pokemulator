@@ -1,64 +1,60 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using Pokemulator.Core.Emulation;
-using A = Pokemulator.Core.Emerald.EmeraldAddresses;
 
-namespace Pokemulator.Core.Emerald;
+namespace Pokemulator.Core.Gen3;
 
-/// <summary>Reads game state out of a running copy of Pokemon Emerald (USA).</summary>
-public sealed class EmeraldReader
+/// <summary>Reads game state out of a running Gen 3 game.</summary>
+public sealed class GameReader
 {
     private const int PartySlots = 6;
 
     private readonly IGameMemory _memory;
+    private readonly GameLayout _layout;
 
-    private EmeraldReader(IGameMemory memory)
+    private GameReader(IGameMemory memory, GameLayout layout)
     {
         _memory = memory;
-        Data = EmeraldData.Load(memory);
+        _layout = layout;
+        Data = GameData.Load(memory, layout);
     }
 
     /// <summary>Names and evolutions, read from the player's own ROM.</summary>
-    public EmeraldData Data { get; }
+    public GameData Data { get; }
+
+    internal GameLayout Layout => _layout;
+
+    private GameFamily Family => _layout.Family;
 
     /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
-    public static EmeraldReader? TryCreate(IGameMemory memory)
-    {
-        Span<byte> code = stackalloc byte[4];
-        memory.Read(A.GameCode, code);
-        if (!code.SequenceEqual("BPEE"u8) || memory.ReadU8(A.Revision) != 0)
-            return null;
+    public static GameReader? TryCreate(IGameMemory memory) =>
+        GameLayout.For(memory) is { } layout ? new GameReader(memory, layout) : null;
 
-        // ROM hacks often keep Emerald's game code but move everything. Check a table is where we expect.
-        // A whole-file hash would be stricter, but would reject every randomised ROM. Ignore case because
-        // the Universal Pokemon Randomizer has an option that rewrites names as "Bulbasaur".
-        Span<byte> name = stackalloc byte[A.SpeciesNameLength];
-        memory.Read(A.SpeciesNames + A.SpeciesNameLength, name);
-        return Gen3Text.Decode(name).Equals("BULBASAUR", StringComparison.OrdinalIgnoreCase) ? new EmeraldReader(memory) : null;
-    }
-
-    /// <summary>Returns null while no save is loaded or the game is part way through updating its data.</summary>
+    /// <summary>Returns null while no save is loaded, or the game is replaying old events, or it is part way through updating its data.</summary>
     public GameSnapshot? Read()
     {
-        uint save1 = _memory.ReadU32(A.SaveBlock1Pointer);
-        uint save2 = _memory.ReadU32(A.SaveBlock2Pointer);
-        if (!IsWorkRam(save1) || !IsWorkRam(save2))
+        if (Locate(_layout.SaveBlock1) is not { } save1 || Locate(_layout.SaveBlock2) is not { } save2)
             return null;
 
-        uint trainerId = _memory.ReadU32(save2 + A.TrainerId);
+        const byte replaying = 2, replayingLast = 3;
+        if (_layout.QuestLogState != 0 && _memory.ReadU8(_layout.QuestLogState) is replaying or replayingLast)
+            return null;
+
+        uint trainerId = _memory.ReadU32(save2 + Tables.TrainerId);
         if (trainerId == 0)
             return null;
 
         if (ReadParty() is not { } party)
             return null;
 
-        bool inBattle = (_memory.ReadU8(A.MainInBattle) & 0b10) != 0;
-        int area = _memory.ReadU8(A.MapHeaderSection);
-        Span<byte> name = stackalloc byte[A.PlayerNameLength];
-        _memory.Read(save2 + A.PlayerName, name);
+        bool inBattle = (_memory.ReadU8(_layout.Main + Family.InBattle) & 0b10) != 0;
+        int area = _memory.ReadU8(_layout.MapHeader + Tables.MapSectionOffset);
+        Span<byte> name = stackalloc byte[Tables.PlayerNameLength];
+        _memory.Read(save2 + Tables.PlayerName, name);
 
         byte badges = ReadBadges(save1);
-        bool inOverworld = !inBattle && _memory.ReadU32(A.MainCallback2) == A.OverworldCallback;
+        // Function pointers have bit 0 set to mean Thumb code.
+        bool inOverworld = !inBattle && _memory.ReadU32(_layout.Main + 4) == (_layout.Overworld | 1);
 
         return new GameSnapshot
         {
@@ -66,16 +62,15 @@ public sealed class EmeraldReader
             PlayerName = Gen3Text.Decode(name),
             Area = area,
             InOverworld = inOverworld,
-            PlayerIsFree = inOverworld && _memory.ReadU8(A.FieldControlsLocked) == 0,
+            PlayerIsFree = inOverworld && _memory.ReadU8(_layout.FieldControlsLocked) == 0,
             InBattle = inBattle,
-            BattleTypes = (BattleTypes)_memory.ReadU32(A.BattleTypeFlags),
-            BattleOutcome = (BattleOutcome)_memory.ReadU8(A.BattleOutcome),
-            PartyIsBorrowed = area == A.BattleFrontierArea
-                || A.IsBattleTent(_memory.ReadU8(save1 + A.MapGroup), _memory.ReadU8(save1 + A.MapNumber)),
+            BattleTypes = Family.BattleTypes(_memory.ReadU32(_layout.BattleTypeFlags)),
+            BattleOutcome = (BattleOutcome)_memory.ReadU8(_layout.BattleOutcome),
+            PartyIsBorrowed = Family.LendsPokemon(area, _memory.ReadU8(save1 + Tables.MapGroup), _memory.ReadU8(save1 + Tables.MapNumber)),
             Party = party,
-            Enemy = inBattle ? ReadPokemon(A.EnemyParty, Gen3Pokemon.PartySize) : null,
+            Enemy = inBattle ? ReadPokemon(_layout.EnemyParty, Gen3Pokemon.PartySize) : null,
             Badges = BitOperations.PopCount(badges),
-            NextBoss = LevelCaps.NextBoss(badges, ReadFlag(save1, A.FirstEliteFourFlag), ReadFlag(save1, A.GameClearFlag)),
+            NextBoss = LevelCaps.NextBoss(badges, ReadFlag(save1, Family.FirstEliteFourFlag), ReadFlag(save1, Family.GameClearFlag)),
             HasPokeBalls = HasPokeBalls(save1),
         };
     }
@@ -83,14 +78,13 @@ public sealed class EmeraldReader
     /// <summary>Everything in the PC. Slow enough that it should not run every frame.</summary>
     public IReadOnlyList<Gen3Pokemon> ReadBoxes()
     {
-        uint storage = _memory.ReadU32(A.PokemonStoragePointer);
-        if (!IsWorkRam(storage))
+        if (Locate(_layout.PokemonStorage) is not { } storage)
             return [];
 
         var boxed = new List<Gen3Pokemon>();
-        for (uint slot = 0; slot < A.BoxSlots; slot++)
+        for (uint slot = 0; slot < Tables.BoxSlots; slot++)
         {
-            if (ReadPokemon(storage + A.Boxes + slot * Gen3Pokemon.BoxSize, Gen3Pokemon.BoxSize) is { } pokemon)
+            if (ReadPokemon(storage + Tables.Boxes + slot * Gen3Pokemon.BoxSize, Gen3Pokemon.BoxSize) is { } pokemon)
                 boxed.Add(pokemon);
         }
         return boxed;
@@ -101,10 +95,10 @@ public sealed class EmeraldReader
     {
         Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
         if (FindInParty(key, data) is not null)
-            return PokemonSheet.Read(_memory, Data, data);
+            return PokemonSheet.Read(_memory, _layout, Data, data);
 
         data = data[..Gen3Pokemon.BoxSize];
-        return FindInBoxes(key, data) is not null ? PokemonSheet.Read(_memory, Data, data) : null;
+        return FindInBoxes(key, data) is not null ? PokemonSheet.Read(_memory, _layout, Data, data) : null;
     }
 
     /// <summary>
@@ -125,7 +119,7 @@ public sealed class EmeraldReader
         Span<byte> encoded = stackalloc byte[Gen3Pokemon.NicknameLength];
         encoded.Fill(Gen3Text.Terminator);
         if (string.IsNullOrWhiteSpace(name))
-            _memory.Read(A.SpeciesNames + (uint)pokemon.Species * A.SpeciesNameLength, encoded);
+            _memory.Read(_layout.SpeciesNames + (uint)pokemon.Species * Tables.SpeciesNameLength, encoded);
         else
             Gen3Text.Encode(name).CopyTo(encoded);
         _memory.Write(address + Gen3Pokemon.NicknameOffset, encoded);
@@ -153,7 +147,7 @@ public sealed class EmeraldReader
     {
         for (uint slot = 0; slot < PartySlots; slot++)
         {
-            uint address = A.PlayerParty + slot * Gen3Pokemon.PartySize;
+            uint address = _layout.PlayerParty + slot * Gen3Pokemon.PartySize;
             _memory.Read(address, data);
             if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
                 return address;
@@ -163,12 +157,11 @@ public sealed class EmeraldReader
 
     private uint? FindInBoxes(string key, Span<byte> data)
     {
-        uint storage = _memory.ReadU32(A.PokemonStoragePointer);
-        if (!IsWorkRam(storage))
+        if (Locate(_layout.PokemonStorage) is not { } storage)
             return null;
-        for (uint slot = 0; slot < A.BoxSlots; slot++)
+        for (uint slot = 0; slot < Tables.BoxSlots; slot++)
         {
-            uint address = storage + A.Boxes + slot * Gen3Pokemon.BoxSize;
+            uint address = storage + Tables.Boxes + slot * Gen3Pokemon.BoxSize;
             _memory.Read(address, data);
             if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
                 return address;
@@ -182,7 +175,7 @@ public sealed class EmeraldReader
         Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
         for (uint slot = 0; slot < PartySlots; slot++)
         {
-            _memory.Read(A.PlayerParty + slot * Gen3Pokemon.PartySize, data);
+            _memory.Read(_layout.PlayerParty + slot * Gen3Pokemon.PartySize, data);
             if (Gen3Pokemon.IsEmpty(data))
                 continue;
             if (!Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon))
@@ -209,22 +202,21 @@ public sealed class EmeraldReader
 
     /// <summary>One bit for each gym, in order.</summary>
     private byte ReadBadges(uint save1) =>
-        (byte)(_memory.ReadU16(save1 + A.Flags + A.FirstBadgeFlag / 8) >> (A.FirstBadgeFlag % 8));
+        (byte)(_memory.ReadU16(save1 + Family.Flags + (uint)Family.FirstBadgeFlag / 8) >> (Family.FirstBadgeFlag % 8));
 
     private bool ReadFlag(uint save1, int flag) =>
-        (_memory.ReadU8(save1 + A.Flags + (uint)flag / 8) >> (flag % 8) & 1) != 0;
+        (_memory.ReadU8(save1 + Family.Flags + (uint)flag / 8) >> (flag % 8) & 1) != 0;
 
     /// <summary>Turns off the offer to switch Pokemon after beating one of a trainer's.</summary>
     internal void UseSetMode()
     {
-        uint save2 = _memory.ReadU32(A.SaveBlock2Pointer);
-        if (!IsWorkRam(save2))
+        if (Locate(_layout.SaveBlock2) is not { } save2)
             return;
-        ushort options = _memory.ReadU16(save2 + A.Options);
-        if ((options & A.SetModeOption) != 0)
+        ushort options = _memory.ReadU16(save2 + Tables.Options);
+        if ((options & Tables.SetModeOption) != 0)
             return;
-        options |= A.SetModeOption;
-        _memory.Write(save2 + A.Options, [(byte)options, (byte)(options >> 8)]);
+        options |= Tables.SetModeOption;
+        _memory.Write(save2 + Tables.Options, [(byte)options, (byte)(options >> 8)]);
     }
 
     /// <summary>Takes away any HP the given party members have been healed.</summary>
@@ -241,13 +233,18 @@ public sealed class EmeraldReader
 
     private bool HasPokeBalls(uint save1)
     {
-        for (uint slot = 0; slot < A.PokeBallsPocketSlots; slot++)
+        for (uint slot = 0; slot < Family.PokeBallsPocketSlots; slot++)
         {
-            if (_memory.ReadU16(save1 + A.PokeBallsPocket + slot * 4) != 0)
+            if (_memory.ReadU16(save1 + Family.PokeBallsPocket + slot * 4) != 0)
                 return true;
         }
         return false;
     }
 
-    private static bool IsWorkRam(uint address) => address is >= 0x02000000 and < 0x02040000;
+    /// <summary>Finds part of the save, or returns null while the game is still setting it up.</summary>
+    private uint? Locate(uint block)
+    {
+        uint address = Family.SaveMoves ? _memory.ReadU32(block) : block;
+        return Tables.IsWorkRam(address) ? address : null;
+    }
 }

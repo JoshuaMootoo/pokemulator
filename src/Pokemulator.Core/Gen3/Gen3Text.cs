@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Pokemulator.Core.Emerald;
+namespace Pokemulator.Core.Gen3;
 
 /// <summary>The character encoding used by the western Gen 3 games.</summary>
 public static class Gen3Text

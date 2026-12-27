@@ -1,7 +1,7 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 
 namespace Pokemulator.Android;
 

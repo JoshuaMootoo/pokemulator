@@ -1,5 +1,5 @@
 using System.Globalization;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 
 namespace Pokemulator.Core.Tracking;
 
@@ -7,7 +7,7 @@ namespace Pokemulator.Core.Tracking;
 /// Turns a stream of game snapshots into a Nuzlocke record. Feed it a snapshot a few times a second;
 /// it compares each one with what it already knows.
 /// </summary>
-public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvider? clock = null)
+public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider? clock = null)
 {
     // The game rearranges the party while loading and during tag battles. Only trust what holds still.
     private const int SamplesBeforeStarting = 15;
@@ -365,6 +365,14 @@ public sealed class NuzlockeTracker(EmeraldData data, RunStore store, TimeProvid
         {
             if (Run!.Find(member.Key) is not { } pokemon)
                 continue;
+
+            if (game.InBattle && (game.BattleTypes & BattleTypes.FirstBattle) != 0)
+            {
+                // The story lets the player lose this one and heals the party.
+                if (member.Hp == 0)
+                    pokemon.DeathForgiven = true;
+                continue;
+            }
 
             if (member.Hp > 0)
             {

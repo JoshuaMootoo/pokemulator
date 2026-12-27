@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace Pokemulator.Core.Emerald;
+namespace Pokemulator.Core.Gen3;
 
 /// <summary>A Pokemon decoded from the game's encrypted 80-byte (boxed) or 100-byte (party) format.</summary>
 public sealed record Gen3Pokemon
@@ -62,7 +62,7 @@ public sealed record Gen3Pokemon
 
         int species = BinaryPrimitives.ReadUInt16LittleEndian(blocks);
         uint ivsAndFlags = BinaryPrimitives.ReadUInt32LittleEndian(blocks[(MiscBlock + 4)..]);
-        if (species is 0 or >= EmeraldAddresses.SpeciesCount)
+        if (species is 0 or >= Tables.SpeciesCount)
             return false;
 
         bool inParty = data.Length >= PartySize;

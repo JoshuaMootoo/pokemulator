@@ -12,7 +12,7 @@ internal sealed class RulesView : LinearLayout
 
     private readonly CheckBox _dead, _oneCatch, _dupes, _shiny, _cap, _items, _set, _nicknames, _gifts, _rewind;
 
-    public RulesView(Context context, NuzlockeRules rules) : base(context)
+    public RulesView(Context context, NuzlockeRules rules, IReadOnlyList<string> unavailable) : base(context)
     {
         Orientation = Orientation.Vertical;
         var presets = new LinearLayout(context);
@@ -26,6 +26,9 @@ internal sealed class RulesView : LinearLayout
         _cap = AddCheck("Level cap. No experience past the next boss's strongest Pokemon");
         _items = AddCheck("No items in battle, except Poke Balls");
         _set = AddCheck("Set mode. No free switch after beating a Pokemon");
+
+        if (unavailable.Count > 0)
+            AddView(Ui.Label(context, $"This copy of the game cannot be made to enforce {string.Join(" or ", unavailable)}, so sticking to that is up to you.", 13, Ui.Muted));
 
         AddHeading("Clauses");
         _dupes = AddCheck("Duplicates do not use up an area");

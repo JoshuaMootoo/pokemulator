@@ -1,7 +1,6 @@
 using Pokemulator.Core.Emulation;
-using A = Pokemulator.Core.Emerald.EmeraldAddresses;
 
-namespace Pokemulator.Core.Emerald;
+namespace Pokemulator.Core.Gen3;
 
 /// <summary>A trainer who sets the level cap until beaten.</summary>
 public sealed record Boss(string Name, int TopLevel);
@@ -12,11 +11,17 @@ public sealed record Boss(string Name, int TopLevel);
 /// </summary>
 public static class LevelCaps
 {
-    // Roxanne, Brawly, Wattson, Flannery, Norman, Winona, Tate and Liza, Juan, Drake, Wallace
-    private static readonly int[] Trainers = [265, 266, 267, 268, 269, 270, 271, 272, 264, 335];
     private const int Gyms = 8, League = 8, Champion = 9;
 
-    internal static IReadOnlyList<Boss> Load(IGameMemory memory) => [.. Trainers.Select(t => ReadBoss(memory, t))];
+    internal static IReadOnlyList<Boss> Load(IGameMemory memory, GameLayout layout)
+    {
+        var bosses = new List<Boss>();
+        foreach (int[] versions in layout.Family.Bosses)
+            bosses.Add(versions.Select(t => ReadBoss(memory, layout, t)).MaxBy(b => b.TopLevel)!);
+        if (layout.Family.ChampionName is { } name)
+            bosses[Champion] = bosses[Champion] with { Name = name };
+        return bosses;
+    }
 
     /// <summary>Which boss is next, or null once the Champion is beaten.</summary>
     internal static int? NextBoss(byte badges, bool leagueStarted, bool gameCleared)
@@ -29,11 +34,11 @@ public static class LevelCaps
         return gameCleared ? null : leagueStarted ? Champion : League;
     }
 
-    private static Boss ReadBoss(IGameMemory memory, int trainer)
+    private static Boss ReadBoss(IGameMemory memory, GameLayout layout, int trainer)
     {
         const int longestParty = 6;
-        uint address = A.Trainers + (uint)(trainer * A.TrainerSize);
-        Span<byte> name = stackalloc byte[A.TrainerNameLength];
+        uint address = layout.Trainers + (uint)(trainer * Tables.TrainerSize);
+        Span<byte> name = stackalloc byte[Tables.TrainerNameLength];
         memory.Read(address + 4, name);
 
         // Pokemon with their own move lists take twice the space.
@@ -41,7 +46,7 @@ public static class LevelCaps
         uint count = Math.Min(memory.ReadU8(address + 32), (uint)longestParty);
         uint party = memory.ReadU32(address + 36);
         int top = 0;
-        if (party is >= 0x08000000 and < 0x0A000000)
+        if (Tables.IsRom(party))
         {
             for (uint i = 0; i < count; i++)
                 top = Math.Max(top, memory.ReadU8(party + i * size + 2));

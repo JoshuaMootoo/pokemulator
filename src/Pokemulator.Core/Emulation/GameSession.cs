@@ -1,4 +1,4 @@
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Core.Emulation;
@@ -18,7 +18,7 @@ public sealed class GameSession : IDisposable
     private readonly GbaEmulator _emulator;
     private readonly IAudioSink _audio;
     private readonly string _suspendPath;
-    private readonly EmeraldReader? _reader;
+    private readonly GameReader? _reader;
     private readonly RuleEnforcer? _enforcer;
     private readonly Thread _thread;
     private readonly Lock _gate = new();
@@ -39,10 +39,11 @@ public sealed class GameSession : IDisposable
         _suspendPath = Path.Combine(directory, SuspendFileName);
         _emulator = new GbaEmulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
-        _reader = EmeraldReader.TryCreate(_emulator);
+        _reader = GameReader.TryCreate(_emulator);
         if (_reader is not null)
         {
             _enforcer = new RuleEnforcer(_emulator, _reader);
+            UnavailableRules = _enforcer.Unavailable;
             Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, "runs")));
             Tracker.EventLogged += entry => EventLogged?.Invoke(entry);
         }
@@ -57,7 +58,10 @@ public sealed class GameSession : IDisposable
 
     public SaveStates States { get; }
 
-    public EmeraldData? Data => _reader?.Data;
+    public GameData? Data => _reader?.Data;
+
+    /// <summary>Rules this copy of the game cannot be made to enforce, described for the player. Normally empty.</summary>
+    public IReadOnlyList<string> UnavailableRules { get; } = [];
 
     /// <summary>The most recent readable game state.</summary>
     public GameSnapshot? Latest { get; private set; }

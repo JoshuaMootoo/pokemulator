@@ -4,7 +4,7 @@ using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
 using Android.Views;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Input;
 using Pokemulator.Core.Tracking;
@@ -266,7 +266,7 @@ public sealed class MainActivity : Activity
 
         IReadOnlyList<Game> games = _library.Games;
         list.AddView(Ui.Label(this, games.Count == 0
-                ? "Add your own copy of Pokemon Emerald (USA) to start. Randomised copies work too."
+                ? "Add your own copy of Pokemon Emerald, FireRed, LeafGreen, Ruby or Sapphire (English) to start. Randomised copies work too."
                 : "Choose a game", 15, Ui.Muted), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
         foreach (Game game in games)
             list.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
@@ -714,7 +714,7 @@ public sealed class MainActivity : Activity
         GameSession session = _session!;
         NuzlockeRules rules = new();
         session.Synchronized(() => rules = session.Tracker!.Rules);
-        var view = new RulesView(this, rules);
+        var view = new RulesView(this, rules, session.UnavailableRules);
         int pad = this.Dp(16);
         view.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
         var scroll = new ScrollView(this);

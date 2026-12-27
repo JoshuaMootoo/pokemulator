@@ -1,8 +1,7 @@
 using System.Buffers.Binary;
 using Pokemulator.Core.Emulation;
-using A = Pokemulator.Core.Emerald.EmeraldAddresses;
 
-namespace Pokemulator.Core.Emerald;
+namespace Pokemulator.Core.Gen3;
 
 public enum Gender
 {
@@ -56,7 +55,7 @@ public sealed record PokemonSheet
     /// <summary>The next move it learns by levelling up, if any.</summary>
     public required (int Level, string Name)? NextMove { get; init; }
 
-    internal static PokemonSheet? Read(IGameMemory memory, EmeraldData data, ReadOnlySpan<byte> raw)
+    internal static PokemonSheet? Read(IGameMemory memory, GameLayout layout, GameData data, ReadOnlySpan<byte> raw)
     {
         Span<byte> blocks = stackalloc byte[Gen3Pokemon.BlocksSize];
         if (!Gen3Pokemon.TryDecode(raw, out Gen3Pokemon? pokemon) || !Gen3Pokemon.TryDecrypt(raw, blocks))
@@ -65,13 +64,13 @@ public sealed record PokemonSheet
         ReadOnlySpan<byte> attacks = blocks[Gen3Pokemon.AttacksBlock..];
         ReadOnlySpan<byte> effort = blocks[Gen3Pokemon.EffortBlock..];
         ReadOnlySpan<byte> misc = blocks[Gen3Pokemon.MiscBlock..];
-        Span<byte> info = stackalloc byte[A.SpeciesInfoSize];
-        memory.Read(A.SpeciesInfo + (uint)(pokemon!.Species * A.SpeciesInfoSize), info);
+        Span<byte> info = stackalloc byte[Tables.SpeciesInfoSize];
+        memory.Read(layout.SpeciesInfo + (uint)(pokemon!.Species * Tables.SpeciesInfoSize), info);
 
         bool inParty = raw.Length >= Gen3Pokemon.PartySize;
         int item = BinaryPrimitives.ReadUInt16LittleEndian(blocks[2..]);
         uint experience = BinaryPrimitives.ReadUInt32LittleEndian(blocks[4..]);
-        uint experienceTable = A.ExperienceTables + (uint)(Math.Min((int)info[19], A.GrowthRates - 1) * A.LevelsPerGrowthRate * 4);
+        uint experienceTable = layout.ExperienceTables + (uint)(Math.Min((int)info[19], Tables.GrowthRates - 1) * Tables.LevelsPerGrowthRate * 4);
         int level = inParty ? pokemon.Level : LevelFor(memory, experienceTable, experience);
         uint ivs = BinaryPrimitives.ReadUInt32LittleEndian(misc[4..]);
         int ability = info[22 + (int)(ivs >> 31)];
@@ -84,23 +83,23 @@ public sealed record PokemonSheet
             Level = level,
             InParty = inParty,
             Gender = GenderFor(info[16], pokemon.Personality),
-            Types = info[6] == info[7] ? [TypeName(memory, info[6])] : [TypeName(memory, info[6]), TypeName(memory, info[7])],
-            Ability = Name(memory, A.AbilityNames, ability, A.AbilityCount, A.AbilityNameLength, A.AbilityNameLength),
-            AbilityDescription = Description(memory, A.AbilityDescriptions + (uint)ability * 4),
-            Nature = Gen3Text.ToTitleCase(Description(memory, A.NatureNames + (uint)nature * 4)),
-            HeldItem = item == 0 ? null : Name(memory, A.Items, item, A.ItemCount, A.ItemSize, A.ItemNameLength),
+            Types = info[6] == info[7] ? [TypeName(memory, layout, info[6])] : [TypeName(memory, layout, info[6]), TypeName(memory, layout, info[7])],
+            Ability = Name(memory, layout.AbilityNames, ability, Tables.AbilityCount, Tables.AbilityNameLength, Tables.AbilityNameLength),
+            AbilityDescription = Description(memory, layout.AbilityDescriptions + (uint)ability * 4),
+            Nature = Gen3Text.ToTitleCase(Description(memory, layout.NatureNames + (uint)nature * 4)),
+            HeldItem = item == 0 ? null : Name(memory, layout.Items, item, layout.Family.ItemCount, Tables.ItemSize, Tables.ItemNameLength),
             Status = inParty ? StatusName(raw[80]) : null,
             Met = MetText(data, misc[1], misc[2] & 0x7F),
             Friendship = blocks[9],
             ExperienceToNextLevel = level >= 100 ? null
                 : (int)Math.Max(0, (long)memory.ReadU32(experienceTable + (uint)(level + 1) * 4) - experience),
-            Stats = ReadStats(memory, raw, info, effort, ivs, level, nature, inParty, pokemon.Species),
-            Moves = ReadMoves(memory, attacks, blocks[8]),
-            NextMove = FindNextMove(memory, pokemon.Species, level),
+            Stats = ReadStats(memory, layout, raw, info, effort, ivs, level, nature, inParty, pokemon.Species),
+            Moves = ReadMoves(memory, layout, attacks, blocks[8]),
+            NextMove = FindNextMove(memory, layout, pokemon.Species, level),
         };
     }
 
-    private static List<StatLine> ReadStats(IGameMemory memory, ReadOnlySpan<byte> raw, ReadOnlySpan<byte> info,
+    private static List<StatLine> ReadStats(IGameMemory memory, GameLayout layout, ReadOnlySpan<byte> raw, ReadOnlySpan<byte> info,
         ReadOnlySpan<byte> effort, uint ivs, int level, int nature, bool inParty, int species)
     {
         // The game keeps Speed third from last. People expect it at the end.
@@ -110,7 +109,7 @@ public sealed record PokemonSheet
         foreach (int stat in order)
         {
             int iv = (int)(ivs >> (stat * 5)) & 31, ev = effort[stat];
-            int change = stat == 0 ? 0 : (sbyte)memory.ReadU8(A.NatureStats + (uint)(nature * 5 + stat - 1));
+            int change = stat == 0 ? 0 : (sbyte)memory.ReadU8(layout.NatureStats + (uint)(nature * 5 + stat - 1));
             int value = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(raw[(88 + stat * 2)..]) : Calculate(stat, info[stat], iv, ev, change);
             stats.Add(new StatLine(names[stat], value, iv, ev, change));
         }
@@ -125,35 +124,35 @@ public sealed record PokemonSheet
         }
     }
 
-    private static List<MoveLine> ReadMoves(IGameMemory memory, ReadOnlySpan<byte> attacks, byte ppUps)
+    private static List<MoveLine> ReadMoves(IGameMemory memory, GameLayout layout, ReadOnlySpan<byte> attacks, byte ppUps)
     {
         var moves = new List<MoveLine>(4);
-        Span<byte> info = stackalloc byte[A.MoveSize];
+        Span<byte> info = stackalloc byte[Tables.MoveSize];
         for (int slot = 0; slot < 4; slot++)
         {
             int move = BinaryPrimitives.ReadUInt16LittleEndian(attacks[(slot * 2)..]);
-            if (move is 0 or >= A.MoveCount)
+            if (move is 0 or >= Tables.MoveCount)
                 continue;
-            memory.Read(A.Moves + (uint)(move * A.MoveSize), info);
+            memory.Read(layout.Moves + (uint)(move * Tables.MoveSize), info);
             int power = info[1], type = info[2], pp = info[4];
             moves.Add(new MoveLine(
-                MoveName(memory, move),
-                TypeName(memory, type),
+                MoveName(memory, layout, move),
+                TypeName(memory, layout, type),
                 power == 0 ? MoveCategory.Status : type < NoType ? MoveCategory.Physical : MoveCategory.Special,
                 power,
                 Accuracy: info[3],
                 Pp: attacks[8 + slot],
                 MaxPp: pp + pp * 20 * ((ppUps >> (slot * 2)) & 3) / 100,
-                Description(memory, A.MoveDescriptions + (uint)(move - 1) * 4)));
+                Description(memory, layout.MoveDescriptions + (uint)(move - 1) * 4)));
         }
         return moves;
     }
 
-    private static (int, string)? FindNextMove(IGameMemory memory, int species, int level)
+    private static (int, string)? FindNextMove(IGameMemory memory, GameLayout layout, int species, int level)
     {
         const int longestList = 64;
-        uint list = memory.ReadU32(A.LevelUpMoves + (uint)species * 4);
-        if (!IsRom(list))
+        uint list = memory.ReadU32(layout.LevelUpMoves + (uint)species * 4);
+        if (!Tables.IsRom(list))
             return null;
         for (uint i = 0; i < longestList; i++)
         {
@@ -161,7 +160,7 @@ public sealed record PokemonSheet
             if (entry == 0xFFFF)
                 return null;
             if (entry >> 9 > level)
-                return (entry >> 9, MoveName(memory, entry & 0x1FF));
+                return (entry >> 9, MoveName(memory, layout, entry & 0x1FF));
         }
         return null;
     }
@@ -194,19 +193,20 @@ public sealed record PokemonSheet
         _ => null,
     };
 
-    private static string MetText(EmeraldData data, int place, int level) => place switch
+    private static string MetText(GameData data, int place, int level) => place switch
     {
         0xFE => "Received in a trade",
-        >= A.AreaCount => "Met in a fateful encounter",
+        >= 0xFD => "Met in a fateful encounter",
+        _ when !data.HasArea(place) => "Met in another game",
         _ when level == EggMetLevel => $"Hatched at {data.AreaName(place)}",
         _ => $"Met at {data.AreaName(place)}, level {level}",
     };
 
-    private static string MoveName(IGameMemory memory, int move) =>
-        Name(memory, A.MoveNames, move, A.MoveCount, A.MoveNameLength, A.MoveNameLength);
+    private static string MoveName(IGameMemory memory, GameLayout layout, int move) =>
+        Name(memory, layout.MoveNames, move, Tables.MoveCount, Tables.MoveNameLength, Tables.MoveNameLength);
 
-    private static string TypeName(IGameMemory memory, int type) =>
-        Name(memory, A.TypeNames, type, A.TypeCount, A.TypeNameLength, A.TypeNameLength) switch
+    private static string TypeName(IGameMemory memory, GameLayout layout, int type) =>
+        Name(memory, layout.TypeNames, type, Tables.TypeCount, Tables.TypeNameLength, Tables.TypeNameLength) switch
         {
             // The game cuts these short to fit its boxes.
             "Fight" => "Fighting",
@@ -228,12 +228,10 @@ public sealed record PokemonSheet
     private static string Description(IGameMemory memory, uint pointerAddress)
     {
         uint address = memory.ReadU32(pointerAddress);
-        if (!IsRom(address))
+        if (!Tables.IsRom(address))
             return "";
         Span<byte> text = stackalloc byte[128];
         memory.Read(address, text);
         return Gen3Text.Decode(text).Replace("- ", "-"); // Words split across the game's lines.
     }
-
-    private static bool IsRom(uint address) => address is >= 0x08000000 and < 0x0A000000;
 }

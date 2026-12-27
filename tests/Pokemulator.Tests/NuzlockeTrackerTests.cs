@@ -1,7 +1,7 @@
 using Pokemulator.Core.Emulation;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Tracking;
-using static Pokemulator.Tests.FakeEmeraldRom;
+using static Pokemulator.Tests.FakeRom;
 
 namespace Pokemulator.Tests;
 
@@ -11,14 +11,14 @@ public sealed class NuzlockeTrackerTests : IDisposable
     private const uint Player = 0x1234ABCD;
 
     private readonly string _directory = Directory.CreateTempSubdirectory("pokemulator").FullName;
-    private readonly EmeraldData _data;
+    private readonly GameData _data;
     private readonly Gen3Pokemon _starter = Pokemon(100, Mudkip, "Muddy");
     private NuzlockeTracker _tracker;
 
     public NuzlockeTrackerTests()
     {
-        var rom = new FakeEmeraldRom();
-        _data = EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory))))!.Data;
+        var rom = new FakeRom();
+        _data = GameReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory))))!.Data;
         _tracker = NewTracker();
     }
 
@@ -273,11 +273,11 @@ public sealed class NuzlockeTrackerTests : IDisposable
     [Fact]
     public void Randomised_evolutions_decide_what_is_a_duplicate()
     {
-        var rom = new FakeEmeraldRom(lowerCaseNames: true);
+        var rom = new FakeRom(lowerCaseNames: true);
         rom.SetEvolution(Zigzagoon, 0, Pikachu);
         rom.SetEvolution(Pikachu, 0, Zigzagoon); // A loop, which the randomiser can produce.
         rom.SetEvolution(Mudkip, 0, Poochyena);
-        EmeraldData data = EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "random.gba"))))!.Data;
+        GameData data = GameReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "random.gba"))))!.Data;
 
         Assert.True(data.SameEvolutionLine(Pikachu, Zigzagoon));
         Assert.True(data.SameEvolutionLine(Poochyena, Mudkip));
@@ -291,9 +291,9 @@ public sealed class NuzlockeTrackerTests : IDisposable
     [InlineData(0xBC, 1)] // Another revision
     public void Refuses_games_with_another_layout(int offset, byte value)
     {
-        var rom = new FakeEmeraldRom();
+        var rom = new FakeRom();
         rom.SetHeaderByte(offset, value);
-        Assert.Null(EmeraldReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "other.gba")))));
+        Assert.Null(GameReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory, "other.gba")))));
     }
 
     [Fact]

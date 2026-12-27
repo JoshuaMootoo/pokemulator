@@ -2,7 +2,7 @@ using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Tracking;
 
@@ -61,7 +61,7 @@ internal sealed class TrackerPanel : LinearLayout
             if (_session.Tracker is not { } tracker || _session.Data is not { } data)
             {
                 _summary.Text = "Tracking is off";
-                AddNote("This game plays normally, but tracking only supports Pokemon Emerald (USA), including randomised copies.");
+                AddNote("This game plays normally, but tracking only supports the English versions of Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire, including randomised copies.");
                 return;
             }
             if (tracker.Run is not { } run)
@@ -100,7 +100,7 @@ internal sealed class TrackerPanel : LinearLayout
         _ => Ui.Text,
     };
 
-    private void AddPokemon(TrackedPokemon pokemon, EmeraldData data)
+    private void AddPokemon(TrackedPokemon pokemon, GameData data)
     {
         string species = data.SpeciesName(pokemon.Species);
         string title = pokemon.Nickname.Equals(species, StringComparison.OrdinalIgnoreCase) ? species : $"{pokemon.Nickname} ({species})";
@@ -129,7 +129,7 @@ internal sealed class TrackerPanel : LinearLayout
         AddRow(title, from, color, () => PokemonTapped?.Invoke(key));
     }
 
-    private void AddEncounters(NuzlockeRun run, EmeraldData data)
+    private void AddEncounters(NuzlockeRun run, GameData data)
     {
         int? here = _session.Latest?.Area;
         EncounterList list = _preferences.Encounters;
@@ -150,7 +150,7 @@ internal sealed class TrackerPanel : LinearLayout
             AddArea(area, guide.GetValueOrDefault(area), run, data, area == here);
     }
 
-    private void AddArea(int area, AreaEncounters? guide, NuzlockeRun run, EmeraldData data, bool isHere)
+    private void AddArea(int area, AreaEncounters? guide, NuzlockeRun run, GameData data, bool isHere)
     {
         Encounter? used = run.EncounterIn(area);
         (string status, Color color) = used?.Status switch
@@ -208,7 +208,7 @@ internal sealed class TrackerPanel : LinearLayout
         string Describe(Encounter encounter) => $"{data.SpeciesName(encounter.Species)}, level {encounter.Level}";
     }
 
-    private void AddSpecies(LinearLayout row, int species, string detail, string? note, NuzlockeRun run, EmeraldData data)
+    private void AddSpecies(LinearLayout row, int species, string detail, string? note, NuzlockeRun run, GameData data)
     {
         bool owned = run.Pokemon.Exists(p => data.SameEvolutionLine(p.Species, species));
         AddDetail(row, $"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Ui.Muted : Ui.Text, 2);

@@ -1,4 +1,4 @@
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 
 namespace Pokemulator.Tests;
 
@@ -9,10 +9,10 @@ public class Gen3PokemonTests
     {
         for (uint order = 0; order < 24; order++)
         {
-            byte[] data = PokemonBytes.Make(24 * 98765 + order, 0xCAFE1234, FakeEmeraldRom.Mudkip, "Muddy", 7, 3, 24, egg: order % 2 == 0);
+            byte[] data = PokemonBytes.Make(24 * 98765 + order, 0xCAFE1234, FakeRom.Mudkip, "Muddy", 7, 3, 24, egg: order % 2 == 0);
 
             Assert.True(Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon));
-            Assert.Equal(FakeEmeraldRom.Mudkip, pokemon!.Species);
+            Assert.Equal(FakeRom.Mudkip, pokemon!.Species);
             Assert.Equal(order % 2 == 0, pokemon.IsEgg);
             Assert.Equal(("Muddy", 7, 3, 24), (pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp));
         }
@@ -21,7 +21,7 @@ public class Gen3PokemonTests
     [Fact]
     public void Rejects_a_half_written_pokemon()
     {
-        byte[] data = PokemonBytes.Make(1, 2, FakeEmeraldRom.Mudkip, "Muddy");
+        byte[] data = PokemonBytes.Make(1, 2, FakeRom.Mudkip, "Muddy");
         data[40] ^= 0xFF;
         Assert.False(Gen3Pokemon.TryDecode(data, out _));
     }
@@ -31,7 +31,7 @@ public class Gen3PokemonTests
     [InlineData(0x00010007u, 0x00000001u, true)]
     public void Recognises_shinies(uint personality, uint trainerId, bool shiny)
     {
-        byte[] data = PokemonBytes.Make(personality, trainerId, FakeEmeraldRom.Mudkip, "Muddy");
+        byte[] data = PokemonBytes.Make(personality, trainerId, FakeRom.Mudkip, "Muddy");
         Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon);
         Assert.Equal(shiny, pokemon!.IsShiny);
     }
@@ -40,7 +40,7 @@ public class Gen3PokemonTests
     public void Shedinja_is_not_confused_with_its_ninjask()
     {
         Gen3Pokemon.TryDecode(PokemonBytes.Make(1, 2, 302, "A"), out Gen3Pokemon? ninjask);
-        Gen3Pokemon.TryDecode(PokemonBytes.Make(1, 2, FakeEmeraldRom.Shedinja, "B"), out Gen3Pokemon? shedinja);
+        Gen3Pokemon.TryDecode(PokemonBytes.Make(1, 2, FakeRom.Shedinja, "B"), out Gen3Pokemon? shedinja);
         Assert.NotEqual(ninjask!.Key, shedinja!.Key);
     }
 
@@ -54,7 +54,7 @@ public class Gen3PokemonTests
     public void Leaves_out_placeholders_the_game_fills_in()
     {
         // The villains' base is stored as "[team] HIDEOUT", with the team name chosen while playing.
-        byte[] raw = [0xFD, 0x07, .. FakeEmeraldRom.Encode(" HIDEOUT", 10)];
+        byte[] raw = [0xFD, 0x07, .. FakeRom.Encode(" HIDEOUT", 10)];
         Assert.Equal("HIDEOUT", Gen3Text.Decode(raw));
     }
 }

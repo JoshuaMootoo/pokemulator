@@ -1,4 +1,4 @@
-namespace Pokemulator.Core.Emerald;
+namespace Pokemulator.Core.Gen3;
 
 [Flags]
 public enum BattleTypes : uint
@@ -21,12 +21,20 @@ public enum BattleTypes : uint
     RecordedLink = 1 << 25,
     TrainerHill = 1 << 26,
 
+    // Not Emerald flags. These stand for battles only FireRed and LeafGreen have.
+
+    /// <summary>A ghost in Pokemon Tower, which cannot be caught.</summary>
+    Ghost = 1u << 30,
+
+    /// <summary>The Pokedude's lessons and Trainer Tower.</summary>
+    OtherExhibition = 1u << 31,
+
     /// <summary>Battles where losing a Pokemon has no lasting effect in the game.</summary>
     Exhibition = Link | WallyTutorial | EReaderTrainer | BattleTower | Dome | Palace | Arena | Factory
-        | Pike | Pyramid | Recorded | RecordedLink | TrainerHill,
+        | Pike | Pyramid | Recorded | RecordedLink | TrainerHill | OtherExhibition,
 
     /// <summary>Battles that are never a catchable wild encounter.</summary>
-    NotWild = Trainer | FirstBattle | Exhibition,
+    NotWild = Trainer | FirstBattle | Ghost | Exhibition,
 }
 
 public enum BattleOutcome : byte
@@ -63,7 +71,7 @@ public sealed record GameSnapshot
     public Gen3Pokemon? Enemy { get; init; }
     public int Badges { get; init; }
 
-    /// <summary>Position in <see cref="EmeraldData.Bosses"/>, or null once the Champion is beaten.</summary>
+    /// <summary>Position in <see cref="GameData.Bosses"/>, or null once the Champion is beaten.</summary>
     public int? NextBoss { get; init; }
 
     /// <summary>No battle, menu, conversation or cutscene is in the way.</summary>

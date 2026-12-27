@@ -1,5 +1,5 @@
-using Pokemulator.Core.Emerald;
-using static Pokemulator.Tests.FakeEmeraldRom;
+using Pokemulator.Core.Gen3;
+using static Pokemulator.Tests.FakeRom;
 
 namespace Pokemulator.Tests;
 
@@ -8,9 +8,10 @@ internal static class DemoGame
 {
     private const uint Player = 0x1234ABCD;
 
-    public static FakeEmeraldRom Create(bool randomised)
+    public static FakeRom Create(bool randomised, GameLayout? layout = null)
     {
-        var rom = new FakeEmeraldRom(lowerCaseNames: randomised);
+        var rom = new FakeRom(randomised, layout);
+        int start = layout?.Family.FirstArea ?? 0;
         if (randomised)
             rom.SetEvolution(Mudkip, 0, Pikachu);
 
@@ -23,13 +24,13 @@ internal static class DemoGame
             .SetBox(10, 0, boxed)
             .SetParty(10, 0, starter)
             .LoadSave(10, Player, "JOSH")
-            .Walk(10, Littleroot)
+            .Walk(10, start + Littleroot)
             .GivePokeBalls(150)
-            .Walk(160, Route101)
+            .Walk(160, start + Route101)
             .StartBattle(200, BattleTypes.None, wild)
             .SetParty(300, 1, caught)
             .EndBattle(300, BattleOutcome.Caught)
-            .Walk(400, Route102)
+            .Walk(400, start + Route102)
             .StartBattle(450, BattleTypes.None, PokemonBytes.Make(3002, Player, Wurmple, "WURMPLE"))
             .EndBattle(550, BattleOutcome.Won)
             .StartBattle(650, BattleTypes.Trainer, PokemonBytes.Make(4003, 5, Zigzagoon, "ZIGZAGOON"))

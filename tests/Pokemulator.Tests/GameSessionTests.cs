@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Tracking;
-using static Pokemulator.Tests.FakeEmeraldRom;
+using static Pokemulator.Tests.FakeRom;
 
 namespace Pokemulator.Tests;
 
@@ -20,7 +20,7 @@ public sealed class GameSessionTests : IDisposable
     public void Tracks_a_playthrough_on_the_real_core(bool randomised)
     {
         RequireCore();
-        FakeEmeraldRom rom = DemoGame.Create(randomised);
+        FakeRom rom = DemoGame.Create(randomised);
 
         using var session = new GameSession(rom.Save(_directory), _directory, new NoAudio());
         RunFrames(session, 1100);
@@ -41,7 +41,7 @@ public sealed class GameSessionTests : IDisposable
     public void Draws_plays_sound_and_reads_the_buttons()
     {
         RequireCore();
-        using var emulator = new GbaEmulator(new FakeEmeraldRom().Save(_directory), Path.Combine(_directory, "a.sav"));
+        using var emulator = new GbaEmulator(new FakeRom().Save(_directory), Path.Combine(_directory, "a.sav"));
         var samples = new short[8192];
         int total = 0;
         bool heard = false;
@@ -197,7 +197,7 @@ public sealed class GameSessionTests : IDisposable
     public void Lists_encounters_from_the_rom()
     {
         RequireCore();
-        var rom = new FakeEmeraldRom();
+        var rom = new FakeRom();
         // Two maps in one area, as with the floors of a cave.
         rom.SetWalkingEncounters(0, 0, Route102, [(Wurmple, 3, 4), (Poochyena, 2, 2), (Wurmple, 5, 5)]);
         rom.SetWalkingEncounters(1, 1, Route102, [(Poochyena, 6, 7)]);
@@ -216,13 +216,14 @@ public sealed class GameSessionTests : IDisposable
     public void Level_cap_follows_the_badges_and_changes_the_running_game()
     {
         RequireCore();
-        FakeEmeraldRom rom = DemoGame.Create(false);
+        FakeRom rom = DemoGame.Create(false);
         rom.SetBoss(265, "ROXANNE", 12, 15);
         rom.SetBoss(266, "BRAWLY", 19, 16);
         rom.SetCode(0x0804A5BE, 0x64, 0x28, 0x12, 0xD1);
-        rom.SetCode(0x0804A88E, 0x64, 0x28, 0x00, 0x00); // Not what Emerald has, so it must be left alone.
+        rom.SetCode(0x0804A88E, 0x64, 0x28, 0x4B, 0xD0);
+        rom.SetCode(0x0806C17C, 0x64, 0x28, 0x24, 0xD0);
         using var emulator = new GbaEmulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
-        EmeraldReader reader = EmeraldReader.TryCreate(emulator)!;
+        GameReader reader = GameReader.TryCreate(emulator)!;
         var tracker = new NuzlockeTracker(reader.Data, new RunStore(Path.Combine(_directory, "runs")));
         tracker.SetRules(new NuzlockeRules { LevelCap = true });
         var enforcer = new RuleEnforcer(emulator, reader);
@@ -239,7 +240,8 @@ public sealed class GameSessionTests : IDisposable
             {
                 early = tracker.CurrentCap(game);
                 Assert.Equal(0xDB12280Fu, emulator.ReadU32(0x0804A5BE));
-                Assert.Equal(0x00002864u, emulator.ReadU32(0x0804A88E));
+                Assert.Equal(0xDA4B280Fu, emulator.ReadU32(0x0804A88E));
+                Assert.Equal(0xDA24280Fu, emulator.ReadU32(0x0806C17C));
             }
             late = tracker.CurrentCap(game);
         }

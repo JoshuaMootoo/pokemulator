@@ -15,10 +15,10 @@ mGBA itself includes:
 Because blip_buf is LGPL, the core stays a separate shared library that anyone can rebuild and replace, using the
 source and scripts in `native/`.
 
-## Pokemon Emerald memory layout
+## Pokemon memory layouts
 
-Memory addresses and data layouts were looked up in the pret/pokeemerald project and cross-checked against the
-Universal Pokemon Randomizer ZX. No code or data from either is included.
+Memory addresses and data layouts were looked up in the pokeemerald, pokefirered and pokeruby projects by
+pret, and cross-checked against the Universal Pokemon Randomizer ZX. No code or data from either is included.
 
 Pokemon is a trademark of Nintendo, Creatures Inc. and GAME FREAK inc. This project is not affiliated with them
 and includes no games.

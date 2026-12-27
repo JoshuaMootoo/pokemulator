@@ -1,3 +1,5 @@
+using Pokemulator.Core.Gen3;
+
 namespace Pokemulator.Tests;
 
 public class ExportDemoGame
@@ -9,5 +11,11 @@ public class ExportDemoGame
         string? folder = Environment.GetEnvironmentVariable("POKEMULATOR_DEMO_ROM");
         Skip.If(string.IsNullOrEmpty(folder), "POKEMULATOR_DEMO_ROM is not set.");
         DemoGame.Create(randomised: true).Save(folder, "Fake Emerald (randomised).gba");
+
+        FakeRom fireRed = DemoGame.Create(randomised: false, GameLayouts.All.First(l => l.Title.EndsWith("FireRed")));
+        fireRed.SetAreaName(88, "PALLET TOWN");
+        fireRed.SetAreaName(104, "ROUTE 4");
+        fireRed.SetAreaName(105, "ROUTE 5");
+        fireRed.Save(folder, "Fake FireRed.gba");
     }
 }

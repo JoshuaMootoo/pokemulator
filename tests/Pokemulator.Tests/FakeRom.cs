@@ -1,10 +1,10 @@
 using System.Buffers.Binary;
-using Pokemulator.Core.Emerald;
+using Pokemulator.Core.Gen3;
 
 namespace Pokemulator.Tests;
 
-/// <summary>Builds a ROM that lays its data out like Emerald and plays back a script. See tests/fake-rom.</summary>
-internal sealed class FakeEmeraldRom
+/// <summary>Builds a ROM that lays its data out like one of the games, Emerald by default, and plays back a script. See tests/fake-rom.</summary>
+internal sealed class FakeRom
 {
     public const int Bulbasaur = 1, Ivysaur = 2, Pikachu = 25, Zigzagoon = 288, Linoone = 289, Mudkip = 283,
         Marshtomp = 284, Poochyena = 286, Wurmple = 290, Silcoon = 291, Cascoon = 293, Shedinja = 303;
@@ -12,18 +12,24 @@ internal sealed class FakeEmeraldRom
     public const int Littleroot = 0x00, Route101 = 0x10, Route102 = 0x11, Route103 = 0x12, BattleFrontier = 0x3A;
 
     private const uint RomBase = 0x08000000;
-    private const uint Save1 = 0x02025A00, Save2 = 0x02024A54, Storage = 0x02029808;
+    private readonly GameLayout _layout;
+    private readonly uint _save1 = 0x02025A00, _save2 = 0x02024A54, _storage = 0x02029808;
 
     private readonly byte[] _rom = new byte[0x900000];
     private readonly MemoryStream _script = new();
     private uint _freeText = RomBase + 0x700000;
 
-    public FakeEmeraldRom(bool lowerCaseNames = false)
+    public FakeRom(bool lowerCaseNames = false, GameLayout? layout = null)
     {
+        _layout = layout ?? GameLayouts.All.Single(l => l.Family == GameFamily.Emerald);
+        if (!_layout.Family.SaveMoves)
+            (_save1, _save2, _storage) = (_layout.SaveBlock1, _layout.SaveBlock2, _layout.PokemonStorage);
+
         // Branch over the header to the player program.
         Put32(RomBase, 0xEA00002E);
         "POKEMON EMER"u8.CopyTo(_rom.AsSpan(0xA0));
-        "BPEE01"u8.CopyTo(_rom.AsSpan(0xAC));
+        System.Text.Encoding.ASCII.GetBytes(_layout.Code + "01").CopyTo(_rom, 0xAC);
+        _rom[0xBC] = _layout.Revisions[^1];
         _rom[0xB2] = 0x96;
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "player.bin")).CopyTo(_rom, 0xC0);
 
@@ -35,7 +41,7 @@ internal sealed class FakeEmeraldRom
         })
         {
             string shown = lowerCaseNames ? name[0] + name[1..].ToLowerInvariant() : name;
-            Encode(shown, 11).CopyTo(_rom, (int)(0x083185C8 - RomBase) + species * 11);
+            Encode(shown, 11).CopyTo(_rom, (int)(_layout.SpeciesNames - RomBase) + species * 11);
         }
 
         foreach ((int area, string name) in new[]
@@ -44,9 +50,7 @@ internal sealed class FakeEmeraldRom
             (Route103, "ROUTE 103"), (BattleFrontier, "BATTLE FRONTIER"),
         })
         {
-            Encode(name, 24).CopyTo(_rom, (int)(_freeText - RomBase));
-            Put32(0x085A147C + (uint)area * 8 + 4, _freeText);
-            _freeText += 24;
+            SetAreaName(area, name);
         }
 
         SetEvolution(Zigzagoon, 0, Linoone);
@@ -55,9 +59,19 @@ internal sealed class FakeEmeraldRom
         SetEvolution(Wurmple, 1, Cascoon);
     }
 
+    public void SetAreaName(int area, string name)
+    {
+        GameFamily family = _layout.Family;
+        if (area < family.FirstArea || area >= family.EndOfAreas)
+            return;
+        uint text = Allocate(24);
+        Encode(name, 24).CopyTo(_rom, (int)(text - RomBase));
+        Put32(_layout.AreaNames + (uint)((area - family.FirstArea) * family.AreaEntrySize) + family.AreaNamePointer, text);
+    }
+
     public void SetEvolution(int from, int slot, int to)
     {
-        uint entry = 0x0832531C + (uint)(from * 40 + slot * 8);
+        uint entry = _layout.EvolutionTable + (uint)(from * 40 + slot * 8);
         Put32(entry, 4 | 20 << 16); // Level up at 20
         Put32(entry + 4, (uint)to);
     }
@@ -66,13 +80,13 @@ internal sealed class FakeEmeraldRom
     public void SetWalkingEncounters(int index, int map, int area, params (int Species, byte Low, byte High)[] slots)
     {
         uint header = Allocate(0x1C), maps = 0x08700000 - 0x1000, info = Allocate(8), table = Allocate(slots.Length * 4);
-        Put32(0x08486578, maps);
+        Put32(_layout.MapGroups, maps);
         Put32(maps + (uint)map * 4, header);
         _rom[header - RomBase + 0x14] = (byte)area;
         for (int i = 0; i < slots.Length; i++)
             Put32(table + (uint)i * 4, slots[i].Low | (uint)slots[i].High << 8 | (uint)slots[i].Species << 16);
         Put32(info + 4, table);
-        uint entry = 0x08552D48 + (uint)index * 20;
+        uint entry = _layout.WildEncounters + (uint)index * 20;
         Put32(entry, (uint)map << 8);
         Put32(entry + 4, info);
         Put32(entry + 20, 0xFFFF);
@@ -81,7 +95,7 @@ internal sealed class FakeEmeraldRom
     /// <summary>Gives a boss a team with these levels.</summary>
     public void SetBoss(int trainer, string name, params byte[] levels)
     {
-        uint party = Allocate(levels.Length * 8), entry = 0x08310030 + (uint)trainer * 40;
+        uint party = Allocate(levels.Length * 8), entry = _layout.Trainers + (uint)trainer * 40;
         Encode(name, 12).CopyTo(_rom, (int)(entry - RomBase) + 4);
         for (int i = 0; i < levels.Length; i++)
             _rom[party - RomBase + i * 8 + 2] = levels[i];
@@ -92,7 +106,12 @@ internal sealed class FakeEmeraldRom
     public void SetCode(uint address, params byte[] code) => code.CopyTo(_rom, (int)(address - RomBase));
 
     public void SetStarter(int choice, int species) =>
-        BinaryPrimitives.WriteUInt16LittleEndian(_rom.AsSpan((int)(0x085B1DF8 - RomBase) + choice * 2), (ushort)species);
+        SetSpecies(_layout.Gifts[choice].Species, species);
+
+    public void SetSpecies(uint address, int species) =>
+        BinaryPrimitives.WriteUInt16LittleEndian(_rom.AsSpan((int)(address - RomBase)), (ushort)species);
+
+    public void SetCode(uint address, params ushort[] code) => SetCode(address, code.SelectMany(BitConverter.GetBytes).ToArray());
 
     private uint Allocate(int size)
     {
@@ -104,7 +123,7 @@ internal sealed class FakeEmeraldRom
     public void SetHeaderByte(int offset, byte value) => _rom[offset] = value;
 
     /// <summary>Schedules a memory write. Calls must be in frame order.</summary>
-    public FakeEmeraldRom At(uint frame, uint address, params ReadOnlySpan<byte> data)
+    public FakeRom At(uint frame, uint address, params ReadOnlySpan<byte> data)
     {
         Span<byte> header = stackalloc byte[12];
         BinaryPrimitives.WriteUInt32LittleEndian(header, frame);
@@ -116,45 +135,51 @@ internal sealed class FakeEmeraldRom
         return this;
     }
 
-    public FakeEmeraldRom LoadSave(uint frame, uint trainerId, string name) => this
-        .At(frame, Save2, Encode(name, 8))
-        .At(frame, Save2 + 0x0A, Bytes(trainerId))
-        .At(frame, 0x03005D8C, Bytes(Save1))
-        .At(frame, 0x03005D90, Bytes(Save2))
-        .At(frame, 0x03005D94, Bytes(Storage));
+    public FakeRom LoadSave(uint frame, uint trainerId, string name) => this
+        .At(frame, _save2, Encode(name, 8))
+        .At(frame, _save2 + 0x0A, Bytes(trainerId))
+        .PointTo(frame, _layout.SaveBlock1, _save1)
+        .PointTo(frame, _layout.SaveBlock2, _save2)
+        .PointTo(frame, _layout.PokemonStorage, _storage);
 
-    public FakeEmeraldRom Walk(uint frame, int area) => this
-        .At(frame, 0x02037318 + 0x14, (byte)area)
-        .At(frame, 0x030022C0 + 0x439, 0)
-        .At(frame, 0x030022C4, Bytes(0x08085E5D));
+    private FakeRom PointTo(uint frame, uint pointer, uint target) =>
+        _layout.Family.SaveMoves ? At(frame, pointer, Bytes(target)) : this;
 
-    public FakeEmeraldRom GivePokeBalls(uint frame) => At(frame, Save1 + 0x650, Bytes(4 | 5 << 16));
+    public FakeRom Walk(uint frame, int area) => this
+        .At(frame, _layout.MapHeader + 0x14, (byte)area)
+        .At(frame, _layout.Main + _layout.Family.InBattle, 0)
+        .At(frame, _layout.Main + 4, Bytes(_layout.Overworld | 1));
 
-    public FakeEmeraldRom SetBadges(uint frame, int count)
+    public FakeRom GivePokeBalls(uint frame) => At(frame, _save1 + _layout.Family.PokeBallsPocket, Bytes(4 | 5 << 16));
+
+    public FakeRom SetBadges(uint frame, int count)
     {
-        int flags = ((1 << count) - 1) << 7;
-        return At(frame, Save1 + 0x1270 + 0x10C, (byte)flags, (byte)(flags >> 8));
+        int first = _layout.Family.FirstBadgeFlag, flags = ((1 << count) - 1) << (first % 8);
+        return At(frame, _save1 + _layout.Family.Flags + (uint)first / 8, (byte)flags, (byte)(flags >> 8));
     }
 
-    public FakeEmeraldRom SetParty(uint frame, int slot, byte[] pokemon) =>
-        At(frame, 0x020244EC + (uint)slot * 100, pokemon);
+    public FakeRom SetParty(uint frame, int slot, byte[] pokemon) =>
+        At(frame, _layout.PlayerParty + (uint)slot * 100, pokemon);
 
-    public FakeEmeraldRom SetHp(uint frame, int slot, int hp) =>
-        At(frame, 0x020244EC + (uint)slot * 100 + 86, (byte)hp, (byte)(hp >> 8));
+    public FakeRom SetHp(uint frame, int slot, int hp) =>
+        At(frame, _layout.PlayerParty + (uint)slot * 100 + 86, (byte)hp, (byte)(hp >> 8));
 
-    public FakeEmeraldRom SetBox(uint frame, int slot, byte[] pokemon) =>
-        At(frame, Storage + 4 + (uint)slot * 80, pokemon.AsSpan(0, 80));
+    public FakeRom SetBox(uint frame, int slot, byte[] pokemon) =>
+        At(frame, _storage + 4 + (uint)slot * 80, pokemon.AsSpan(0, 80));
 
-    public FakeEmeraldRom StartBattle(uint frame, BattleTypes types, byte[] enemy) => this
-        .At(frame, 0x02024744, enemy)
-        .At(frame, 0x02022FEC, Bytes((uint)types | 4)) // The game always sets the "is master" bit too.
-        .At(frame, 0x030022C4, Bytes(0x08038421))
-        .At(frame, 0x030022C0 + 0x439, 2);
+    public FakeRom StartBattle(uint frame, BattleTypes types, byte[] enemy) => StartBattle(frame, (uint)types, enemy);
 
-    public FakeEmeraldRom EndBattle(uint frame, BattleOutcome outcome) => this
-        .At(frame, 0x0202433A, (byte)outcome)
-        .At(frame, 0x030022C0 + 0x439, 0)
-        .At(frame, 0x030022C4, Bytes(0x08085E5D));
+    /// <param name="flags">As the game itself has them.</param>
+    public FakeRom StartBattle(uint frame, uint flags, byte[] enemy) => this
+        .At(frame, _layout.EnemyParty, enemy)
+        .At(frame, _layout.BattleTypeFlags, Bytes(flags | 4)) // The game always sets the "is master" bit too.
+        .At(frame, _layout.Main + 4, Bytes(0x08038421))
+        .At(frame, _layout.Main + _layout.Family.InBattle, 2);
+
+    public FakeRom EndBattle(uint frame, BattleOutcome outcome) => this
+        .At(frame, _layout.BattleOutcome, (byte)outcome)
+        .At(frame, _layout.Main + _layout.Family.InBattle, 0)
+        .At(frame, _layout.Main + 4, Bytes(_layout.Overworld | 1));
 
     public string Save(string directory, string name = "fake.gba")
     {

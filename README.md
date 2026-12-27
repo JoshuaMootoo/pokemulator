@@ -2,8 +2,11 @@
 
 An emulator for Pokemon games on Android, with built-in Nuzlocke tracking.
 
-The first version supports **Pokemon Emerald (USA)**, including copies randomised with the Universal Pokemon
-Randomizer. Other GBA games play, but without tracking. No games are included: use your own.
+It tracks the English versions of **Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire**, including copies randomised
+with the Universal Pokemon Randomizer. Other GBA games play, but without tracking. No games are included: use your own.
+
+Emerald has been checked against the real game. The other four follow the published memory layouts, and have only been
+tested with a stand-in game so far.
 
 ## What it tracks
 
@@ -15,7 +18,8 @@ The app reads the game's memory while you play, so there is nothing to type in.
 - **Badges, gifts, evolutions, shinies** and whether the run has ended.
 
 If the tracker gets something wrong, tap the Pokemon or
-encounter in the Tracker panel to correct it. Battle Frontier and link battles are ignored.
+encounter in the Tracker panel to correct it. Battle Frontier, Battle Tower, Trainer Tower and link battles are ignored, and so is losing to
+your rival in Professor Oak's lab.
 
 The encounter list can show every area, reveal areas as you visit them, or stay hidden. Everything in it, gifts and trades
 included, is read from your ROM.
@@ -34,7 +38,8 @@ You pick the rules before a run starts, and can change them later from Menu > Nu
 | Nickname everything, no gifts | Recorded as rule breaks, not blocked |
 
 After the eighth badge the cap is the last Elite Four member's strongest Pokemon, then the Champion's once the League has
-begun. The rules work by changing a few instructions in the running game. The ROM file is never changed.
+begun. The rules work by changing a few instructions in the running game. The ROM file is never changed. If a copy of a
+game has unfamiliar code there, the rules screen says which rules it cannot enforce.
 
 ## Playing
 
@@ -57,13 +62,13 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 
 | Folder | What it is |
 |---|---|
-| `src/Pokemulator.Core` | The emulator wrapper, Emerald memory reader and Nuzlocke tracker. Plain .NET, no Android. |
+| `src/Pokemulator.Core` | The emulator wrapper, Gen 3 memory reader and Nuzlocke tracker. Plain .NET, no Android. |
 | `src/Pokemulator.Android` | The app. `libs/` holds the prebuilt native core. |
 | `native` | A small C API over [mGBA](https://mgba.io), and scripts to rebuild it. |
-| `tests` | Tests, and a homemade GBA program that imitates Emerald's memory. |
+| `tests` | Tests, and a homemade GBA program that imitates each game's memory. |
 
-To support another game, add a reader like `EmeraldReader` that produces a `GameSnapshot`. The tracker needs no changes
-beyond that, apart from taking its names and evolutions from an `EmeraldData` equivalent.
+Each game's addresses are in `Gen3/GameLayouts.cs`, and what sister games share is in `Gen3/GameFamily.cs`. Another language
+or revision needs an entry in the first. A game from another generation needs its own reader that produces a `GameSnapshot`.
 
 ## Building
 
