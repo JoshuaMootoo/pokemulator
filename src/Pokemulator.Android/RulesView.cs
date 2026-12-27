@@ -28,7 +28,7 @@ internal sealed class RulesView : LinearLayout
         _set = AddCheck("Set mode. No free switch after beating a Pokemon");
 
         if (unavailable.Count > 0)
-            AddView(Ui.Label(context, $"This copy of the game cannot be made to enforce {string.Join(" or ", unavailable)}, so sticking to that is up to you.", 13, Ui.Muted));
+            AddView(Ui.Label(context, $"This copy of the game cannot be made to enforce some rules, so keeping them is up to you: {string.Join(", ", unavailable)}.", 13, Ui.Muted));
 
         AddHeading("Clauses");
         _dupes = AddCheck("Duplicates do not use up an area");
