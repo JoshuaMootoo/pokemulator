@@ -38,12 +38,21 @@ internal sealed class RuleEnforcer
     // "The BOX is full." becomes "Against my rules", which is the same length.
     private readonly Patch? _message;
 
+    private readonly OwnRulesSwitch? _ownRules;
     private readonly GameReader _reader;
 
     public RuleEnforcer(IGameMemory memory, GameReader reader)
     {
         _reader = reader;
         GameLayout layout = reader.Layout;
+        if (layout.OwnRules is { } own)
+        {
+            _ownRules = new OwnRulesSwitch(memory, own);
+            _levelChecks = [];
+            _battleItems = [];
+            CanCapLevels = _ownRules.CanCapLevels;
+            return;
+        }
         LevelCheck[]? experience = FindLevelChecks(memory, layout.GainExperience, count: 2);
         LevelCheck[]?[] items = [.. layout.UseItem.Select(f => FindLevelChecks(memory, f, count: 1))];
         CanCapLevels = experience is not null && items.All(i => i is not null);
@@ -58,7 +67,7 @@ internal sealed class RuleEnforcer
     }
 
     public bool CanCapLevels { get; }
-    public bool CanBlockPokeBalls => _pokeBalls is not null;
+    public bool CanBlockPokeBalls => _pokeBalls is not null || _ownRules is { CanBlockCatching: true };
     public bool CanBlockBattleItems => _battleItems.Length > 0;
 
     /// <summary>What this copy of the game cannot be made to refuse, described for the player.</summary>
@@ -66,12 +75,13 @@ internal sealed class RuleEnforcer
     [
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
         .. CanBlockPokeBalls ? Array.Empty<string>() : ["one catch per area"],
-        .. CanBlockBattleItems ? Array.Empty<string>() : ["no items in battle"],
+        .. CanBlockBattleItems ? Array.Empty<string>() : _ownRules is not null ? ["no items in wild battles"] : ["no items in battle"],
     ];
 
     public void Apply(Restrictions wanted, bool playerIsFree)
     {
         byte cap = (byte)Math.Clamp(wanted.LevelCap, 1, MaxLevel);
+        _ownRules?.Apply(wanted, cap);
         foreach (LevelCheck check in _levelChecks)
             check.Patch.Set(cap < MaxLevel ? check.WithCap(cap) : null);
 
@@ -173,6 +183,65 @@ internal sealed class RuleEnforcer
             const int branchIfEqual = 0xD0, branchIfNotLess = 0xDA, branchIfLess = 0xDB;
             int branch = Branch >> 8 == branchIfEqual ? branchIfNotLess : branchIfLess;
             return [cap, (byte)(Compare >> 8), (byte)Branch, (byte)branch];
+        }
+    }
+
+    /// <summary>Uses the rules a game already has, in place of adding them to its code.</summary>
+    private sealed class OwnRulesSwitch
+    {
+        private const ushort Return = 0x4770; // bx lr
+        private const byte NoItems = 2;
+
+        private readonly IGameMemory _memory;
+        private readonly uint _itemSetting;
+        private readonly Patch? _cap;
+        private readonly Patch[] _capIsOff;
+        private readonly Patch? _catching;
+        private byte? _chosenItemSetting;
+
+        public OwnRulesSwitch(IGameMemory memory, OwnRules rules)
+        {
+            _memory = memory;
+            _itemSetting = rules.ItemsInTrainerBattles;
+            _catching = Find(rules.CatchingIsBlocked);
+            Patch?[] branches = [.. rules.CapIsOff.Select(Find)];
+            _capIsOff = [.. branches.OfType<Patch>()];
+            _cap = _capIsOff.Length == branches.Length ? Find(rules.LevelCap) : null;
+
+            Patch? Find(KnownCode code) => Patch.Create(memory, code.Address, ToBytes(code.Expected));
+        }
+
+        public bool CanCapLevels => _cap is not null;
+        public bool CanBlockCatching => _catching is not null;
+
+        public void Apply(Restrictions wanted, byte cap)
+        {
+            if (_cap is not null)
+            {
+                bool capped = cap < MaxLevel;
+                _cap.Set(capped ? ToBytes([(ushort)(0x2000 | cap), Return]) : null); // movs r0, #cap
+                foreach (Patch branch in _capIsOff)
+                    branch.Set(capped ? ToBytes([DoNothing]) : null);
+            }
+            _catching?.Set(wanted.BlockPokeBalls ? ToBytes([SetR0ToOne, Return]) : null);
+            SetTrainerBattleItems(wanted.BlockBattleItems);
+        }
+
+        /// <summary>This one is a setting in the player's save, so it is put back to what they had.</summary>
+        private void SetTrainerBattleItems(bool block)
+        {
+            byte current = _memory.ReadU8(_itemSetting);
+            if (block && current != NoItems)
+            {
+                _chosenItemSetting = current;
+                _memory.Write(_itemSetting, [NoItems]);
+            }
+            else if (!block && _chosenItemSetting is { } chosen)
+            {
+                if (current == NoItems)
+                    _memory.Write(_itemSetting, [chosen]);
+                _chosenItemSetting = null;
+            }
         }
     }
 

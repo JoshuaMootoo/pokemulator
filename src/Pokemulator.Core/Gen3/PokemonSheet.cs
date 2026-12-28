@@ -58,7 +58,9 @@ public sealed record PokemonSheet
     internal static PokemonSheet? Read(IGameMemory memory, GameLayout layout, GameData data, ReadOnlySpan<byte> raw)
     {
         Span<byte> blocks = stackalloc byte[Gen3Pokemon.BlocksSize];
-        if (!Gen3Pokemon.TryDecode(raw, out Gen3Pokemon? pokemon) || !Gen3Pokemon.TryDecrypt(raw, blocks))
+        PokemonFormat format = layout.Family.PokemonFormat;
+        TableSizes sizes = layout.Family.Sizes;
+        if (!Gen3Pokemon.TryDecode(raw, format, out Gen3Pokemon? pokemon) || !Gen3Pokemon.TryReadBlocks(raw, format, blocks))
             return null;
 
         ReadOnlySpan<byte> attacks = blocks[Gen3Pokemon.AttacksBlock..];
@@ -70,10 +72,10 @@ public sealed record PokemonSheet
         bool inParty = raw.Length >= Gen3Pokemon.PartySize;
         int item = BinaryPrimitives.ReadUInt16LittleEndian(blocks[2..]);
         uint experience = BinaryPrimitives.ReadUInt32LittleEndian(blocks[4..]);
-        uint experienceTable = layout.ExperienceTables + (uint)(Math.Min((int)info[19], Tables.GrowthRates - 1) * Tables.LevelsPerGrowthRate * 4);
+        uint experienceTable = layout.ExperienceTables + (uint)(Math.Min((int)info[19], Tables.GrowthRates - 1) * sizes.LevelsPerGrowthRate * 4);
         int level = inParty ? pokemon.Level : LevelFor(memory, experienceTable, experience);
         uint ivs = BinaryPrimitives.ReadUInt32LittleEndian(misc[4..]);
-        int ability = info[22 + (int)(ivs >> 31)];
+        int ability = AbilityFor(layout.Family, info, pokemon.Personality, secondOrHidden: ivs >> 31 != 0);
         int nature = (int)(pokemon.Personality % 25);
 
         return new PokemonSheet
@@ -84,7 +86,7 @@ public sealed record PokemonSheet
             InParty = inParty,
             Gender = GenderFor(info[16], pokemon.Personality),
             Types = info[6] == info[7] ? [TypeName(memory, layout, info[6])] : [TypeName(memory, layout, info[6]), TypeName(memory, layout, info[7])],
-            Ability = Name(memory, layout.AbilityNames, ability, Tables.AbilityCount, Tables.AbilityNameLength, Tables.AbilityNameLength),
+            Ability = Name(memory, layout.AbilityNames, ability, sizes.Abilities, sizes.AbilityNameLength, sizes.AbilityNameLength),
             AbilityDescription = Description(memory, layout.AbilityDescriptions + (uint)ability * 4),
             Nature = Gen3Text.ToTitleCase(Description(memory, layout.NatureNames + (uint)nature * 4)),
             HeldItem = item == 0 ? null : Name(memory, layout.Items, item, layout.Family.ItemCount, Tables.ItemSize, Tables.ItemNameLength),
@@ -94,7 +96,7 @@ public sealed record PokemonSheet
             ExperienceToNextLevel = level >= 100 ? null
                 : (int)Math.Max(0, (long)memory.ReadU32(experienceTable + (uint)(level + 1) * 4) - experience),
             Stats = ReadStats(memory, layout, raw, info, effort, ivs, level, nature, inParty, pokemon.Species),
-            Moves = ReadMoves(memory, layout, attacks, blocks[8]),
+            Moves = ReadMoves(memory, layout, attacks, blocks[8], knowsPp: inParty || layout.PackedBoxes.Length == 0),
             NextMove = FindNextMove(memory, layout, pokemon.Species, level),
         };
     }
@@ -124,28 +126,45 @@ public sealed record PokemonSheet
         }
     }
 
-    private static List<MoveLine> ReadMoves(IGameMemory memory, GameLayout layout, ReadOnlySpan<byte> attacks, byte ppUps)
+    private static List<MoveLine> ReadMoves(IGameMemory memory, GameLayout layout, ReadOnlySpan<byte> attacks, byte ppUps, bool knowsPp)
     {
         var moves = new List<MoveLine>(4);
         Span<byte> info = stackalloc byte[Tables.MoveSize];
         for (int slot = 0; slot < 4; slot++)
         {
             int move = BinaryPrimitives.ReadUInt16LittleEndian(attacks[(slot * 2)..]);
-            if (move is 0 or >= Tables.MoveCount)
+            if (move == 0 || move >= layout.Family.Sizes.Moves)
                 continue;
             memory.Read(layout.Moves + (uint)(move * Tables.MoveSize), info);
-            int power = info[1], type = info[2], pp = info[4];
+            int power = info[1], type = info[2], pp = info[4], maxPp = pp + pp * 20 * ((ppUps >> (slot * 2)) & 3) / 100;
             moves.Add(new MoveLine(
                 MoveName(memory, layout, move),
                 TypeName(memory, layout, type),
-                power == 0 ? MoveCategory.Status : type < NoType ? MoveCategory.Physical : MoveCategory.Special,
+                CategoryOf(layout.Family, info),
                 power,
                 Accuracy: info[3],
-                Pp: attacks[8 + slot],
-                MaxPp: pp + pp * 20 * ((ppUps >> (slot * 2)) & 3) / 100,
+                Pp: knowsPp ? attacks[8 + slot] : maxPp, // Depositing a Pokemon in these games restores its PP anyway.
+                maxPp,
                 Description(memory, layout.MoveDescriptions + (uint)(move - 1) * 4)));
         }
         return moves;
+    }
+
+    private static MoveCategory CategoryOf(GameFamily family, ReadOnlySpan<byte> move)
+    {
+        if (family.MovesHaveCategories)
+            return move[10] switch { 0 => MoveCategory.Physical, 1 => MoveCategory.Special, _ => MoveCategory.Status };
+        return move[1] == 0 ? MoveCategory.Status : move[2] < NoType ? MoveCategory.Physical : MoveCategory.Special;
+    }
+
+    private static int AbilityFor(GameFamily family, ReadOnlySpan<byte> species, uint personality, bool secondOrHidden)
+    {
+        byte first = species[22], second = species[23], hidden = species[26];
+        if (!family.HasHiddenAbilities)
+            return secondOrHidden ? second : first;
+        if (secondOrHidden && hidden != 0)
+            return hidden;
+        return (personality & 1) != 0 && second != 0 ? second : first;
     }
 
     private static (int, string)? FindNextMove(IGameMemory memory, GameLayout layout, int species, int level)
@@ -154,6 +173,18 @@ public sealed record PokemonSheet
         uint list = memory.ReadU32(layout.LevelUpMoves + (uint)species * 4);
         if (!Tables.IsRom(list))
             return null;
+        if (layout.Family.Sizes.WideLevelUpMoves)
+        {
+            for (uint i = 0; i < longestList; i++)
+            {
+                int move = memory.ReadU16(list + i * 3), learnedAt = memory.ReadU8(list + i * 3 + 2);
+                if (learnedAt == 0xFF)
+                    return null;
+                if (learnedAt > level)
+                    return (learnedAt, MoveName(memory, layout, move));
+            }
+            return null;
+        }
         for (uint i = 0; i < longestList; i++)
         {
             int entry = memory.ReadU16(list + i * 2);
@@ -203,10 +234,10 @@ public sealed record PokemonSheet
     };
 
     private static string MoveName(IGameMemory memory, GameLayout layout, int move) =>
-        Name(memory, layout.MoveNames, move, Tables.MoveCount, Tables.MoveNameLength, Tables.MoveNameLength);
+        Name(memory, layout.MoveNames, move, layout.Family.Sizes.Moves, Tables.MoveNameLength, Tables.MoveNameLength);
 
     private static string TypeName(IGameMemory memory, GameLayout layout, int type) =>
-        Name(memory, layout.TypeNames, type, Tables.TypeCount, Tables.TypeNameLength, Tables.TypeNameLength) switch
+        Name(memory, layout.TypeNames, type, layout.Family.Sizes.Types, Tables.TypeNameLength, Tables.TypeNameLength) switch
         {
             // The game cuts these short to fit its boxes.
             "Fight" => "Fighting",

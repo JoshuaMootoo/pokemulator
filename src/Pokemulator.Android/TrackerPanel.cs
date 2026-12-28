@@ -61,7 +61,7 @@ internal sealed class TrackerPanel : LinearLayout
             if (_session.Tracker is not { } tracker || _session.Data is not { } data)
             {
                 _summary.Text = "Tracking is off";
-                AddNote("This game plays normally, but tracking only supports the English versions of Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire, including randomised copies.");
+                AddNote("This game plays normally, but tracking only supports the English versions of Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire, including randomised copies, and Pokemon Unbound.");
                 return;
             }
             if (tracker.Run is not { } run)
@@ -226,6 +226,7 @@ internal sealed class TrackerPanel : LinearLayout
     private static string MethodName(EncounterMethod method) => method switch
     {
         EncounterMethod.Walking => "Walking",
+        EncounterMethod.WalkingAtNight => "Walking at night",
         EncounterMethod.Surfing => "Surfing",
         EncounterMethod.RockSmash => "Rock Smash",
         EncounterMethod.OldRod => "Old Rod",

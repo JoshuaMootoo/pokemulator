@@ -3,9 +3,10 @@
 An emulator for Pokemon games on Android, with built-in Nuzlocke tracking.
 
 It tracks the English versions of **Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire**, including copies randomised
-with the Universal Pokemon Randomizer. Other GBA games play, but without tracking. No games are included: use your own.
+with the Universal Pokemon Randomizer, and the ROM hack **Pokemon Unbound**. Other GBA games play, but without tracking. No
+games are included: use your own.
 
-Emerald has been checked against the real game. The other four follow the published memory layouts, and have only been
+Emerald and Unbound have been checked against the real games. The other four follow the published memory layouts, and have only been
 tested with a stand-in game so far.
 
 ## What it tracks
@@ -41,6 +42,14 @@ After the eighth badge the cap is the last Elite Four member's strongest Pokemon
 begun. The rules work by changing a few instructions in the running game. The ROM file is never changed. If a copy of a
 game has unfamiliar code there, the rules screen says which rules it cannot enforce.
 
+### Pokemon Unbound
+
+- The level cap follows the difficulty you chose in the game. The Elite Four and the Champion share the Champion's cap.
+- The no items rule covers trainer battles, not wild ones. It uses the game's own item setting and puts your choice back when
+  you turn the rule off. If you saved and restarted in between, change it back in the game's options yourself.
+- The encounter list has day and night Pokemon. It leaves out gifts, trades, swarms and raids, though a gift is still recorded
+  when you receive one.
+
 ## Playing
 
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
@@ -67,7 +76,8 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 | `native` | A small C API over [mGBA](https://mgba.io), and scripts to rebuild it. |
 | `tests` | Tests, and a homemade GBA program that imitates each game's memory. |
 
-Each game's addresses are in `Gen3/GameLayouts.cs`, and what sister games share is in `Gen3/GameFamily.cs`. Another language
+Each game's addresses are in `Gen3/GameLayouts.cs`, and what sister games share is in `Gen3/GameFamily.cs`. Unbound has its own
+file, `Gen3/UnboundLayout.cs`. Another language
 or revision needs an entry in the first. A game from another generation needs its own reader that produces a `GameSnapshot`.
 
 ## Building

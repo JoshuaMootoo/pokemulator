@@ -9,6 +9,7 @@ public sealed class GameData
     private readonly string[] _species;
     private readonly string[] _areas;
     private readonly bool[][] _ancestors;
+    private readonly IReadOnlyList<Boss>[] _bosses;
 
     private readonly GameFamily _family;
 
@@ -16,11 +17,11 @@ public sealed class GameData
     {
         _family = layout.Family;
         Title = layout.Title;
-        Bosses = LevelCaps.Load(memory, layout);
+        _bosses = LevelCaps.Load(memory, layout);
         Encounters = EncounterGuide.Load(memory, layout);
         _species = LoadSpecies(memory, layout);
         _areas = LoadAreas(memory, layout);
-        _ancestors = LoadEvolutionLines(memory, layout);
+        _ancestors = LoadEvolutionLines(memory, layout, _species);
     }
 
     /// <summary>Which game this is, such as "Pokemon Emerald".</summary>
@@ -30,7 +31,10 @@ public sealed class GameData
     public IReadOnlyList<AreaEncounters> Encounters { get; }
 
     /// <summary>The trainers who set the level cap, in the order they are fought.</summary>
-    public IReadOnlyList<Boss> Bosses { get; }
+    public IReadOnlyList<Boss> Bosses => _bosses[0];
+
+    /// <summary>The same, on one of the game's difficulties.</summary>
+    public IReadOnlyList<Boss> BossesOn(int difficulty) => _bosses[(uint)difficulty < _bosses.Length ? difficulty : 0];
 
     public string SpeciesName(int species) =>
         (uint)species < _species.Length ? _species[species] : $"Unknown ({species})";
@@ -64,9 +68,10 @@ public sealed class GameData
 
     private static string[] LoadSpecies(IGameMemory memory, GameLayout layout)
     {
-        var raw = new byte[Tables.SpeciesCount * Tables.SpeciesNameLength];
+        int count = layout.Family.Sizes.Species;
+        var raw = new byte[count * Tables.SpeciesNameLength];
         memory.Read(layout.SpeciesNames, raw);
-        var names = new string[Tables.SpeciesCount];
+        var names = new string[count];
         for (int i = 0; i < names.Length; i++)
             names[i] = Gen3Text.ToTitleCase(Gen3Text.Decode(raw.AsSpan(i * Tables.SpeciesNameLength, Tables.SpeciesNameLength)));
         return names;
@@ -91,18 +96,25 @@ public sealed class GameData
         return names;
     }
 
-    private static bool[][] LoadEvolutionLines(IGameMemory memory, GameLayout layout)
+    private static bool[][] LoadEvolutionLines(IGameMemory memory, GameLayout layout, string[] names)
     {
-        const int rowSize = Tables.EvolutionsPerSpecies * Tables.EvolutionSize;
-        var table = new byte[Tables.SpeciesCount * rowSize];
+        int count = layout.Family.Sizes.Species, evolutions = layout.Family.Sizes.EvolutionsPerSpecies;
+        int rowSize = evolutions * Tables.EvolutionSize;
+        var table = new byte[count * rowSize];
         memory.Read(layout.EvolutionTable, table);
 
         // For each species, everything it can evolve from, directly or through several steps, plus itself.
-        var ancestors = new bool[Tables.SpeciesCount][];
+        var ancestors = new bool[count][];
         for (int i = 0; i < ancestors.Length; i++)
         {
-            ancestors[i] = new bool[Tables.SpeciesCount];
+            ancestors[i] = new bool[count];
             ancestors[i][i] = true;
+        }
+        // Hacks list each form of a Pokemon as a species of its own, with the same name.
+        foreach (IGrouping<string, int> forms in Enumerable.Range(1, count - 1).GroupBy(i => names[i]).Where(g => char.IsLetter(g.Key.FirstOrDefault())))
+        {
+            foreach (int form in forms)
+                ancestors[form][forms.First()] = true;
         }
 
         // Repeat until nothing changes. Randomised evolutions can form loops, so walking a tree is not safe.
@@ -110,16 +122,16 @@ public sealed class GameData
         while (changed)
         {
             changed = false;
-            for (int species = 1; species < Tables.SpeciesCount; species++)
+            for (int species = 1; species < count; species++)
             {
-                for (int evolution = 0; evolution < Tables.EvolutionsPerSpecies; evolution++)
+                for (int evolution = 0; evolution < evolutions; evolution++)
                 {
                     ReadOnlySpan<byte> entry = table.AsSpan(species * rowSize + evolution * Tables.EvolutionSize);
                     int method = BinaryPrimitives.ReadUInt16LittleEndian(entry);
                     int target = BinaryPrimitives.ReadUInt16LittleEndian(entry[4..]);
-                    if (method == 0 || target is <= 0 or >= Tables.SpeciesCount)
+                    if (method == 0 || target <= 0 || target >= count)
                         continue;
-                    for (int i = 0; i < Tables.SpeciesCount; i++)
+                    for (int i = 0; i < count; i++)
                     {
                         if (ancestors[species][i] && !ancestors[target][i])
                             ancestors[target][i] = changed = true;

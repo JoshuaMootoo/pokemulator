@@ -21,12 +21,15 @@ public enum BattleTypes : uint
     RecordedLink = 1 << 25,
     TrainerHill = 1 << 26,
 
-    // Not Emerald flags. These stand for battles only FireRed and LeafGreen have.
+    // Not Emerald flags. These stand for battles only other games have.
+
+    /// <summary>A Dynamax raid. What is caught in one is a reward, not the area's encounter.</summary>
+    Raid = 1u << 29,
 
     /// <summary>A ghost in Pokemon Tower, which cannot be caught.</summary>
     Ghost = 1u << 30,
 
-    /// <summary>The Pokedude's lessons and Trainer Tower.</summary>
+    /// <summary>The Pokedude's lessons, Trainer Tower and mock battles.</summary>
     OtherExhibition = 1u << 31,
 
     /// <summary>Battles where losing a Pokemon has no lasting effect in the game.</summary>
@@ -34,7 +37,7 @@ public enum BattleTypes : uint
         | Pike | Pyramid | Recorded | RecordedLink | TrainerHill | OtherExhibition,
 
     /// <summary>Battles that are never a catchable wild encounter.</summary>
-    NotWild = Trainer | FirstBattle | Ghost | Exhibition,
+    NotWild = Trainer | FirstBattle | Ghost | Raid | Exhibition,
 }
 
 public enum BattleOutcome : byte
@@ -71,8 +74,11 @@ public sealed record GameSnapshot
     public Gen3Pokemon? Enemy { get; init; }
     public int Badges { get; init; }
 
-    /// <summary>Position in <see cref="GameData.Bosses"/>, or null once the Champion is beaten.</summary>
+    /// <summary>Position in <see cref="GameData.BossesOn"/>, or null once the Champion is beaten.</summary>
     public int? NextBoss { get; init; }
+
+    /// <summary>The game's own number for the difficulty, or zero for games without a choice.</summary>
+    public int Difficulty { get; init; }
 
     /// <summary>No battle, menu, conversation or cutscene is in the way.</summary>
     public bool PlayerIsFree { get; init; }

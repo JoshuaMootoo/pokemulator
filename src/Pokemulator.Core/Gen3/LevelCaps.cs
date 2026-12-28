@@ -13,10 +13,14 @@ public static class LevelCaps
 {
     private const int Gyms = 8, League = 8, Champion = 9;
 
-    internal static IReadOnlyList<Boss> Load(IGameMemory memory, GameLayout layout)
+    /// <summary>The bosses on each difficulty.</summary>
+    internal static IReadOnlyList<Boss>[] Load(IGameMemory memory, GameLayout layout) =>
+        [.. layout.Family.BossesOnOtherDifficulties.Prepend(layout.Family.Bosses).Select(b => Load(memory, layout, b))];
+
+    private static List<Boss> Load(IGameMemory memory, GameLayout layout, int[][] trainers)
     {
         var bosses = new List<Boss>();
-        foreach (int[] versions in layout.Family.Bosses)
+        foreach (int[] versions in trainers)
             bosses.Add(versions.Select(t => ReadBoss(memory, layout, t)).MaxBy(b => b.TopLevel)!);
         if (layout.Family.ChampionName is { } name)
             bosses[Champion] = bosses[Champion] with { Name = name };

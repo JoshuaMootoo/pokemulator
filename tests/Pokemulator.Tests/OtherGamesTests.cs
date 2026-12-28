@@ -74,6 +74,13 @@ public sealed class OtherGamesTests : IDisposable
         Assert.Contains(reader.Data.Encounters, a => a.Area == layout.Family.Gifts[3].Area && a.Special.Any(s => s.Species == Pikachu));
     }
 
+    [Fact]
+    public void Emeralds_legendaries_are_wild_encounters()
+    {
+        const uint rayquaza = 1u << 30;
+        Assert.Equal(BattleTypes.None, GameFamily.Emerald.BattleTypes(rayquaza) & BattleTypes.NotWild);
+    }
+
     [SkippableTheory]
     [MemberData(nameof(KantoOnly))]
     public void Losing_to_the_rival_in_the_lab_is_not_a_death(int version)

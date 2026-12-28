@@ -64,13 +64,14 @@ public sealed class GameReader
             InOverworld = inOverworld,
             PlayerIsFree = inOverworld && _memory.ReadU8(_layout.FieldControlsLocked) == 0,
             InBattle = inBattle,
-            BattleTypes = Family.BattleTypes(_memory.ReadU32(_layout.BattleTypeFlags)),
+            BattleTypes = Family.BattleTypes(_memory.ReadU32(_layout.BattleTypeFlags)) | (Family.RaidBattleFlag is { } raid && ReadFlag(save1, raid) ? BattleTypes.Raid : 0),
             BattleOutcome = (BattleOutcome)_memory.ReadU8(_layout.BattleOutcome),
             PartyIsBorrowed = Family.LendsPokemon(area, _memory.ReadU8(save1 + Tables.MapGroup), _memory.ReadU8(save1 + Tables.MapNumber)),
             Party = party,
             Enemy = inBattle ? ReadPokemon(_layout.EnemyParty, Gen3Pokemon.PartySize) : null,
             Badges = BitOperations.PopCount(badges),
-            NextBoss = LevelCaps.NextBoss(badges, ReadFlag(save1, Family.FirstEliteFourFlag), ReadFlag(save1, Family.GameClearFlag)),
+            NextBoss = LevelCaps.NextBoss(badges, Family.FirstEliteFourFlag is { } league && ReadFlag(save1, league), ReadFlag(save1, Family.GameClearFlag)),
+            Difficulty = _layout.Difficulty != 0 ? _memory.ReadU8(_layout.Difficulty) : 0,
             HasPokeBalls = HasPokeBalls(save1),
         };
     }
@@ -78,13 +79,11 @@ public sealed class GameReader
     /// <summary>Everything in the PC. Slow enough that it should not run every frame.</summary>
     public IReadOnlyList<Gen3Pokemon> ReadBoxes()
     {
-        if (Locate(_layout.PokemonStorage) is not { } storage)
-            return [];
-
         var boxed = new List<Gen3Pokemon>();
-        for (uint slot = 0; slot < Tables.BoxSlots; slot++)
+        Span<byte> data = stackalloc byte[Gen3Pokemon.BoxSize];
+        foreach (uint address in BoxSlots())
         {
-            if (ReadPokemon(storage + Tables.Boxes + slot * Gen3Pokemon.BoxSize, Gen3Pokemon.BoxSize) is { } pokemon)
+            if (ReadBoxSlot(address, data) is { } pokemon)
                 boxed.Add(pokemon);
         }
         return boxed;
@@ -113,7 +112,7 @@ public sealed class GameReader
 
         Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
         if ((FindInParty(key, data) ?? FindInBoxes(key, data[..Gen3Pokemon.BoxSize])) is not { } address
-            || !Gen3Pokemon.TryDecode(data[..Gen3Pokemon.BoxSize], out Gen3Pokemon? pokemon) || pokemon!.IsEgg)
+            || !TryDecode(data[..Gen3Pokemon.BoxSize], out Gen3Pokemon? pokemon) || pokemon!.IsEgg)
             return false;
 
         Span<byte> encoded = stackalloc byte[Gen3Pokemon.NicknameLength];
@@ -149,7 +148,7 @@ public sealed class GameReader
         {
             uint address = _layout.PlayerParty + slot * Gen3Pokemon.PartySize;
             _memory.Read(address, data);
-            if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
+            if (!Gen3Pokemon.IsEmpty(data) && TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
                 return address;
         }
         return null;
@@ -157,17 +156,41 @@ public sealed class GameReader
 
     private uint? FindInBoxes(string key, Span<byte> data)
     {
-        if (Locate(_layout.PokemonStorage) is not { } storage)
-            return null;
-        for (uint slot = 0; slot < Tables.BoxSlots; slot++)
+        foreach (uint address in BoxSlots())
         {
-            uint address = storage + Tables.Boxes + slot * Gen3Pokemon.BoxSize;
-            _memory.Read(address, data);
-            if (!Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) && pokemon!.Key == key)
+            if (ReadBoxSlot(address, data)?.Key == key)
                 return address;
         }
         return null;
     }
+
+    /// <summary>The address of every place in the PC.</summary>
+    private IEnumerable<uint> BoxSlots()
+    {
+        const int slotsPerBox = 30;
+        if (_layout.PackedBoxes.Length > 0)
+            return _layout.PackedBoxes.SelectMany(box => Enumerable.Range(0, slotsPerBox).Select(slot => box + (uint)(slot * Gen3Pokemon.PackedSize)));
+        return Locate(_layout.PokemonStorage) is { } storage
+            ? Enumerable.Range(0, Tables.BoxSlots).Select(slot => storage + Tables.Boxes + (uint)(slot * Gen3Pokemon.BoxSize)) : [];
+    }
+
+    private Gen3Pokemon? ReadBoxSlot(uint address, Span<byte> data)
+    {
+        if (_layout.PackedBoxes.Length > 0)
+        {
+            Span<byte> packed = stackalloc byte[Gen3Pokemon.PackedSize];
+            _memory.Read(address, packed);
+            Gen3Pokemon.Expand(packed, data);
+        }
+        else
+        {
+            _memory.Read(address, data);
+        }
+        return !Gen3Pokemon.IsEmpty(data) && TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
+    }
+
+    private bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon) =>
+        Gen3Pokemon.TryDecode(data, Family.PokemonFormat, out pokemon);
 
     private List<Gen3Pokemon>? ReadParty()
     {
@@ -178,7 +201,7 @@ public sealed class GameReader
             _memory.Read(_layout.PlayerParty + slot * Gen3Pokemon.PartySize, data);
             if (Gen3Pokemon.IsEmpty(data))
                 continue;
-            if (!Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon))
+            if (!TryDecode(data, out Gen3Pokemon? pokemon))
             {
                 // The game clears a slot without zeroing every byte, leaving species 0.
                 if (IsClearedSlot(data))
@@ -197,7 +220,7 @@ public sealed class GameReader
     {
         Span<byte> data = stackalloc byte[size];
         _memory.Read(address, data);
-        return !Gen3Pokemon.IsEmpty(data) && Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
+        return !Gen3Pokemon.IsEmpty(data) && TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
     }
 
     /// <summary>One bit for each gym, in order.</summary>
@@ -233,9 +256,10 @@ public sealed class GameReader
 
     private bool HasPokeBalls(uint save1)
     {
+        uint pocket = _layout.PokeBalls != 0 ? _layout.PokeBalls : save1 + Family.PokeBallsPocket;
         for (uint slot = 0; slot < Family.PokeBallsPocketSlots; slot++)
         {
-            if (_memory.ReadU16(save1 + Family.PokeBallsPocket + slot * 4) != 0)
+            if (_memory.ReadU16(pocket + slot * 4) != 0)
                 return true;
         }
         return false;

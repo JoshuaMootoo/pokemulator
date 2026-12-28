@@ -1,26 +1,19 @@
 namespace Pokemulator.Core.Gen3;
 
-/// <summary>The shapes of the ROM tables and save data that all the Gen 3 games share.</summary>
+/// <summary>The shapes of the ROM tables and save data that all the Gen 3 games and their hacks share.</summary>
 internal static class Tables
 {
     // Cartridge header
     public const uint GameCode = 0x080000AC;
     public const uint Revision = 0x080000BC;
 
-    public const int SpeciesCount = 412;
     public const int SpeciesNameLength = 11;
     public const int SpeciesInfoSize = 28;
-    public const int EvolutionsPerSpecies = 5;
     public const int EvolutionSize = 8;
     public const int GrowthRates = 8;
-    public const int LevelsPerGrowthRate = 101;
-    public const int MoveCount = 355;
     public const int MoveNameLength = 13;
     public const int MoveSize = 12;
-    public const int TypeCount = 18;
     public const int TypeNameLength = 7;
-    public const int AbilityCount = 78;
-    public const int AbilityNameLength = 13;
     public const int ItemSize = 44;
     public const int ItemNameLength = 14;
     public const int TrainerSize = 40;
@@ -47,4 +40,19 @@ internal static class Tables
     public static bool IsRom(uint address) => address is >= 0x08000000 and < 0x0A000000;
 
     public static bool IsWorkRam(uint address) => address is >= 0x02000000 and < 0x02040000;
+}
+
+/// <summary>The sizes that ROM hacks change to fit more in. The defaults are the original games'.</summary>
+internal sealed record TableSizes
+{
+    public int Species { get; init; } = 412;
+    public int EvolutionsPerSpecies { get; init; } = 5;
+    public int LevelsPerGrowthRate { get; init; } = 101;
+    public int Moves { get; init; } = 355;
+    public int Types { get; init; } = 18;
+    public int Abilities { get; init; } = 78;
+    public int AbilityNameLength { get; init; } = 13;
+
+    /// <summary>Level-up moves take three bytes instead of two, to allow more than 511 moves.</summary>
+    public bool WideLevelUpMoves { get; init; }
 }

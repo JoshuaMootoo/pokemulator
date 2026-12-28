@@ -266,7 +266,7 @@ public sealed class MainActivity : Activity
 
         IReadOnlyList<Game> games = _library.Games;
         list.AddView(Ui.Label(this, games.Count == 0
-                ? "Add your own copy of Pokemon Emerald, FireRed, LeafGreen, Ruby or Sapphire (English) to start. Randomised copies work too."
+                ? "Add your own copy of Pokemon Emerald, FireRed, LeafGreen, Ruby or Sapphire (English) to start. Randomised copies and Pokemon Unbound work too."
                 : "Choose a game", 15, Ui.Muted), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
         foreach (Game game in games)
             list.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));

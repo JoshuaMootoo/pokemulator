@@ -38,6 +38,7 @@ public static class Gen3Text
                 0xB6 => '♀',
                 0xB8 => ',',
                 0xBA => '/',
+                0xF0 => ':',
                 >= 0xBB and <= 0xD4 => (char)('A' + (value - 0xBB)),
                 >= 0xD5 and <= 0xEE => (char)('a' + (value - 0xD5)),
                 _ => '?',
@@ -77,9 +78,11 @@ public static class Gen3Text
         _ => null,
     };
 
-    /// <summary>Turns the game's capitals into normal names: "MT. PYRE" becomes "Mt. Pyre".</summary>
+    /// <summary>Turns the game's capitals into normal names: "MT. PYRE" becomes "Mt. Pyre". Leaves names that are already in lower case.</summary>
     public static string ToTitleCase(string text)
     {
+        if (text.Any(char.IsAsciiLetterLower))
+            return text;
         var result = new StringBuilder(text.Length);
         bool startOfWord = true;
         foreach (char c in text)

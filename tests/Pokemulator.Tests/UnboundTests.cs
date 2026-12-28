@@ -1,0 +1,229 @@
+using System.Buffers.Binary;
+using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Gen3;
+using static Pokemulator.Tests.FakeRom;
+
+namespace Pokemulator.Tests;
+
+/// <summary>Pokemon Unbound keeps its data differently from the original games, so it has a small stand-in of its own.</summary>
+public class UnboundTests
+{
+    private const int FrozenHeights = 88, Route1 = 101, Vanillite = 0x27B, Snorunt = 361;
+    private const uint Difficulty = 0x0203B532, ItemSetting = 0x0203B540, Party = 0x02024284, FirstBox = 0x02029318;
+
+    // A real level 7 Vanillite caught with a Master Ball and sent to the PC, with the trainer's details replaced.
+    private const string PackedVanillite =
+        "2846b35fcdab3412d0d5e2dde0e0dde8d9ff0202bbd5d5d5d5d5d5007b020000ac01000000320036a9d1100000000000000000650702cee5241d";
+
+    [Fact]
+    public void Is_recognised_by_its_region()
+    {
+        Assert.Equal("Pokemon Unbound", GameReader.TryCreate(new FakeUnbound())!.Data.Title);
+
+        // Other hacks are made with the same engine.
+        var other = new FakeUnbound();
+        other.SetAreaName(FrozenHeights, "Pallet Town");
+        Assert.Null(GameReader.TryCreate(other));
+    }
+
+    [Fact]
+    public void Reads_pokemon_that_are_not_encrypted()
+    {
+        var game = new FakeUnbound();
+        game.Write(Party, FakeUnbound.Make(Snorunt, "Frosty", level: 9, hp: 12, maxHp: 30));
+
+        Gen3Pokemon pokemon = Assert.Single(GameReader.TryCreate(game)!.Read()!.Party);
+
+        Assert.Equal((Snorunt, "Frosty", 9, 12, 30), (pokemon.Species, pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp));
+    }
+
+    [Fact]
+    public void Reads_packed_boxes()
+    {
+        var game = new FakeUnbound();
+        game.SetMoveNames((310, "Astonish"), (106, "Harden"), (269, "Taunt"));
+        game.Write(FirstBox + 3 * Gen3Pokemon.PackedSize, Convert.FromHexString(PackedVanillite));
+        GameReader reader = GameReader.TryCreate(game)!;
+
+        Gen3Pokemon pokemon = Assert.Single(reader.ReadBoxes());
+
+        Assert.Equal((Vanillite, "Vanillite"), (pokemon.Species, pokemon.Nickname));
+        Assert.Equal(["Astonish", "Harden", "Taunt"], reader.ReadSheet(pokemon.Key)!.Moves.Select(m => m.Name));
+    }
+
+    [Fact]
+    public void Lists_night_encounters_apart()
+    {
+        var game = new FakeUnbound();
+        game.SetWalkingEncounters(FakeUnbound.DayTable, Route1, Snorunt);
+        game.SetWalkingEncounters(FakeUnbound.NightTable, Route1, Vanillite);
+
+        AreaEncounters route = Assert.Single(GameReader.TryCreate(game)!.Data.Encounters);
+
+        Assert.Equal(Route1, route.Area);
+        Assert.Equal([(EncounterMethod.Walking, Snorunt), (EncounterMethod.WalkingAtNight, Vanillite)],
+            route.Wild.Select(w => (w.Method, w.Species)));
+    }
+
+    [Fact]
+    public void Level_caps_follow_the_difficulty()
+    {
+        var game = new FakeUnbound();
+        game.SetTrainer(6, "Mirskle", 20);   // Difficult
+        game.SetTrainer(719, "Mirskle", 16); // Vanilla
+        game.SetTrainer(721, "Mirskle", 23); // Insane
+        GameReader reader = GameReader.TryCreate(game)!;
+
+        Assert.Equal(20, CapAt(0));
+        Assert.Equal(16, CapAt(1));
+        Assert.Equal(23, CapAt(3));
+
+        int CapAt(byte difficulty)
+        {
+            game.Write(Difficulty, [difficulty]);
+            return reader.Data.BossesOn(reader.Read()!.Difficulty)[0].TopLevel;
+        }
+    }
+
+    [Fact]
+    public void Rules_use_the_games_own_switches_and_put_them_back()
+    {
+        var game = new FakeUnbound();
+        game.Write(ItemSetting, [1]);
+        byte[] original = game.Code();
+        var enforcer = new RuleEnforcer(game, GameReader.TryCreate(game)!);
+        Assert.Equal(["no items in wild battles"], enforcer.Unavailable);
+
+        enforcer.Apply(new Restrictions { LevelCap = 16, BlockPokeBalls = true, BlockBattleItems = true }, playerIsFree: true);
+
+        Assert.Equal([0x10, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.LevelCap, 4));         // Return 16
+        Assert.Equal([0x01, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.CatchingIsBlocked, 4)); // Return true
+        Assert.Equal(2, game.ReadU8(ItemSetting));
+
+        enforcer.Apply(new Restrictions(), playerIsFree: true);
+
+        Assert.Equal(original, game.Code());
+        Assert.Equal(1, game.ReadU8(ItemSetting));
+    }
+
+    private sealed class FakeUnbound : IGameMemory
+    {
+        public const uint LevelCap = 0x08A10474, CatchingIsBlocked = 0x089C9494, DayTable = 0x08B00000, NightTable = 0x08B01000;
+        private const uint Experience = 0x089E15CC, RareCandy = 0x08A0461E;
+        private const uint SpeciesNames = 0x08B10000, MoveNames = 0x08B20000, MapGroups = 0x08B02000, Maps = 0x08B02100, Blank = 0x08C00000;
+
+        private readonly byte[] _rom = new byte[0x1000000], _ram = new byte[0x40000], _fastRam = new byte[0x8000];
+        private readonly GameLayout _fireRed = GameLayouts.All.Single(l => l.Code == "BPRE" && l.Revisions.Contains((byte)0));
+        private uint _free = 0x08D00000;
+
+        public FakeUnbound()
+        {
+            "BPRE"u8.CopyTo(_rom.AsSpan(0xAC));
+
+            // Where FireRed's code looks for each table. The ones no test fills in lead to an empty stretch.
+            foreach (uint pointer in new uint[] { 0x080001BC, 0x080001C0, 0x080001C4, 0x080001C8, 0x080001CC, 0x08042F6C, 0x0803EA7C, 0x0803E828, 0x080D8510, 0x080E5440 })
+                Write(pointer, BitConverter.GetBytes(Blank));
+            Write(0x08000144, BitConverter.GetBytes(SpeciesNames));
+            Write(0x08000148, BitConverter.GetBytes(MoveNames));
+            Write(0x08082990, BitConverter.GetBytes(DayTable));
+            Write(0x08A15668, BitConverter.GetBytes(NightTable));
+            Write(0x0805524C, BitConverter.GetBytes(MapGroups));
+            Write(MapGroups, BitConverter.GetBytes(Maps ^ 0x00B749DEu));
+            Write(DayTable, [0xFF, 0xFF]);
+            Write(NightTable, [0xFF, 0xFF]);
+
+            Write(SpeciesNames + 11, Encode("Bulbasaur", 11));
+            Write(SpeciesNames + Snorunt * 11, Encode("Snorunt", 11));
+            Write(SpeciesNames + Vanillite * 11, Encode("Vanillite", 11));
+            SetAreaName(FrozenHeights, "Frozen Heights");
+            SetAreaName(Route1, "Route 1");
+
+            Write(LevelCap, [0xF7, 0xB5, 0xB7, 0x20]);
+            Write(CatchingIsBlocked, [0x10, 0xB5, 0x07, 0x48]);
+            Write(Experience, [0x0C, 0xD0]);
+            Write(RareCandy, [0x03, 0xD0]);
+
+            Write(_fireRed.SaveBlock1, BitConverter.GetBytes(0x02025A00));
+            Write(_fireRed.SaveBlock2, BitConverter.GetBytes(0x02024A54));
+            Write(0x02024A54, Encode("JOSH", 8));
+            Write(0x02024A54 + 0x0A, BitConverter.GetBytes(0x1234ABCD));
+            Write(_fireRed.Main + 4, BitConverter.GetBytes(_fireRed.Overworld | 1));
+        }
+
+        public void SetAreaName(int area, string name) =>
+            Write(_fireRed.AreaNames + (uint)(area - 88) * 4, BitConverter.GetBytes(Store(Encode(name, 20))));
+
+        public void SetMoveNames(params (int Move, string Name)[] moves)
+        {
+            foreach ((int move, string name) in moves)
+                Write(MoveNames + (uint)move * 13, Encode(name, 13));
+        }
+
+        public void SetTrainer(int trainer, string name, byte level)
+        {
+            uint entry = _fireRed.Trainers + (uint)trainer * 40;
+            Write(entry + 4, Encode(name, 12));
+            Write(entry + 32, [1]);
+            Write(entry + 36, BitConverter.GetBytes(Store([0, 0, level, 0, 0, 0, 0, 0])));
+        }
+
+        public void SetWalkingEncounters(uint table, int area, int species)
+        {
+            var header = new byte[0x1C];
+            header[0x14] = (byte)area;
+            Write(Maps, BitConverter.GetBytes(Store(header)));
+
+            byte[] slots = [.. Enumerable.Repeat(new byte[] { 7, 9, (byte)species, (byte)(species >> 8) }, 12).SelectMany(s => s)];
+            uint info = Store([20, 0, 0, 0, .. BitConverter.GetBytes(Store(slots))]);
+            Write(table, [0, 0, 0, 0, .. BitConverter.GetBytes(info)]);
+            Write(table + 20, [0xFF, 0xFF]);
+        }
+
+        public static byte[] Make(int species, string nickname, byte level, byte hp, byte maxHp)
+        {
+            var data = new byte[100];
+            BinaryPrimitives.WriteUInt32LittleEndian(data, 77);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), 0x1234ABCD);
+            Encode(nickname, 10).CopyTo(data, 8);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(32), (ushort)species);
+            (data[84], data[86], data[88]) = (level, hp, maxHp);
+            return data;
+        }
+
+        public byte[] Code() => [.. Bytes(LevelCap, 4), .. Bytes(CatchingIsBlocked, 4), .. Bytes(Experience, 2), .. Bytes(RareCandy, 2)];
+
+        public byte[] Bytes(uint address, int count)
+        {
+            var bytes = new byte[count];
+            Read(address, bytes);
+            return bytes;
+        }
+
+        public void Read(uint address, Span<byte> destination)
+        {
+            Span<byte> source = At(address, destination.Length);
+            if (source.IsEmpty)
+                destination.Clear();
+            else
+                source.CopyTo(destination);
+        }
+
+        public void Write(uint address, ReadOnlySpan<byte> data) => data.CopyTo(At(address, data.Length));
+
+        private uint Store(byte[] data)
+        {
+            uint address = _free;
+            Write(address, data);
+            _free += (uint)(data.Length + 3) & ~3u;
+            return address;
+        }
+
+        private Span<byte> At(uint address, int length) => (address >> 24) switch
+        {
+            2 => _ram.AsSpan((int)(address & 0x3FFFF), length),
+            3 => _fastRam.AsSpan((int)(address & 0x7FFF), length),
+            8 => _rom.AsSpan((int)(address & 0xFFFFFF), length),
+            _ => [],
+        };
+    }
+}

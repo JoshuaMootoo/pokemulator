@@ -109,7 +109,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
     /// <summary>The level cap and who sets it, or null when there is none.</summary>
     public Boss? CurrentCap(GameSnapshot game) =>
-        Run is { Rules.LevelCap: true, HasFailed: false } && game.NextBoss is { } next ? data.Bosses[next] : null;
+        Run is { Rules.LevelCap: true, HasFailed: false } && game.NextBoss is { } next ? data.BossesOn(game.Difficulty)[next] : null;
 
     /// <summary>What the game should stop the player doing right now.</summary>
     public Restrictions RestrictionsFor(GameSnapshot game)

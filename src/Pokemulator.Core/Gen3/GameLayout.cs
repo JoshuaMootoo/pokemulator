@@ -37,6 +37,12 @@ internal sealed record GameLayout
     /// <summary>Zero where there is no Feebas to fish for.</summary>
     public required uint Feebas { get; init; }
 
+    /// <summary>Where different Pokemon come out at night, or zero.</summary>
+    public uint NightEncounters { get; init; }
+
+    /// <summary>Unbound combines each pointer in <see cref="MapGroups"/> with this number.</summary>
+    public uint MapGroupKey { get; init; }
+
     // Working RAM
     public required uint FieldControlsLocked { get; init; }
     public required uint BattleTypeFlags { get; init; }
@@ -49,6 +55,18 @@ internal sealed record GameLayout
     /// <summary>FireRed and LeafGreen replay recent events after loading a save, with made up data. Zero for the others.</summary>
     public uint QuestLogState { get; init; }
 
+    /// <summary>Which difficulty the player has chosen, for games that let them.</summary>
+    public uint Difficulty { get; init; }
+
+    /// <summary>The Poke Balls, for games that keep the bag outside the save block.</summary>
+    public uint PokeBalls { get; init; }
+
+    /// <summary>Each PC box, for games that spread them around and pack them to 58 bytes a Pokemon.</summary>
+    public uint[] PackedBoxes { get; init; } = [];
+
+    /// <summary>For games whose own engine can already enforce some rules.</summary>
+    public OwnRules? OwnRules { get; init; }
+
     // Where the save is, or if the family moves it around, where the pointers to it are.
     public required uint SaveBlock1 { get; init; }
     public required uint SaveBlock2 { get; init; }
@@ -56,16 +74,16 @@ internal sealed record GameLayout
 
     // Functions
     public required uint Overworld { get; init; }
-    public required CodeRange GainExperience { get; init; }
+    public CodeRange GainExperience { get; init; }
 
     /// <summary>What a Rare Candy goes through. FireRed and LeafGreen check first whether it would do anything.</summary>
-    public required CodeRange[] UseItem { get; init; }
-    public required CodeRange UsePokeBall { get; init; }
-    public required uint IsStorageFull { get; init; }
+    public CodeRange[] UseItem { get; init; } = [];
+    public CodeRange UsePokeBall { get; init; }
+    public uint IsStorageFull { get; init; }
 
     /// <summary>One for each kind of item that can be used in battle, other than Poke Balls.</summary>
-    public required CodeRange[] UseBattleItem { get; init; }
-    public required uint BoxFullMessage { get; init; }
+    public CodeRange[] UseBattleItem { get; init; } = [];
+    public uint BoxFullMessage { get; init; }
 
     /// <summary>Matches <see cref="GameFamily.Gifts"/> one for one.</summary>
     public required ScriptedPokemon[] Gifts { get; init; }
@@ -79,7 +97,7 @@ internal sealed record GameLayout
         foreach (GameLayout layout in GameLayouts.All)
         {
             if (code.SequenceEqual(System.Text.Encoding.ASCII.GetBytes(layout.Code)) && layout.Revisions.Contains(revision))
-                return layout.HasSpeciesNames(memory) ? layout : null;
+                return layout.HasSpeciesNames(memory) ? layout : UnboundLayout.TryCreate(memory);
         }
         return null;
     }
@@ -89,7 +107,7 @@ internal sealed record GameLayout
     /// A whole-file hash would be stricter, but would reject every randomised ROM. Ignores case because
     /// the Universal Pokemon Randomizer has an option that rewrites names as "Bulbasaur".
     /// </summary>
-    private bool HasSpeciesNames(IGameMemory memory)
+    internal bool HasSpeciesNames(IGameMemory memory)
     {
         Span<byte> name = stackalloc byte[Tables.SpeciesNameLength];
         memory.Read(SpeciesNames + Tables.SpeciesNameLength, name);
@@ -103,3 +121,13 @@ internal readonly record struct CodeRange(uint Address, int Size);
 /// <summary>Where a Pokemon that is not a random encounter is set.</summary>
 /// <param name="Level">Zero for eggs and starters, which have fixed levels.</param>
 internal readonly record struct ScriptedPokemon(uint Species, uint Level);
+
+/// <summary>The parts of a game's code and settings that already enforce Nuzlocke rules, once switched on.</summary>
+/// <param name="LevelCap">The function that returns the current level cap.</param>
+/// <param name="CapIsOff">Branches taken when the player has not asked the game for a level cap.</param>
+/// <param name="CatchingIsBlocked">The function that returns whether a battle forbids catching.</param>
+/// <param name="ItemsInTrainerBattles">The setting for using items in trainer battles, where 2 means none.</param>
+internal sealed record OwnRules(KnownCode LevelCap, KnownCode[] CapIsOff, KnownCode CatchingIsBlocked, uint ItemsInTrainerBattles);
+
+/// <summary>Code at an address, and what should be there.</summary>
+internal readonly record struct KnownCode(uint Address, ushort[] Expected);

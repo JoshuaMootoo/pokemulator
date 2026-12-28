@@ -4,6 +4,12 @@ namespace Pokemulator.Core.Gen3;
 internal sealed record GameFamily
 {
     public required string RegionName { get; init; }
+    public TableSizes Sizes { get; init; } = new();
+    public PokemonFormat PokemonFormat { get; init; } = new();
+
+    /// <summary>Whether each move says if it is physical or special, instead of its type deciding.</summary>
+    public bool MovesHaveCategories { get; init; }
+    public bool HasHiddenAbilities { get; init; }
 
     // The table of area names. FireRed and LeafGreen number theirs from after the Hoenn ones.
     public required int FirstArea { get; init; }
@@ -16,18 +22,26 @@ internal sealed record GameFamily
     public required bool SaveMoves { get; init; }
 
     // Offsets inside save block 1
-    public required uint PokeBallsPocket { get; init; }
+    public uint PokeBallsPocket { get; init; }
     public required int PokeBallsPocketSlots { get; init; }
     public required uint Flags { get; init; }
     public required int FirstBadgeFlag { get; init; }
     public required int GameClearFlag { get; init; }
-    public required int FirstEliteFourFlag { get; init; }
+
+    /// <summary>Null when it is not known how to tell that the Elite Four has been started.</summary>
+    public int? FirstEliteFourFlag { get; init; }
+
+    /// <summary>Set during a Dynamax raid, in games that have them.</summary>
+    public int? RaidBattleFlag { get; init; }
 
     /// <summary>The byte of the game's main structure that says a battle is on, in bit 1.</summary>
     public required uint InBattle { get; init; }
 
     /// <summary>Eight gym leaders, the last of the Elite Four and the Champion. Several trainers in one place are versions of one fight.</summary>
     public required int[][] Bosses { get; init; }
+
+    /// <summary>Who takes the place of <see cref="Bosses"/> on each difficulty after the first, in the game's own order.</summary>
+    public int[][][] BossesOnOtherDifficulties { get; init; } = [];
 
     /// <summary>Overrides the name in the ROM, for a Champion whose name the player picks.</summary>
     public string? ChampionName { get; init; }
@@ -80,6 +94,7 @@ internal sealed record GameFamily
             (9, >= 2 and <= 4) => true, // Slateport
             _ => false,
         },
+        BattleTypes = raw => (BattleTypes)(raw & 0x07FFFFFF), // The rest say which legendary it is.
         RoutesAbove = new Dictionary<int, int> { [50] = 124, [51] = 126, [52] = 127, [53] = 128, [206] = 105, [207] = 125, [208] = 129 },
         TradeAreas = [10, 11, 6, 58],
         Gifts =

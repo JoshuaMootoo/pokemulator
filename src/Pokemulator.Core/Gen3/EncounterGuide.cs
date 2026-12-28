@@ -5,6 +5,9 @@ namespace Pokemulator.Core.Gen3;
 public enum EncounterMethod
 {
     Walking,
+
+    /// <summary>Instead of <see cref="Walking"/> after dark, in games where that differs.</summary>
+    WalkingAtNight,
     Surfing,
     RockSmash,
     OldRod,
@@ -48,6 +51,7 @@ public static class EncounterGuide
     private const int MostMaps = 200;
 
     private static readonly (EncounterMethod Method, int[] Chances)[] LandSlots = [(EncounterMethod.Walking, [20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1])];
+    private static readonly (EncounterMethod Method, int[] Chances)[] NightSlots = [(EncounterMethod.WalkingAtNight, LandSlots[0].Chances)];
     private static readonly (EncounterMethod Method, int[] Chances)[] WaterSlots = [(EncounterMethod.Surfing, [60, 30, 5, 4, 1])];
     private static readonly (EncounterMethod Method, int[] Chances)[] RockSlots = [(EncounterMethod.RockSmash, [60, 30, 5, 4, 1])];
     private static readonly (EncounterMethod Method, int[] Chances)[] FishingSlots =
@@ -71,10 +75,25 @@ public static class EncounterGuide
 
     private static void LoadWild(IGameMemory memory, GameLayout layout, Func<int, List<WildPokemon>> listFor)
     {
+        LoadWild(memory, layout, layout.WildEncounters, LandSlots, listFor);
+        if (layout.NightEncounters != 0)
+            LoadWild(memory, layout, layout.NightEncounters, NightSlots, listFor);
+
+        if (layout.Feebas != 0 && memory.ReadU16(layout.Feebas + 2) is > 0 and var feebas && feebas < layout.Family.Sizes.Species)
+        {
+            listFor(GameFamily.Route119).Add(new WildPokemon(EncounterMethod.AnyRod, feebas, memory.ReadU8(layout.Feebas), memory.ReadU8(layout.Feebas + 1),
+                100, "Only on six hidden tiles"));
+        }
+    }
+
+    private static void LoadWild(IGameMemory memory, GameLayout layout, uint table,
+        (EncounterMethod Method, int[] Chances)[] landSlots, Func<int, List<WildPokemon>> listFor)
+    {
+        int species = layout.Family.Sizes.Species;
         var seen = new HashSet<(int, int)>();
         for (uint i = 0; i < MostMaps; i++)
         {
-            uint header = layout.WildEncounters + i * Tables.WildEncounterSize;
+            uint header = table + i * Tables.WildEncounterSize;
             int group = memory.ReadU8(header), number = memory.ReadU8(header + 1);
             if (group == 0xFF)
                 break;
@@ -84,21 +103,15 @@ public static class EncounterGuide
 
             List<WildPokemon> list = listFor(area);
             string? note = area == GameFamily.Route130 ? "Only while Mirage Island is there" : null;
-            AddSlots(memory, header + 4, LandSlots, list, note);
-            AddSlots(memory, header + 8, WaterSlots, list);
-            AddSlots(memory, header + 12, RockSlots, list);
-            AddSlots(memory, header + 16, FishingSlots, list);
-        }
-
-        if (layout.Feebas != 0 && memory.ReadU16(layout.Feebas + 2) is > 0 and < Tables.SpeciesCount and var feebas)
-        {
-            listFor(GameFamily.Route119).Add(new WildPokemon(EncounterMethod.AnyRod, feebas, memory.ReadU8(layout.Feebas), memory.ReadU8(layout.Feebas + 1),
-                100, "Only on six hidden tiles"));
+            AddSlots(memory, header + 4, landSlots, list, species, note);
+            AddSlots(memory, header + 8, WaterSlots, list, species);
+            AddSlots(memory, header + 12, RockSlots, list, species);
+            AddSlots(memory, header + 16, FishingSlots, list, species);
         }
     }
 
     private static void AddSlots(IGameMemory memory, uint pointerAddress, (EncounterMethod Method, int[] Chances)[] groups,
-        List<WildPokemon> list, string? note = null)
+        List<WildPokemon> list, int speciesCount, string? note = null)
     {
         uint table = memory.ReadU32(pointerAddress);
         if (!Tables.IsRom(table))
@@ -115,7 +128,7 @@ public static class EncounterGuide
             {
                 int low = memory.ReadU8(slot), high = memory.ReadU8(slot + 1), species = memory.ReadU16(slot + 2);
                 slot += 4;
-                if (species is 0 or >= Tables.SpeciesCount)
+                if (species == 0 || species >= speciesCount)
                     continue;
                 here[species] = here.TryGetValue(species, out WildPokemon? same)
                     ? same with { MinLevel = Math.Min(same.MinLevel, low), MaxLevel = Math.Max(same.MaxLevel, high), Chance = same.Chance + chance }
@@ -157,14 +170,14 @@ public static class EncounterGuide
         void Add(int area, SpecialKind kind, uint address, int level, string? note, int wanted = 0)
         {
             int species = memory.ReadU16(address);
-            if (species is not (0 or >= Tables.SpeciesCount))
+            if (species != 0 && species < layout.Family.Sizes.Species)
                 listFor(area).Add(new SpecialPokemon(kind, species, level, note) { WantedSpecies = wanted });
         }
     }
 
     private static int? AreaOf(IGameMemory memory, GameLayout layout, int group, int number)
     {
-        uint maps = memory.ReadU32(layout.MapGroups + (uint)group * 4);
+        uint maps = memory.ReadU32(layout.MapGroups + (uint)group * 4) ^ layout.MapGroupKey;
         if (!Tables.IsRom(maps))
             return null;
         uint map = memory.ReadU32(maps + (uint)number * 4);

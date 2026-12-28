@@ -2,11 +2,17 @@ using System.Buffers.Binary;
 
 namespace Pokemulator.Core.Gen3;
 
-/// <summary>A Pokemon decoded from the game's encrypted 80-byte (boxed) or 100-byte (party) format.</summary>
+/// <summary>How a game stores Pokemon.</summary>
+/// <param name="Encrypted">Whether the data is encrypted and shuffled, with a checksum.</param>
+/// <param name="ShinyValues">How many of the 65,536 possible values are shiny.</param>
+internal sealed record PokemonFormat(bool Encrypted = true, int SpeciesCount = 412, int ShinyValues = 8);
+
+/// <summary>A Pokemon decoded from the game's 80-byte (boxed) or 100-byte (party) format.</summary>
 public sealed record Gen3Pokemon
 {
     public const int BoxSize = 80;
     public const int PartySize = 100;
+    internal const int PackedSize = 58;
     public const int NicknameLength = 10;
     internal const int NicknameOffset = 8;
 
@@ -17,6 +23,7 @@ public sealed record Gen3Pokemon
     internal const int EffortBlock = BlockSize * 2;
     internal const int MiscBlock = BlockSize * 3;
     private const int Shedinja = 303;
+    private static readonly PokemonFormat Original = new();
 
     // The four data blocks are shuffled by personality % 24. Each entry gives, for that ordering,
     // the positions of the growth, attacks, effort and misc blocks.
@@ -42,9 +49,11 @@ public sealed record Gen3Pokemon
         get
         {
             uint mixed = OriginalTrainerId ^ Personality;
-            return ((mixed >> 16) ^ (mixed & 0xFFFF)) < 8;
+            return ((mixed >> 16) ^ (mixed & 0xFFFF)) < ShinyValues;
         }
     }
+
+    internal int ShinyValues { get; init; } = 8;
 
     /// <summary>Stays the same through evolution, nicknaming and boxing.</summary>
     /// <remarks>Shedinja is created as a copy of the Ninjask it came from, so it needs its own key.</remarks>
@@ -52,24 +61,31 @@ public sealed record Gen3Pokemon
 
     public static bool IsEmpty(ReadOnlySpan<byte> data) => !data[..BoxSize].ContainsAnyExcept((byte)0);
 
-    /// <summary>Returns false when the checksum does not match, for example while the game is still writing it.</summary>
-    public static bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon)
+    /// <summary>Decodes the original games' format.</summary>
+    public static bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon) => TryDecode(data, Original, out pokemon);
+
+    /// <summary>Returns false when the data does not add up, for example while the game is still writing it.</summary>
+    internal static bool TryDecode(ReadOnlySpan<byte> data, PokemonFormat format, out Gen3Pokemon? pokemon)
     {
         pokemon = null;
         Span<byte> blocks = stackalloc byte[BlocksSize];
-        if (!TryDecrypt(data, blocks))
+        if (!TryReadBlocks(data, format, blocks))
             return false;
 
         int species = BinaryPrimitives.ReadUInt16LittleEndian(blocks);
         uint ivsAndFlags = BinaryPrimitives.ReadUInt32LittleEndian(blocks[(MiscBlock + 4)..]);
-        if (species is 0 or >= Tables.SpeciesCount)
+        if (species == 0 || species >= format.SpeciesCount)
             return false;
 
         bool inParty = data.Length >= PartySize;
+        if (!format.Encrypted && inParty && data[84] is 0 or > 100)
+            return false; // Without a checksum, this catches a Pokemon that is half written.
+
         pokemon = new Gen3Pokemon
         {
             Personality = BinaryPrimitives.ReadUInt32LittleEndian(data),
             OriginalTrainerId = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]),
+            ShinyValues = format.ShinyValues,
             Species = species,
             Nickname = Gen3Text.Decode(data.Slice(NicknameOffset, NicknameLength)),
             IsEgg = (ivsAndFlags & (1u << 30)) != 0,
@@ -80,8 +96,36 @@ public sealed record Gen3Pokemon
         return true;
     }
 
-    /// <summary>Decrypts the four data blocks and puts them in growth, attacks, effort, misc order.</summary>
-    internal static bool TryDecrypt(ReadOnlySpan<byte> data, Span<byte> blocks)
+    /// <summary>Reads the four data blocks in growth, attacks, effort, misc order.</summary>
+    internal static bool TryReadBlocks(ReadOnlySpan<byte> data, PokemonFormat format, Span<byte> blocks)
+    {
+        if (format.Encrypted)
+            return TryDecrypt(data, blocks);
+        data.Slice(DataOffset, BlocksSize).CopyTo(blocks);
+        return true;
+    }
+
+    /// <summary>
+    /// Spreads out the 58-byte form that some ROM hacks use for boxed Pokemon into the usual 80 bytes, not encrypted.
+    /// That form leaves out how much PP each move has left.
+    /// </summary>
+    internal static void Expand(ReadOnlySpan<byte> packed, Span<byte> data)
+    {
+        const int headerSize = 28, growthSize = 11, moves = 39, effort = 44, effortSize = 6, misc = 50, miscSize = 8;
+        data.Clear();
+        Span<byte> blocks = data.Slice(DataOffset, BlocksSize);
+        packed[..headerSize].CopyTo(data);
+        packed.Slice(headerSize, growthSize).CopyTo(blocks);
+        packed.Slice(effort, effortSize).CopyTo(blocks[EffortBlock..]);
+        packed.Slice(misc, miscSize).CopyTo(blocks[MiscBlock..]);
+
+        // Four moves of ten bits each, one straight after the other.
+        ulong all = BinaryPrimitives.ReadUInt32LittleEndian(packed[moves..]) | ((ulong)packed[moves + 4] << 32);
+        for (int i = 0; i < 4; i++)
+            BinaryPrimitives.WriteUInt16LittleEndian(blocks[(AttacksBlock + i * 2)..], (ushort)((all >> (i * 10)) & 0x3FF));
+    }
+
+    private static bool TryDecrypt(ReadOnlySpan<byte> data, Span<byte> blocks)
     {
         uint personality = BinaryPrimitives.ReadUInt32LittleEndian(data);
         uint key = personality ^ BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
