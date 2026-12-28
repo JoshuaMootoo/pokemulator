@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Android.Content;
 using Android.Database;
 using Android.Provider;
+using Pokemulator.Core.Backups;
 using Pokemulator.Core.Emulation;
 using Uri = Android.Net.Uri;
 
@@ -32,17 +33,35 @@ internal sealed class GameLibrary(Context context)
             .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]
         : [];
 
+    /// <summary>Restored games whose ROM has not been added on this phone yet.</summary>
+    public IReadOnlyList<Game> Waiting => Directory.Exists(_root)
+        ? [.. Directory.GetDirectories(_root)
+            .Where(d => File.Exists(WaitingPath(d)))
+            .Select(d => new Game(File.ReadAllText(WaitingPath(d)), d))
+            .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]
+        : [];
+
+    /// <summary>Call when the app opens, before reading any game.</summary>
+    public void FinishInterruptedRestore()
+    {
+        if (!Directory.Exists(_root))
+            return;
+        foreach (string directory in Directory.GetDirectories(_root))
+            Backup.Recover(directory);
+    }
+
     public Game Import(Uri uri)
     {
         byte[] rom = ReadAll(uri, LargestRom, "That file is too big to be a Game Boy game.");
         if (!IsAdvanceGame(rom) && !IsGameBoyGame(rom))
             throw new InvalidDataException("That is not a Game Boy, Game Boy Color or Game Boy Advance game. If it is a .zip, extract the game from it first.");
 
-        string directory = Path.Combine(_root, Convert.ToHexString(SHA256.HashData(rom))[..16]);
+        string directory = DirectoryFor(Convert.ToHexString(SHA256.HashData(rom))[..16]);
         var game = new Game(Path.GetFileNameWithoutExtension(DisplayName(uri)), directory);
         Directory.CreateDirectory(directory);
         File.WriteAllBytes(game.RomPath, rom);
         File.WriteAllText(Path.Combine(directory, "name.txt"), game.Name); // Last, as it marks the import complete.
+        File.Delete(WaitingPath(directory));
         return game;
     }
 
@@ -65,6 +84,56 @@ internal sealed class GameLibrary(Context context)
         using FileStream input = File.OpenRead(game.SavePath);
         input.CopyTo(output);
     }
+
+    public void BackUp(IEnumerable<Game> games, Dictionary<string, string>? settings, Uri uri)
+    {
+        // Built privately first, so a failure cannot leave a file that looks like a backup but is not whole.
+        using FileStream file = CreateTemporary();
+        Backup.Write(file, games.Select(g => new GameFolder(Path.GetFileName(g.Directory), g.Name, g.Directory)), settings);
+        file.Position = 0;
+        using Stream output = context.ContentResolver!.OpenOutputStream(uri, "wt")
+            ?? throw new IOException("Could not write to that location.");
+        file.CopyTo(output);
+    }
+
+    /// <summary>Copies a backup into the app and reads what it holds. The caller closes the file.</summary>
+    public (FileStream File, BackupContents Contents) OpenBackup(Uri uri)
+    {
+        FileStream file = CreateTemporary();
+        try
+        {
+            using (Stream input = context.ContentResolver!.OpenInputStream(uri) ?? throw new IOException("Could not open that file."))
+                input.CopyTo(file);
+            file.Position = 0;
+            return (file, Backup.Read(file));
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
+    public bool HasProgress(BackupGame game) => Backup.HasProgress(DirectoryFor(game.Id));
+
+    public void Restore(FileStream file, BackupContents contents)
+    {
+        file.Position = 0;
+        Backup.Restore(file, DirectoryFor);
+        foreach (BackupGame game in contents.Games)
+        {
+            string directory = DirectoryFor(game.Id);
+            if (!File.Exists(Path.Combine(directory, "name.txt")))
+                File.WriteAllText(WaitingPath(directory), game.Name);
+        }
+    }
+
+    private string DirectoryFor(string id) => Path.Combine(_root, id);
+
+    private static string WaitingPath(string directory) => Path.Combine(directory, "waiting.txt");
+
+    private FileStream CreateTemporary() => new(Path.Combine(context.CacheDir!.AbsolutePath, $"{Guid.NewGuid():N}.zip"),
+        FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
 
     private static bool IsAdvanceGame(byte[] rom) => rom.Length >= 0xC0 && rom[0xB2] == 0x96;
 

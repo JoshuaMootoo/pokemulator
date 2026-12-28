@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Pokemulator.Core.Backups;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Emulation;
@@ -90,6 +91,33 @@ public sealed class GameSessionTests : IDisposable
             Assert.Equal(Player, session.Latest!.TrainerId);
         }
         Assert.Equal(0x42, File.ReadAllBytes(save)[0]);
+    }
+
+    [SkippableFact]
+    public void A_backup_carries_on_from_the_same_moment_on_another_phone()
+    {
+        RequireCore();
+        FakeRom game = DemoGame.Create(false);
+        string oldPhone = Path.Combine(_directory, "old"), newPhone = Path.Combine(_directory, "new");
+        Directory.CreateDirectory(newPhone);
+        using (var session = new GameSession(game.Save(Directory.CreateDirectory(oldPhone).FullName), oldPhone, new NoAudio()))
+        {
+            RunFrames(session, 420); // Biter has been caught.
+            session.SaveState(3);
+            RunFrames(session, 540); // Biter has died and the badge is won.
+            session.Pause();
+        }
+
+        using var backup = new MemoryStream();
+        Backup.Write(backup, [new GameFolder("0123456789ABCDEF", "Emerald", oldPhone)], settings: null);
+        Backup.Restore(backup, _ => newPhone);
+
+        using var restored = new GameSession(game.Save(newPhone), newPhone, new NoAudio());
+        RunFrames(restored, 8);
+        NuzlockeRun run = restored.Tracker!.Run!;
+        Assert.Equal((Player, 1, 1), (restored.Latest!.TrainerId, run.DeathCount, run.Badges));
+        Assert.True(restored.LoadState(3));
+        Assert.Equal(0, restored.Tracker.Run!.DeathCount);
     }
 
     [SkippableTheory]

@@ -52,5 +52,39 @@ internal sealed class Preferences(Context context)
     public void SetButtons(bool landscape, ButtonLayout layout) =>
         _store.Edit()!.PutString(ButtonsKey(landscape), layout.ToString())!.Apply();
 
+    /// <summary>Every choice the player has made, as text for a backup.</summary>
+    public Dictionary<string, string> Export()
+    {
+        var settings = new Dictionary<string, string>
+        {
+            ["encounters"] = Encounters.ToString(),
+            ["special"] = ShowSpecial.ToString(),
+            ["hideButtons"] = HideButtonsForController.ToString(),
+        };
+        foreach (string key in TextKeys)
+        {
+            if (_store.GetString(key, null) is { } text)
+                settings[key] = text;
+        }
+        return settings;
+    }
+
+    /// <summary>Takes on the settings from a backup, skipping any it does not know.</summary>
+    public void Import(IReadOnlyDictionary<string, string> settings)
+    {
+        if (Enum.TryParse(settings.GetValueOrDefault("encounters"), out EncounterList encounters) && Enum.IsDefined(encounters))
+            Encounters = encounters;
+        if (bool.TryParse(settings.GetValueOrDefault("special"), out bool special))
+            ShowSpecial = special;
+        if (bool.TryParse(settings.GetValueOrDefault("hideButtons"), out bool hide))
+            HideButtonsForController = hide;
+        ISharedPreferencesEditor edit = _store.Edit()!;
+        foreach (string key in TextKeys)
+            edit.PutString(key, settings.GetValueOrDefault(key)); // Null removes it, which means the app's own choice.
+        edit.Apply();
+    }
+
+    private static readonly string[] TextKeys = ["controller", ButtonsKey(landscape: true), ButtonsKey(landscape: false)];
+
     private static string ButtonsKey(bool landscape) => landscape ? "buttonsLandscape" : "buttonsPortrait";
 }

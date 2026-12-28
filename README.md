@@ -68,6 +68,15 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 
+### Backups
+
+- **Back up this game** (in the menu) puts a game's save, save states, Nuzlocke records and rules in one file, wherever you
+  choose. **Back up everything** (on the first screen) does that for every game, along with your settings and button layouts.
+- **Restore a backup** is on the first screen, and tells you what it will replace before it does. ROMs are never in a backup:
+  on a new phone, add the same game again and its progress reconnects to it.
+- A backup is a zip. Each game's `battery.sav` inside is an ordinary save that other emulators can open. Export save in the
+  menu still gives you just that.
+
 ### Controls
 
 - **On-screen buttons:** Menu > Button layout lets you drag each button, resize it and fade them all. Upright and sideways
@@ -114,7 +123,7 @@ Keep the keystore and its password outside this repository. Set these environmen
 | `POKEMULATOR_KEYSTORE_PASSWORD` | Its password, used for both the keystore and the key |
 
 Android only installs an update signed with the same key as the installed app. Moving from a debug-signed build to a
-release one means uninstalling first, which deletes saves, so export them from the menu beforehand.
+release one means uninstalling first, which deletes your progress, so back up everything beforehand.
 
 ### Tests
 

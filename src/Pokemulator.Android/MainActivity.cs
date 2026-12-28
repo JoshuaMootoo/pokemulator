@@ -4,6 +4,7 @@ using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
 using Android.Views;
+using Pokemulator.Core.Backups;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Input;
@@ -18,7 +19,7 @@ namespace Pokemulator.Android;
         | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode)]
 public sealed class MainActivity : Activity
 {
-    private const int PickRom = 1, PickSave = 2, CreateSave = 3;
+    private const int PickRom = 1, PickSave = 2, CreateSave = 3, CreateGameBackup = 4, CreateFullBackup = 5, PickBackup = 6;
     private const int RefreshMilliseconds = 250;
 
     private readonly Handler _handler = new(Looper.MainLooper!);
@@ -47,6 +48,7 @@ public sealed class MainActivity : Activity
     {
         base.OnCreate(savedInstanceState);
         _library = new GameLibrary(this);
+        Attempt(_library.FinishInterruptedRestore);
         _preferences = new Preferences(this);
         _bindings = _preferences.Controller;
         _controller = new ControllerState(_bindings);
@@ -251,6 +253,21 @@ public sealed class MainActivity : Activity
                     Toast("Save exported.");
                 });
                 break;
+            case CreateGameBackup when _game is { } game:
+                CloseGame(); // So that everything is on disk.
+                RunWithMessage("Backing up...", () => _library.BackUp([game], settings: null, uri), () =>
+                {
+                    Play(game);
+                    Toast("Backup saved.");
+                }, () => Play(game));
+                break;
+            case CreateFullBackup:
+                RunWithMessage("Backing up...", () => _library.BackUp([.. _library.Games, .. _library.Waiting], _preferences.Export(), uri),
+                    () => Toast("Backup saved."));
+                break;
+            case PickBackup:
+                ReadBackup(uri);
+                break;
         }
     }
 
@@ -275,6 +292,17 @@ public sealed class MainActivity : Activity
         add.SetTextColor(Ui.Good);
         list.AddView(add, Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
 
+        IReadOnlyList<Game> waiting = _library.Waiting;
+        if (waiting.Count > 0)
+            list.AddView(Ui.Label(this, $"Restored and waiting for you to add the game again: {string.Join(", ", waiting.Select(g => g.Name))}", 14, Ui.Warning),
+                Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
+
+        list.AddView(Ui.Label(this, "Backups", 18, bold: true), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(12)));
+        if (games.Count + waiting.Count > 0)
+            list.AddView(Ui.Button(this, "Back up everything", () => CreateFile($"Pokemulator backup {DateTime.Now:yyyy-MM-dd}.zip", "application/zip", CreateFullBackup)),
+                Ui.Linear(Ui.Fill, this.Dp(48), 0, this.Dp(4)));
+        list.AddView(Ui.Button(this, "Restore a backup", () => PickFile(PickBackup)), Ui.Linear(Ui.Fill, this.Dp(48), 0, this.Dp(4)));
+
         var scroll = new ScrollView(this);
         scroll.AddView(list);
         SetContentView(scroll);
@@ -285,6 +313,15 @@ public sealed class MainActivity : Activity
         var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
         intent.SetType("*/*"); // Android has no file types for games or saves.
+        OpenPicker(intent, request);
+    }
+
+    private void CreateFile(string name, string type, int request)
+    {
+        var intent = new Intent(Intent.ActionCreateDocument);
+        intent.AddCategory(Intent.CategoryOpenable);
+        intent.SetType(type);
+        intent.PutExtra(Intent.ExtraTitle, name);
         OpenPicker(intent, request);
     }
 
@@ -302,17 +339,77 @@ public sealed class MainActivity : Activity
 
     private void ImportRom(Uri uri)
     {
-        AlertDialog wait = new AlertDialog.Builder(this).SetMessage("Adding game...")!.SetCancelable(false)!.Show()!;
-        Task.Run(() => _library.Import(uri)).ContinueWith(task => RunOnUiThread(() =>
+        Game? game = null;
+        RunWithMessage("Adding game...", () => game = _library.Import(uri), () => Play(game!));
+    }
+
+    /// <summary>Does slow work in the background behind a message, then carries on here.</summary>
+    private void RunWithMessage(string message, Action work, Action done, Action? failed = null)
+    {
+        AlertDialog wait = new AlertDialog.Builder(this).SetMessage(message)!.SetCancelable(false)!.Show()!;
+        Task.Run(work).ContinueWith(task => RunOnUiThread(() =>
         {
             if (IsDestroyed)
                 return;
             wait.Dismiss();
             if (task.Exception is { } error)
+            {
+                failed?.Invoke();
                 ShowError(error.InnerException!.Message);
+            }
             else
-                Play(task.Result);
+            {
+                done();
+            }
         }));
+    }
+
+    // Backups
+
+    private void ReadBackup(Uri uri)
+    {
+        FileStream? file = null;
+        BackupContents? contents = null;
+        RunWithMessage("Reading backup...", () => (file, contents) = _library.OpenBackup(uri), () => ConfirmRestore(file!, contents!));
+    }
+
+    private void ConfirmRestore(FileStream file, BackupContents contents)
+    {
+        string[] replaced = [.. contents.Games.Where(_library.HasProgress).Select(g => g.Name)];
+        var message = new System.Text.StringBuilder($"Made on {contents.CreatedAt.ToLocalTime():d MMMM yyyy 'at' HH:mm}.\n\nIt holds: ");
+        message.AppendJoin(", ", contents.Games.Select(g => g.Name).Concat(contents.Settings is null ? [] : ["your settings and button layouts"]));
+        if (replaced.Length > 0)
+            message.Append("\n\nThis replaces the saves, save states and Nuzlocke records now on this phone for: ")
+                .AppendJoin(", ", replaced).Append(". Back them up first if you want to keep them.");
+
+        bool restoring = false;
+        AlertDialog dialog = new AlertDialog.Builder(this).SetTitle("Restore this backup?")!.SetMessage(message.ToString())!
+            .SetPositiveButton(replaced.Length > 0 ? "Replace" : "Restore", (_, _) =>
+            {
+                restoring = true;
+                RunWithMessage("Restoring...", () =>
+                {
+                    using (file)
+                        _library.Restore(file, contents);
+                }, () =>
+                {
+                    if (contents.Settings is { } settings)
+                    {
+                        _preferences.Import(settings);
+                        _bindings = _preferences.Controller;
+                        _controller = new ControllerState(_bindings);
+                    }
+                    ShowLibrary();
+                    Toast("Backup restored.");
+                });
+            })!
+            .SetNegativeButton("Cancel", (_, _) => { })!.Create()!;
+        dialog.DismissEvent += (_, _) =>
+        {
+            if (!restoring)
+                file.Dispose();
+        };
+        dialog.Show();
     }
 
     // Playing
@@ -632,7 +729,8 @@ public sealed class MainActivity : Activity
             ("Controller", ShowController),
             ("Encounter list settings", ShowSettings),
             (_muted ? "Turn sound on" : "Turn sound off", () => { _muted = !_muted; _audio!.Muted = _muted; }),
-            ("Export save", ExportSave),
+            ("Back up this game", () => CreateFile($"{_game!.Name} backup {DateTime.Now:yyyy-MM-dd}.zip", "application/zip", CreateGameBackup)),
+            ("Export save", () => CreateFile($"{_game!.Name}.sav", "application/octet-stream", CreateSave)),
             ("Import save", () => PickFile(PickSave)),
             ("Restart game", ConfirmRestart),
             ("Choose another game", () => { CloseGame(); ShowLibrary(); }),
@@ -730,15 +828,6 @@ public sealed class MainActivity : Activity
         if (canCancel)
             dialog.SetNegativeButton("Cancel", (_, _) => { });
         ShowPaused(dialog);
-    }
-
-    private void ExportSave()
-    {
-        var intent = new Intent(Intent.ActionCreateDocument);
-        intent.AddCategory(Intent.CategoryOpenable);
-        intent.SetType("application/octet-stream");
-        intent.PutExtra(Intent.ExtraTitle, $"{_game!.Name}.sav");
-        OpenPicker(intent, CreateSave);
     }
 
     private void ConfirmRestart() => ShowPaused(new AlertDialog.Builder(this)
