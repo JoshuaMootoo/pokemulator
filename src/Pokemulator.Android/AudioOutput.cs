@@ -6,21 +6,23 @@ namespace Pokemulator.Android;
 /// <summary>Plays the game's sound. Writes block while the buffer is full, which keeps the game at the right speed.</summary>
 internal sealed class AudioOutput : IAudioSink, IDisposable
 {
+    private const double FramesPerSecond = 59.7; // Near enough the same on every Game Boy.
+
     private readonly AudioTrack _track;
     private short[] _buffer = [];
 
     public AudioOutput()
     {
-        int minimum = AudioTrack.GetMinBufferSize(GbaEmulator.SampleRate, ChannelOut.Stereo, Encoding.Pcm16bit);
+        int minimum = AudioTrack.GetMinBufferSize(Emulator.SampleRate, ChannelOut.Stereo, Encoding.Pcm16bit);
         // Three frames is enough to ride out a slow one without a noticeable delay.
-        int threeFrames = (int)(GbaEmulator.SampleRate / GbaEmulator.FramesPerSecond * 3) * 4;
+        int threeFrames = (int)(Emulator.SampleRate / FramesPerSecond * 3) * 4;
         _track = new AudioTrack.Builder()
             .SetAudioAttributes(new AudioAttributes.Builder()
                 .SetUsage(AudioUsageKind.Game)!
                 .SetContentType(AudioContentType.Music)!
                 .Build()!)
             .SetAudioFormat(new AudioFormat.Builder()
-                .SetSampleRate(GbaEmulator.SampleRate)!
+                .SetSampleRate(Emulator.SampleRate)!
                 .SetChannelMask(ChannelOut.Stereo)
                 .SetEncoding(Encoding.Pcm16bit)!
                 .Build()!)

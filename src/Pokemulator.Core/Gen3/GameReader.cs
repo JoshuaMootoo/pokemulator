@@ -1,11 +1,12 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Gen3;
 
 /// <summary>Reads game state out of a running Gen 3 game.</summary>
-public sealed class GameReader
+public sealed class GameReader : IGameReader
 {
     private const int PartySlots = 6;
 
@@ -16,10 +17,9 @@ public sealed class GameReader
     {
         _memory = memory;
         _layout = layout;
-        Data = GameData.Load(memory, layout);
+        Data = DataLoader.Load(memory, layout);
     }
 
-    /// <summary>Names and evolutions, read from the player's own ROM.</summary>
     public GameData Data { get; }
 
     internal GameLayout Layout => _layout;
@@ -76,8 +76,7 @@ public sealed class GameReader
         };
     }
 
-    /// <summary>Everything in the PC. Slow enough that it should not run every frame.</summary>
-    public IReadOnlyList<Gen3Pokemon> ReadBoxes()
+    public IReadOnlyList<Pokemon> ReadBoxes()
     {
         var boxed = new List<Gen3Pokemon>();
         Span<byte> data = stackalloc byte[Gen3Pokemon.BoxSize];
@@ -89,24 +88,21 @@ public sealed class GameReader
         return boxed;
     }
 
-    /// <summary>The full details of a Pokemon in the party or PC, or null if it is in neither.</summary>
     public PokemonSheet? ReadSheet(string key)
     {
         Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
         if (FindInParty(key, data) is not null)
-            return PokemonSheet.Read(_memory, _layout, Data, data);
+            return SheetReader.Read(_memory, _layout, Data, data);
 
         data = data[..Gen3Pokemon.BoxSize];
-        return FindInBoxes(key, data) is not null ? PokemonSheet.Read(_memory, _layout, Data, data) : null;
+        return FindInBoxes(key, data) is not null ? SheetReader.Read(_memory, _layout, Data, data) : null;
     }
 
-    /// <summary>
-    /// Renames a Pokemon in the party or PC. An empty name gives it back its species name. Refuses unless the player
-    /// is free to walk around, because battles and menus keep their own copies of names.
-    /// </summary>
+    public bool CanEncode(string name) => Gen3Text.CanEncode(name);
+
     public bool TryRename(string key, string name)
     {
-        if (name.Length > Gen3Pokemon.NicknameLength || !Gen3Text.CanEncode(name)
+        if (name.Length > Pokemon.NicknameLength || !CanEncode(name)
             || Read() is not { PlayerIsFree: true, PartyIsBorrowed: false })
             return false;
 
@@ -115,7 +111,7 @@ public sealed class GameReader
             || !TryDecode(data[..Gen3Pokemon.BoxSize], out Gen3Pokemon? pokemon) || pokemon!.IsEgg)
             return false;
 
-        Span<byte> encoded = stackalloc byte[Gen3Pokemon.NicknameLength];
+        Span<byte> encoded = stackalloc byte[Pokemon.NicknameLength];
         encoded.Fill(Gen3Text.Terminator);
         if (string.IsNullOrWhiteSpace(name))
             _memory.Read(_layout.SpeciesNames + (uint)pokemon.Species * Tables.SpeciesNameLength, encoded);
@@ -125,10 +121,6 @@ public sealed class GameReader
         return true;
     }
 
-    /// <summary>
-    /// Swaps two party members in the running game. Refuses unless the player is free to walk around, because
-    /// battles, menus and conversations remember party positions.
-    /// </summary>
     public bool TrySwapParty(string firstKey, string secondKey)
     {
         if (Read() is not { PlayerIsFree: true, PartyIsBorrowed: false })

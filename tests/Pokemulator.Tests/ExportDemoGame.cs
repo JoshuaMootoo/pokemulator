@@ -1,3 +1,4 @@
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 
 namespace Pokemulator.Tests;

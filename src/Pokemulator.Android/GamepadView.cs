@@ -8,18 +8,18 @@ namespace Pokemulator.Android;
 
 /// <summary>On-screen buttons. Every finger is tracked, so sliding and pressing several at once both work.</summary>
 /// <param name="overlay">Whether the buttons are drawn over the game.</param>
-internal sealed class GamepadView(Context context, bool overlay, ButtonLayout layout) : View(context)
+internal sealed class GamepadView(Context context, bool overlay, bool hasShoulderButtons, ButtonLayout layout) : View(context)
 {
     private const string Pad = "Pad";
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
     private readonly List<Control> _controls = [];
-    private GbaKeys _pressed;
+    private GameKeys _pressed;
     private bool _editing;
     private Control? _selected;
     private float _grabX, _grabY;
 
-    public event Action<GbaKeys>? KeysChanged;
+    public event Action<GameKeys>? KeysChanged;
 
     /// <summary>Raised while editing when a different button is touched.</summary>
     public event Action? SelectionChanged;
@@ -89,17 +89,20 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
 
         string? selected = _selected?.Name;
         _controls.Clear();
-        Add("A", GbaKeys.A, w - unit * 1.2f, middle - unit * 0.6f, unit * 1.7f, unit * 1.7f);
-        Add("B", GbaKeys.B, w - unit * 3.1f, middle + unit * 0.6f, unit * 1.7f, unit * 1.7f);
-        Add("L", GbaKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
-        Add("R", GbaKeys.R, w - unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
-        Add("Select", GbaKeys.Select, w / 2f - unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
-        Add("Start", GbaKeys.Start, w / 2f + unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
-        Add(Pad, GbaKeys.None, unit * 2.1f, middle, unit * 3.5f, unit * 3.5f);
+        Add("A", GameKeys.A, w - unit * 1.2f, middle - unit * 0.6f, unit * 1.7f, unit * 1.7f);
+        Add("B", GameKeys.B, w - unit * 3.1f, middle + unit * 0.6f, unit * 1.7f, unit * 1.7f);
+        if (hasShoulderButtons)
+        {
+            Add("L", GameKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
+            Add("R", GameKeys.R, w - unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
+        }
+        Add("Select", GameKeys.Select, w / 2f - unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+        Add("Start", GameKeys.Start, w / 2f + unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+        Add(Pad, GameKeys.None, unit * 2.1f, middle, unit * 3.5f, unit * 3.5f);
         _selected = _controls.Find(c => c.Name == selected);
         Invalidate();
 
-        void Add(string name, GbaKeys key, float x, float y, float width, float height)
+        void Add(string name, GameKeys key, float x, float y, float width, float height)
         {
             var control = new Control(name, key, width, height) { X = x, Y = y };
             if (layout[name] is { } place)
@@ -126,7 +129,7 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
         }
 
         int lifted = e.ActionMasked is MotionEventActions.PointerUp ? e.ActionIndex : -1;
-        GbaKeys keys = GbaKeys.None;
+        GameKeys keys = GameKeys.None;
         if (e.ActionMasked is not (MotionEventActions.Up or MotionEventActions.Cancel))
         {
             for (int i = 0; i < e.PointerCount; i++)
@@ -136,7 +139,7 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
             }
         }
         // In landscape the pad covers the game, so let touches that miss it reach what is underneath.
-        if (e.ActionMasked == MotionEventActions.Down && keys == GbaKeys.None && overlay)
+        if (e.ActionMasked == MotionEventActions.Down && keys == GameKeys.None && overlay)
             return false;
         SetPressed(keys);
         return true;
@@ -160,9 +163,9 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
         }
     }
 
-    public void Release() => SetPressed(GbaKeys.None);
+    public void Release() => SetPressed(GameKeys.None);
 
-    private void SetPressed(GbaKeys keys)
+    private void SetPressed(GameKeys keys)
     {
         if (keys == _pressed)
             return;
@@ -173,24 +176,24 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
         Invalidate();
     }
 
-    private GbaKeys KeysAt(float x, float y)
+    private GameKeys KeysAt(float x, float y)
     {
         if (ControlAt(x, y) is not { } control)
-            return GbaKeys.None;
+            return GameKeys.None;
         if (control.Name != Pad)
             return control.Key;
 
         float dx = x - control.X, dy = y - control.Y;
         float distance = MathF.Sqrt(dx * dx + dy * dy);
         if (distance < control.Width * 0.09f)
-            return GbaKeys.None;
+            return GameKeys.None;
 
         // Eight directions. A diagonal needs both axes to be at least 0.42 of the way out (about 25 degrees).
-        GbaKeys keys = GbaKeys.None;
+        GameKeys keys = GameKeys.None;
         if (MathF.Abs(dx) > distance * 0.42f)
-            keys |= dx > 0 ? GbaKeys.Right : GbaKeys.Left;
+            keys |= dx > 0 ? GameKeys.Right : GameKeys.Left;
         if (MathF.Abs(dy) > distance * 0.42f)
-            keys |= dy > 0 ? GbaKeys.Down : GbaKeys.Up;
+            keys |= dy > 0 ? GameKeys.Down : GameKeys.Up;
         return keys;
     }
 
@@ -240,14 +243,14 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
     private void DrawPad(Canvas canvas, Control pad)
     {
         float radius = pad.Width / 2, arm = radius * 0.36f, corner = radius * 0.1f;
-        DrawArm(-arm, -radius, arm, -arm, GbaKeys.Up);
-        DrawArm(-arm, arm, arm, radius, GbaKeys.Down);
-        DrawArm(-radius, -arm, -arm, arm, GbaKeys.Left);
-        DrawArm(arm, -arm, radius, arm, GbaKeys.Right);
+        DrawArm(-arm, -radius, arm, -arm, GameKeys.Up);
+        DrawArm(-arm, arm, arm, radius, GameKeys.Down);
+        DrawArm(-radius, -arm, -arm, arm, GameKeys.Left);
+        DrawArm(arm, -arm, radius, arm, GameKeys.Right);
         SetColor(Ui.Raised);
         canvas.DrawRect(pad.X - arm, pad.Y - arm, pad.X + arm, pad.Y + arm, _paint);
 
-        void DrawArm(float left, float top, float right, float bottom, GbaKeys key)
+        void DrawArm(float left, float top, float right, float bottom, GameKeys key)
         {
             SetColor((_pressed & key) != 0 ? Ui.Good : Ui.Raised);
             canvas.DrawRoundRect(pad.X + left, pad.Y + top, pad.X + right, pad.Y + bottom, corner, corner, _paint);
@@ -260,10 +263,10 @@ internal sealed class GamepadView(Context context, bool overlay, ButtonLayout la
         _paint.Alpha = (int)(Opacity * 255);
     }
 
-    private sealed class Control(string name, GbaKeys key, float baseWidth, float baseHeight)
+    private sealed class Control(string name, GameKeys key, float baseWidth, float baseHeight)
     {
         public string Name => name;
-        public GbaKeys Key => key;
+        public GameKeys Key => key;
         public float X { get; set; }
         public float Y { get; set; }
         public float Scale { get; private set; } = 1;

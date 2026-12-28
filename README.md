@@ -2,12 +2,16 @@
 
 An emulator for Pokemon games on Android, with built-in Nuzlocke tracking.
 
-It tracks the English versions of **Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire**, including copies randomised
-with the Universal Pokemon Randomizer, and the ROM hack **Pokemon Unbound**. Other GBA games play, but without tracking. No
-games are included: use your own.
+It tracks the English versions of these, including copies randomised with the Universal Pokemon Randomizer:
 
-All six have been checked against the real games: Emerald and its randomised copies most, the others through their openings,
-up to the first route. Later parts of those games follow the published memory layouts.
+- **Red, Blue and Yellow**
+- **Gold, Silver and Crystal**
+- **Ruby, Sapphire, Emerald, FireRed and LeafGreen**, and the ROM hack **Pokemon Unbound**
+
+Other Game Boy, Game Boy Color and Game Boy Advance games play, but without tracking. No games are included: use your own.
+
+All of them have been checked against the real games: Emerald and its randomised copies most, the others through their
+openings, up to the first route. Later parts of those games follow the published memory layouts.
 
 ## What it tracks
 
@@ -42,6 +46,12 @@ After the eighth badge the cap is the last Elite Four member's strongest Pokemon
 begun. The rules work by changing a few instructions in the running game. The ROM file is never changed. If a copy of a
 game has unfamiliar code there, the rules screen says which rules it cannot enforce.
 
+### Gold, Silver and Crystal
+
+- After the League come Kanto's eight gym leaders and then Red. The level cap never goes down, so it stays at the Champion's
+  level until you have beaten all eight.
+- The encounter list separates morning, day and night, and includes trees, rocks, swarms and the Bug-Catching Contest.
+
 ### Pokemon Unbound
 
 - The level cap follows the difficulty you chose in the game. The Elite Four and the Champion share the Champion's cap.
@@ -54,7 +64,7 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
-- **Party:** tap a Pokemon for its stats, IVs, EVs and moves. Drag it onto another to swap them, while you are free to walk.
+- **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 
@@ -71,14 +81,14 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 
 | Folder | What it is |
 |---|---|
-| `src/Pokemulator.Core` | The emulator wrapper, Gen 3 memory reader and Nuzlocke tracker. Plain .NET, no Android. |
+| `src/Pokemulator.Core` | The emulator wrapper, memory readers for each generation and Nuzlocke tracker. Plain .NET, no Android. |
 | `src/Pokemulator.Android` | The app. `libs/` holds the prebuilt native core. |
 | `native` | A small C API over [mGBA](https://mgba.io), and scripts to rebuild it. |
 | `tests` | Tests, and a homemade GBA program that imitates each game's memory. |
 
-Each game's addresses are in `Gen3/GameLayouts.cs`, and what sister games share is in `Gen3/GameFamily.cs`. Unbound has its own
-file, `Gen3/UnboundLayout.cs`. Another language
-or revision needs an entry in the first. A game from another generation needs its own reader that produces a `GameSnapshot`.
+Each game's addresses are in `Gen3/GameLayouts.cs`, `GameBoy/Gen1/Gen1Layout.cs` or `GameBoy/Gen2/Gen2Layout.cs`. For the third
+generation, what sister games share is in `Gen3/GameFamily.cs`, and Unbound has its own file, `Gen3/UnboundLayout.cs`. A game
+from another generation needs its own `IGameReader`, which produces a `GameSnapshot`, and `IRuleEnforcer`.
 
 ## Building
 

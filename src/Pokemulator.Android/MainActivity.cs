@@ -4,7 +4,7 @@ using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
 using Android.Views;
-using Pokemulator.Core.Gen3;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Input;
 using Pokemulator.Core.Tracking;
@@ -41,7 +41,7 @@ public sealed class MainActivity : Activity
     private LayoutEditor? _layoutEditor;
     private ControllerState _controller = null!;
     private ControllerBindings _bindings = null!;
-    private GbaKeys _touchKeys;
+    private GameKeys _touchKeys;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -266,7 +266,7 @@ public sealed class MainActivity : Activity
 
         IReadOnlyList<Game> games = _library.Games;
         list.AddView(Ui.Label(this, games.Count == 0
-                ? "Add your own copy of Pokemon Emerald, FireRed, LeafGreen, Ruby or Sapphire (English) to start. Randomised copies and Pokemon Unbound work too."
+                ? "Add your own copy of a Pokemon game to start: Red, Blue, Yellow, Gold, Silver, Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen, in English. Randomised copies and Pokemon Unbound work too."
                 : "Choose a game", 15, Ui.Muted), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
         foreach (Game game in games)
             list.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
@@ -284,7 +284,7 @@ public sealed class MainActivity : Activity
     {
         var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
-        intent.SetType("*/*"); // Android has no file type for .gba or .sav.
+        intent.SetType("*/*"); // Android has no file types for games or saves.
         OpenPicker(intent, request);
     }
 
@@ -365,7 +365,7 @@ public sealed class MainActivity : Activity
         _area = null;
         _gamepad = null;
         _layoutEditor = null;
-        _touchKeys = GbaKeys.None;
+        _touchKeys = GameKeys.None;
         _controller.Release();
     }
 
@@ -377,11 +377,11 @@ public sealed class MainActivity : Activity
         bool landscape = IsLandscape;
         bool trackerWasOpen = _tracker is not null;
         _tracker = null;
-        _touchKeys = GbaKeys.None;
+        _touchKeys = GameKeys.None;
         SendKeys();
 
-        var game = new GameView(this);
-        _gamepad = new GamepadView(this, landscape, _preferences.GetButtons(landscape));
+        var game = new GameView(this, _session!.Width, _session.Height);
+        _gamepad = new GamepadView(this, landscape, _session.HasShoulderButtons, _preferences.GetButtons(landscape));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this);
         _party.Tapped += ShowPokemon;
@@ -485,7 +485,7 @@ public sealed class MainActivity : Activity
         session.Synchronized(() =>
         {
             int cap = session.Latest is { } game ? session.Tracker?.CurrentCap(game)?.TopLevel ?? int.MaxValue : int.MaxValue;
-            foreach (Gen3Pokemon pokemon in session.Latest?.Party ?? [])
+            foreach (Pokemon pokemon in session.Latest?.Party ?? [])
             {
                 bool dead = session.Tracker?.Run?.Find(pokemon.Key)?.IsDead ?? false;
                 party.Add(new PartyMember(pokemon.Key, pokemon.IsEgg ? "Egg" : pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp, dead, pokemon.IsEgg, pokemon.Level >= cap));
@@ -560,14 +560,14 @@ public sealed class MainActivity : Activity
         var name = new EditText(this) { Text = sheet.Pokemon.Nickname, Hint = sheet.Species };
         name.SetSingleLine();
         name.SetSelectAllOnFocus(true);
-        name.SetFilters([new global::Android.Text.InputFilterLengthFilter(Gen3Pokemon.NicknameLength)]);
+        name.SetFilters([new global::Android.Text.InputFilterLengthFilter(Pokemon.NicknameLength)]);
         var content = new FrameLayout(this);
         int pad = this.Dp(20);
         content.SetPadding(pad, this.Dp(8), pad, 0);
         content.AddView(name);
 
         AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle($"Rename {sheet.Pokemon.Nickname}")!
-            .SetMessage($"Up to {Gen3Pokemon.NicknameLength} characters. Leave it empty to go back to {sheet.Species}.")!
+            .SetMessage($"Up to {Pokemon.NicknameLength} characters. Leave it empty to go back to {sheet.Species}.")!
             .SetView(content)!
             .SetPositiveButton("Rename", (_, _) => { })!
             .SetNegativeButton("Cancel", (_, _) => { })!);
@@ -575,7 +575,7 @@ public sealed class MainActivity : Activity
         dialog.GetButton((int)DialogButtonType.Positive)!.Click += (_, _) =>
         {
             string wanted = name.Text!.Trim();
-            if (!Gen3Text.CanEncode(wanted))
+            if (!session.CanEncode(wanted))
             {
                 name.Error = "The game can only show plain letters, numbers and simple punctuation";
                 return;
@@ -593,7 +593,7 @@ public sealed class MainActivity : Activity
     {
         if (_session is not { } session)
             return;
-        var view = new StatesView(this, session.States);
+        var view = new StatesView(this, session);
         AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle("Save states")!
             .SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
         view.SaveClicked += (slot, used) =>

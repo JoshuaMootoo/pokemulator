@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Tracking;
 using static Pokemulator.Tests.FakeRom;
@@ -168,12 +169,12 @@ public sealed class OtherGamesTests : IDisposable
             (ushort)(0xF000 | distance >> 12 & 0x7FF), (ushort)(0xF800 | distance >> 1 & 0x7FF), 0x0600);
         rom.SetCode(layout.BoxFullMessage, Gen3Text.Encode("The BOX is full."));
 
-        using var emulator = new GbaEmulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
+        using var emulator = new Emulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
         var enforcer = new RuleEnforcer(emulator, GameReader.TryCreate(emulator)!);
         Assert.Empty(enforcer.Unavailable);
         byte[] before = ReadRom(emulator);
 
-        enforcer.Apply(new Restrictions { LevelCap = 20, BlockPokeBalls = true, BlockBattleItems = true }, playerIsFree: false);
+        enforcer.Apply(new Restrictions { LevelCap = 20, BlockPokeBalls = true, BlockBattleItems = true }, Moments.InBattle);
         Assert.Equal(0xDB122814u, emulator.ReadU32(gain));
         Assert.Equal(0xDA4B2914u, emulator.ReadU32(gain + 0x80));
         Assert.All(layout.UseItem, use => Assert.Equal(0xDA242814u, emulator.ReadU32(use.Address + 0x10)));
@@ -187,7 +188,7 @@ public sealed class OtherGamesTests : IDisposable
             Assert.Equal(ball + 10, item.Address + 8 + 4 + (uint)((jump & 0x7FF) << 21 >> 20));
         }
 
-        enforcer.Apply(new Restrictions(), playerIsFree: false);
+        enforcer.Apply(new Restrictions(), Moments.InBattle);
         Assert.Equal(before, ReadRom(emulator));
     }
 
@@ -203,18 +204,18 @@ public sealed class OtherGamesTests : IDisposable
 
     private void Play(FakeRom rom, int frames, out GameReader reader, out NuzlockeTracker tracker)
     {
-        using var emulator = new GbaEmulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
+        using var emulator = new Emulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
         reader = GameReader.TryCreate(emulator)!;
         tracker = new NuzlockeTracker(reader.Data, new RunStore(Path.Combine(_directory, "runs")));
         for (int frame = 0; frame < frames; frame++)
         {
-            emulator.RunFrame(GbaKeys.None);
+            emulator.RunFrame(GameKeys.None);
             if (reader.Read() is { } game)
                 tracker.Update(game, reader.ReadBoxes);
         }
     }
 
-    private static byte[] ReadRom(GbaEmulator emulator)
+    private static byte[] ReadRom(Emulator emulator)
     {
         var rom = new byte[0x700000];
         emulator.Read(0x08000000, rom);
@@ -222,7 +223,7 @@ public sealed class OtherGamesTests : IDisposable
     }
 
     private static void RequireCore() => Skip.IfNot(
-        NativeLibrary.TryLoad("nuzcore", typeof(GbaEmulator).Assembly, null, out _),
+        NativeLibrary.TryLoad("nuzcore", typeof(Emulator).Assembly, null, out _),
         "libnuzcore has not been built for this computer. See the README.");
 
     private sealed class NoAudio : IAudioSink

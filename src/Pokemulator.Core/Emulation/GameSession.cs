@@ -1,4 +1,4 @@
-using Pokemulator.Core.Gen3;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Core.Emulation;
@@ -15,11 +15,11 @@ public sealed class GameSession : IDisposable
     private const int FramesPerSnapshot = 4;
     private const int FastForwardSpeed = 4;
 
-    private readonly GbaEmulator _emulator;
+    private readonly Emulator _emulator;
     private readonly IAudioSink _audio;
     private readonly string _suspendPath;
-    private readonly GameReader? _reader;
-    private readonly RuleEnforcer? _enforcer;
+    private readonly IGameReader? _reader;
+    private readonly IRuleEnforcer? _enforcer;
     private readonly Thread _thread;
     private readonly Lock _gate = new();
     private readonly ManualResetEventSlim _paused = new(false);
@@ -37,12 +37,11 @@ public sealed class GameSession : IDisposable
         _audio = audio;
         States = new SaveStates(Path.Combine(directory, "states"));
         _suspendPath = Path.Combine(directory, SuspendFileName);
-        _emulator = new GbaEmulator(romPath, Path.Combine(directory, SaveFileName));
+        _emulator = new Emulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
-        _reader = GameReader.TryCreate(_emulator);
-        if (_reader is not null)
+        if (SupportedGames.Recognise(_emulator) is { } game)
         {
-            _enforcer = new RuleEnforcer(_emulator, _reader);
+            (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;
             Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, "runs")));
             Tracker.EventLogged += entry => EventLogged?.Invoke(entry);
@@ -68,11 +67,16 @@ public sealed class GameSession : IDisposable
 
     public bool FastForward { get; set; }
 
-    public GbaKeys Keys
+    public GameKeys Keys
     {
-        get => (GbaKeys)_keys;
+        get => (GameKeys)_keys;
         set => _keys = (uint)value;
     }
+
+    /// <summary>The size of the picture in pixels.</summary>
+    public int Width => _emulator.Width;
+    public int Height => _emulator.Height;
+    public bool HasShoulderButtons => _emulator.HasShoulderButtons;
 
     /// <summary>Raised on the emulator thread with the address of a finished RGBA frame.</summary>
     public event Action<nint>? FrameReady;
@@ -152,6 +156,9 @@ public sealed class GameSession : IDisposable
         });
         return swapped;
     }
+
+    /// <summary>Whether the game has all the characters in a name.</summary>
+    public bool CanEncode(string name) => _reader?.CanEncode(name) ?? false;
 
     /// <summary>
     /// Renames a Pokemon in the party or PC, or restores its species name if the new one is empty. Returns false when
@@ -261,7 +268,7 @@ public sealed class GameSession : IDisposable
         string summary = Latest is { } game && _reader is not null
             ? $"{_reader.Data.AreaName(game.Area)}, {game.Badges} {(game.Badges == 1 ? "badge" : "badges")}"
             : "No save loaded yet";
-        var picture = new ReadOnlySpan<byte>((void*)_emulator.VideoBuffer, GbaEmulator.Width * GbaEmulator.Height * 4);
+        var picture = new ReadOnlySpan<byte>((void*)_emulator.VideoBuffer, _emulator.Width * _emulator.Height * 4);
         States.Prepare(slot, new SaveStateInfo(DateTimeOffset.UtcNow, summary, Tracker?.Run), picture, _emulator.SaveState);
     }
 
@@ -271,7 +278,7 @@ public sealed class GameSession : IDisposable
             return;
         Latest = snapshot;
         Tracker!.Update(snapshot, _reader.ReadBoxes);
-        _enforcer!.Apply(Tracker.RestrictionsFor(snapshot), snapshot.PlayerIsFree);
+        _enforcer!.Apply(Tracker.RestrictionsFor(snapshot), snapshot);
     }
 
     private void ResumeSuspendedGame()

@@ -1,3 +1,5 @@
+using Pokemulator.Core.Games;
+
 namespace Pokemulator.Core.Gen3;
 
 /// <summary>What every version of a set of sister games has in common.</summary>
@@ -132,8 +134,8 @@ internal sealed record GameFamily
             new(211, SpecialKind.OneOff, Ticket),
             new(211, SpecialKind.OneOff, Ticket),
             // The roaming pair are set in code. They are the same species as the two on Southern Island, which randomisers keep in step.
-            new(EncounterGuide.Roaming, SpecialKind.OneOff, "After the Champion, one of these two", 40),
-            new(EncounterGuide.Roaming, SpecialKind.OneOff, "After the Champion, one of these two", 40),
+            new(GameData.Roaming, SpecialKind.OneOff, "After the Champion, one of these two", 40),
+            new(GameData.Roaming, SpecialKind.OneOff, "After the Champion, one of these two", 40),
         ],
     };
 
@@ -183,7 +185,7 @@ internal sealed record GameFamily
             new(83, SpecialKind.OneOff, null),
             new(85, SpecialKind.OneOff, null),
             new(73, SpecialKind.OneOff, Ticket),
-            new(EncounterGuide.Roaming, SpecialKind.OneOff, "After the Champion", 40),
+            new(GameData.Roaming, SpecialKind.OneOff, "After the Champion", 40),
         ],
     };
 
@@ -239,9 +241,9 @@ internal sealed record GameFamily
             new(94, SpecialKind.Gift, "Game Corner prize"),
             new(94, SpecialKind.Gift, "Game Corner prize"),
             new(160, SpecialKind.Egg, "From a man who likes how friendly your first Pokemon is"),
-            new(EncounterGuide.Roaming, SpecialKind.OneOff, "After the Champion. Your starter decides which of three", 50),
-            new(EncounterGuide.Roaming, SpecialKind.OneOff, "After the Champion. Your starter decides which of three", 50),
-            new(EncounterGuide.Roaming, SpecialKind.OneOff, "After the Champion. Your starter decides which of three", 50),
+            new(GameData.Roaming, SpecialKind.OneOff, "After the Champion. Your starter decides which of three", 50),
+            new(GameData.Roaming, SpecialKind.OneOff, "After the Champion. Your starter decides which of three", 50),
+            new(GameData.Roaming, SpecialKind.OneOff, "After the Champion. Your starter decides which of three", 50),
         ],
     };
 
@@ -250,9 +252,9 @@ internal sealed record GameFamily
         const uint sharedFlags = 0x1FFF, ghost = 1 << 15, pokedude = 1 << 16, trainerTower = 1 << 19;
         var types = (BattleTypes)(raw & sharedFlags);
         if ((raw & ghost) != 0)
-            types |= Gen3.BattleTypes.Ghost;
+            types |= Games.BattleTypes.Ghost;
         if ((raw & (pokedude | trainerTower)) != 0)
-            types |= Gen3.BattleTypes.OtherExhibition;
+            types |= Games.BattleTypes.OtherExhibition;
         return types;
     }
 }

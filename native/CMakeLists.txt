@@ -24,7 +24,7 @@ endif()
 # LIBMGBA_ONLY builds the emulator as a static library with no frontends or dependencies.
 set(LIBMGBA_ONLY ON)
 set(M_CORE_GBA ON)
-set(M_CORE_GB OFF)
+set(M_CORE_GB ON)
 add_subdirectory(${MGBA_DIR} mgba EXCLUDE_FROM_ALL)
 
 add_library(nuzcore SHARED nuzcore.c)

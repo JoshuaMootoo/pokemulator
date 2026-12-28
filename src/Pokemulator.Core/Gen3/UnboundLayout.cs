@@ -1,3 +1,4 @@
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Emulation;
 
 namespace Pokemulator.Core.Gen3;

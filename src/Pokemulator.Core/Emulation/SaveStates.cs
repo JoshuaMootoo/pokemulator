@@ -28,7 +28,7 @@ public sealed class SaveStates(string directory)
         }
     }
 
-    /// <summary>The 240x160 RGBA picture of a used slot.</summary>
+    /// <summary>The RGBA picture of a used slot.</summary>
     public byte[] ReadPicture(int slot) => File.ReadAllBytes(Path.Combine(FolderFor(slot), "picture.rgba"));
 
     internal string StatePath(int slot) => Path.Combine(FolderFor(slot), "game.state");

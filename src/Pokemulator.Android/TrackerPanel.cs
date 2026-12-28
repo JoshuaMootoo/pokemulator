@@ -2,7 +2,7 @@ using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
-using Pokemulator.Core.Gen3;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Tracking;
 
@@ -61,7 +61,7 @@ internal sealed class TrackerPanel : LinearLayout
             if (_session.Tracker is not { } tracker || _session.Data is not { } data)
             {
                 _summary.Text = "Tracking is off";
-                AddNote("This game plays normally, but tracking only supports the English versions of Pokemon Emerald, FireRed, LeafGreen, Ruby and Sapphire, including randomised copies, and Pokemon Unbound.");
+                AddNote("This game plays normally, but tracking only supports the English versions of the main Pokemon games from Red and Blue to Emerald, including randomised copies, and Pokemon Unbound.");
                 return;
             }
             if (tracker.Run is not { } run)
@@ -227,8 +227,12 @@ internal sealed class TrackerPanel : LinearLayout
     {
         EncounterMethod.Walking => "Walking",
         EncounterMethod.WalkingAtNight => "Walking at night",
+        EncounterMethod.WalkingInMorning => "Walking in the morning",
+        EncounterMethod.WalkingInSwarm => "Walking during a swarm",
         EncounterMethod.Surfing => "Surfing",
         EncounterMethod.RockSmash => "Rock Smash",
+        EncounterMethod.Headbutt => "Headbutting trees",
+        EncounterMethod.BugContest => "Bug-Catching Contest",
         EncounterMethod.OldRod => "Old Rod",
         EncounterMethod.GoodRod => "Good Rod",
         EncounterMethod.SuperRod => "Super Rod",

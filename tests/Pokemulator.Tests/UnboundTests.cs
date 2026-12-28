@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using static Pokemulator.Tests.FakeRom;
 
@@ -32,7 +33,7 @@ public class UnboundTests
         var game = new FakeUnbound();
         game.Write(Party, FakeUnbound.Make(Snorunt, "Frosty", level: 9, hp: 12, maxHp: 30));
 
-        Gen3Pokemon pokemon = Assert.Single(GameReader.TryCreate(game)!.Read()!.Party);
+        Pokemon pokemon = Assert.Single(GameReader.TryCreate(game)!.Read()!.Party);
 
         Assert.Equal((Snorunt, "Frosty", 9, 12, 30), (pokemon.Species, pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp));
     }
@@ -45,7 +46,7 @@ public class UnboundTests
         game.Write(FirstBox + 3 * Gen3Pokemon.PackedSize, Convert.FromHexString(PackedVanillite));
         GameReader reader = GameReader.TryCreate(game)!;
 
-        Gen3Pokemon pokemon = Assert.Single(reader.ReadBoxes());
+        Pokemon pokemon = Assert.Single(reader.ReadBoxes());
 
         Assert.Equal((Vanillite, "Vanillite"), (pokemon.Species, pokemon.Nickname));
         Assert.Equal(["Astonish", "Harden", "Taunt"], reader.ReadSheet(pokemon.Key)!.Moves.Select(m => m.Name));
@@ -94,13 +95,13 @@ public class UnboundTests
         var enforcer = new RuleEnforcer(game, GameReader.TryCreate(game)!);
         Assert.Equal(["no items in wild battles"], enforcer.Unavailable);
 
-        enforcer.Apply(new Restrictions { LevelCap = 16, BlockPokeBalls = true, BlockBattleItems = true }, playerIsFree: true);
+        enforcer.Apply(new Restrictions { LevelCap = 16, BlockPokeBalls = true, BlockBattleItems = true }, Moments.Free);
 
         Assert.Equal([0x10, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.LevelCap, 4));         // Return 16
         Assert.Equal([0x01, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.CatchingIsBlocked, 4)); // Return true
         Assert.Equal(2, game.ReadU8(ItemSetting));
 
-        enforcer.Apply(new Restrictions(), playerIsFree: true);
+        enforcer.Apply(new Restrictions(), Moments.Free);
 
         Assert.Equal(original, game.Code());
         Assert.Equal(1, game.ReadU8(ItemSetting));

@@ -1,5 +1,5 @@
 using System.Globalization;
-using Pokemulator.Core.Gen3;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Tracking;
 
@@ -27,15 +27,15 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     /// <summary>Raised for things worth telling the player about.</summary>
     public event Action<RunEvent>? EventLogged;
 
-    /// <param name="readBoxes">Reads the PC. Only called when a run starts.</param>
-    public void Update(GameSnapshot game, Func<IReadOnlyList<Gen3Pokemon>> readBoxes)
+    /// <param name="readBoxes">Reads the PC. Only called when a run starts, or a battle was cut short.</param>
+    public void Update(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
     {
         if (!SelectRun(game, readBoxes))
             return;
 
         if (game.InOverworld)
             Visit(game.Area);
-        TrackBattle(game);
+        TrackBattle(game, readBoxes);
         if (!IsExhibition(game))
         {
             TrackDeaths(game);
@@ -167,7 +167,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         _changed = true;
     }
 
-    private bool SelectRun(GameSnapshot game, Func<IReadOnlyList<Gen3Pokemon>> readBoxes)
+    private bool SelectRun(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
     {
         if (Run?.TrainerId == game.TrainerId)
             return true;
@@ -207,10 +207,10 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         store.ChosenRules = null; // A later playthrough picks its own.
         Log(RunEventKind.RunStarted, $"Started tracking {game.PlayerName}'s run.");
 
-        IReadOnlyList<Gen3Pokemon> boxed = readBoxes();
+        IReadOnlyList<Pokemon> boxed = readBoxes();
         bool isFreshStart = game.Badges == 0 && boxed.Count == 0 && game.Party.Count == 1;
         PokemonOrigin origin = isFreshStart ? PokemonOrigin.Received : PokemonOrigin.BeforeTracking;
-        foreach (Gen3Pokemon pokemon in game.Party.Concat(boxed).Where(p => !p.IsEgg && Run.Find(p.Key) is null))
+        foreach (Pokemon pokemon in game.Party.Concat(boxed).Where(p => !p.IsEgg && Run.Find(p.Key) is null))
             AddPokemon(pokemon, game.Area, origin);
         return true;
     }
@@ -223,7 +223,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         _startSamples = 0;
     }
 
-    private void TrackBattle(GameSnapshot game)
+    private void TrackBattle(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
     {
         if (game.InBattle)
         {
@@ -243,7 +243,17 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             // The app closed mid-battle and the game went on without us seeing the result.
             if (game.InOverworld && Run!.Encounters.Find(e => e.Status == EncounterStatus.InProgress) is { } abandoned)
-                Miss(abandoned);
+            {
+                if (game.Party.Concat(readBoxes()).FirstOrDefault(p => p.Key == abandoned.PokemonKey) is { } caught && Run.Find(caught.Key) is null)
+                {
+                    abandoned.Status = EncounterStatus.Caught;
+                    AddPokemon(caught, abandoned.Area, PokemonOrigin.Caught);
+                }
+                else
+                {
+                    Miss(abandoned);
+                }
+            }
             return;
         }
 
@@ -259,7 +269,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         }
     }
 
-    private void StartWildEncounter(Battle battle, Gen3Pokemon enemy, GameSnapshot game)
+    private void StartWildEncounter(Battle battle, Pokemon enemy, GameSnapshot game)
     {
         battle.Wild = enemy;
         battle.Area = game.Area;
@@ -304,7 +314,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
     private void FinishWildEncounter(Battle battle, GameSnapshot game)
     {
-        Gen3Pokemon wild = battle.Wild!;
+        Pokemon wild = battle.Wild!;
         string name = data.SpeciesName(wild.Species);
         string area = data.AreaName(battle.Area);
         Encounter? encounter = Run!.EncounterIn(battle.Area);
@@ -350,7 +360,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
     private void CheckForDeadPartyMembers(GameSnapshot game)
     {
-        foreach (Gen3Pokemon member in game.Party)
+        foreach (Pokemon member in game.Party)
         {
             if (member.Hp > 0 && Run!.Find(member.Key) is { IsDead: true } dead)
                 Log(RunEventKind.RuleBroken, $"{dead.Nickname} is dead but went into battle with your party.");
@@ -361,7 +371,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
     private void TrackDeaths(GameSnapshot game)
     {
-        foreach (Gen3Pokemon member in game.Party)
+        foreach (Pokemon member in game.Party)
         {
             if (Run!.Find(member.Key) is not { } pokemon)
                 continue;
@@ -407,7 +417,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         foreach (string key in _newPartyMembers.Keys.Where(key => !game.Party.Any(p => p.Key == key)).ToList())
             _newPartyMembers.Remove(key);
 
-        foreach (Gen3Pokemon member in game.Party.Where(p => !p.IsEgg))
+        foreach (Pokemon member in game.Party.Where(p => !p.IsEgg))
         {
             if (Run!.Find(member.Key) is { } known)
             {
@@ -433,7 +443,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         }
     }
 
-    private void RemindAboutNickname(TrackedPokemon known, Gen3Pokemon member)
+    private void RemindAboutNickname(TrackedPokemon known, Pokemon member)
     {
         if (!Run!.Rules.Nicknames || known.NicknameReminded || known.Origin == PokemonOrigin.BeforeTracking
             || !member.Nickname.Equals(data.SpeciesName(member.Species), StringComparison.OrdinalIgnoreCase))
@@ -451,7 +461,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         Run.Badges = game.Badges;
         _changed = true;
         if (earned)
-            Log(RunEventKind.BadgeEarned, $"Earned badge {game.Badges} of 8.");
+            Log(RunEventKind.BadgeEarned, $"Earned badge {game.Badges} of {data.BadgeCount}.");
     }
 
     private void AddEncounter(Battle battle, EncounterStatus status) => Run!.Encounters.Add(new Encounter
@@ -464,7 +474,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         Status = status,
     });
 
-    private void AddPokemon(Gen3Pokemon pokemon, int area, PokemonOrigin origin)
+    private void AddPokemon(Pokemon pokemon, int area, PokemonOrigin origin)
     {
         Run!.Pokemon.Add(new TrackedPokemon
         {
@@ -517,7 +527,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     {
         public BattleTypes Types => types;
         public bool IsWild => (types & BattleTypes.NotWild) == 0;
-        public Gen3Pokemon? Wild { get; set; }
+        public Pokemon? Wild { get; set; }
         public Verdict Verdict { get; set; }
         public int Area { get; set; }
         public int? OpposingSpecies { get; set; }

@@ -3,14 +3,15 @@ using Android.Graphics;
 using Android.Runtime;
 using Android.Views;
 using Java.Nio;
-using Pokemulator.Core.Emulation;
 
 namespace Pokemulator.Android;
 
-/// <summary>Shows the game picture as large as fits, keeping its 3:2 shape.</summary>
+/// <summary>Shows the game picture as large as fits, keeping its shape.</summary>
 internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
 {
-    private readonly Bitmap _bitmap = Bitmap.CreateBitmap(GbaEmulator.Width, GbaEmulator.Height, Bitmap.Config.Argb8888!);
+    private readonly int _gameWidth;
+    private readonly int _gameHeight;
+    private readonly Bitmap _bitmap;
     private readonly Paint _paint = new() { FilterBitmap = false };
     private readonly Lock _gate = new();
     private readonly Rect _target = new();
@@ -18,7 +19,13 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     private nint _pixelsAddress;
     private bool _ready;
 
-    public GameView(Context context) : base(context) => Holder!.AddCallback(this);
+    public GameView(Context context, int gameWidth, int gameHeight) : base(context)
+    {
+        _gameWidth = gameWidth;
+        _gameHeight = gameHeight;
+        _bitmap = Bitmap.CreateBitmap(gameWidth, gameHeight, Bitmap.Config.Argb8888!);
+        Holder!.AddCallback(this);
+    }
 
     /// <summary>Called on the emulator thread.</summary>
     public void Draw(nint pixels)
@@ -52,8 +59,8 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     {
         lock (_gate)
         {
-            float scale = Math.Min((float)width / GbaEmulator.Width, (float)height / GbaEmulator.Height);
-            int w = (int)(GbaEmulator.Width * scale), h = (int)(GbaEmulator.Height * scale);
+            float scale = Math.Min((float)width / _gameWidth, (float)height / _gameHeight);
+            int w = (int)(_gameWidth * scale), h = (int)(_gameHeight * scale);
             _target.Set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2);
             _ready = true;
             Present(); // Repaints the last frame while paused.
@@ -72,7 +79,9 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         int height = MeasureSpec.GetSize(heightMeasureSpec);
         if (MeasureSpec.GetMode(heightMeasureSpec) != MeasureSpecMode.Exactly)
         {
-            int wanted = width * GbaEmulator.Height / GbaEmulator.Width;
+            // The Game Boy's squarer picture gives way on wide screens, so there is still room for the buttons.
+            int most = Math.Max(width * 2 / 3, height / 2);
+            int wanted = Math.Min(width * _gameHeight / _gameWidth, height == 0 ? int.MaxValue : most);
             height = height == 0 ? wanted : Math.Min(height, wanted);
         }
         SetMeasuredDimension(width, height);
@@ -93,9 +102,9 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         }
     }
 
-    private static ByteBuffer Wrap(nint address)
+    private ByteBuffer Wrap(nint address)
     {
-        nint buffer = JNIEnv.NewDirectByteBuffer(address, GbaEmulator.Width * GbaEmulator.Height * 4);
+        nint buffer = JNIEnv.NewDirectByteBuffer(address, _gameWidth * _gameHeight * 4);
         return Java.Lang.Object.GetObject<ByteBuffer>(buffer, JniHandleOwnership.TransferLocalRef)!;
     }
 }

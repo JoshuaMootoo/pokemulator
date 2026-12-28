@@ -1,4 +1,4 @@
-namespace Pokemulator.Core.Gen3;
+namespace Pokemulator.Core.Games;
 
 [Flags]
 public enum BattleTypes : uint
@@ -21,7 +21,7 @@ public enum BattleTypes : uint
     RecordedLink = 1 << 25,
     TrainerHill = 1 << 26,
 
-    // Not Emerald flags. These stand for battles only other games have.
+    // Not Emerald flags. These stand for battles only other games have, and the Game Boy games are translated to match.
 
     /// <summary>A Dynamax raid. What is caught in one is a reward, not the area's encounter.</summary>
     Raid = 1u << 29,
@@ -70,8 +70,8 @@ public sealed record GameSnapshot
 
     /// <summary>The player is somewhere that swaps in rental Pokemon.</summary>
     public bool PartyIsBorrowed { get; init; }
-    public IReadOnlyList<Gen3Pokemon> Party { get; init; } = [];
-    public Gen3Pokemon? Enemy { get; init; }
+    public IReadOnlyList<Pokemon> Party { get; init; } = [];
+    public Pokemon? Enemy { get; init; }
     public int Badges { get; init; }
 
     /// <summary>Position in <see cref="GameData.BossesOn"/>, or null once the Champion is beaten.</summary>

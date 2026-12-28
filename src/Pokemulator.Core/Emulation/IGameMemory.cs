@@ -1,6 +1,6 @@
 namespace Pokemulator.Core.Emulation;
 
-/// <summary>The emulated GBA address space, seen between frames.</summary>
+/// <summary>The emulated address space, seen between frames. On the Game Boy, bits 16 and up of an address pick the bank.</summary>
 public interface IGameMemory
 {
     void Read(uint address, Span<byte> destination);
@@ -21,6 +21,14 @@ public static class GameMemoryExtensions
         Span<byte> buffer = stackalloc byte[2];
         memory.Read(address, buffer);
         return System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(buffer);
+    }
+
+    /// <summary>The Game Boy games store most numbers with the high byte first.</summary>
+    public static ushort ReadU16BigEndian(this IGameMemory memory, uint address)
+    {
+        Span<byte> buffer = stackalloc byte[2];
+        memory.Read(address, buffer);
+        return System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(buffer);
     }
 
     public static uint ReadU32(this IGameMemory memory, uint address)

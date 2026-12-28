@@ -10,11 +10,15 @@ namespace Pokemulator.Android;
 internal sealed class StatesView : ScrollView
 {
     private readonly SaveStates _states;
+    private readonly int _gameWidth;
+    private readonly int _gameHeight;
     private readonly LinearLayout _rows;
 
-    public StatesView(Context context, SaveStates states) : base(context)
+    public StatesView(Context context, GameSession session) : base(context)
     {
-        _states = states;
+        _states = session.States;
+        _gameWidth = session.Width;
+        _gameHeight = session.Height;
         _rows = new LinearLayout(context) { Orientation = Orientation.Vertical };
         int pad = context.Dp(12);
         _rows.SetPadding(pad, pad, pad, pad);
@@ -77,7 +81,7 @@ internal sealed class StatesView : ScrollView
     {
         try
         {
-            Bitmap bitmap = Bitmap.CreateBitmap(GbaEmulator.Width, GbaEmulator.Height, Bitmap.Config.Argb8888!)!;
+            Bitmap bitmap = Bitmap.CreateBitmap(_gameWidth, _gameHeight, Bitmap.Config.Argb8888!)!;
             bitmap.CopyPixelsFromBuffer(ByteBuffer.Wrap(_states.ReadPicture(slot))!);
             return bitmap;
         }

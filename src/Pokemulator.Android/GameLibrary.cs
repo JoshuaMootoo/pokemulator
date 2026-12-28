@@ -9,6 +9,7 @@ namespace Pokemulator.Android;
 
 internal sealed record Game(string Name, string Directory)
 {
+    /// <remarks>Whichever console it is for. Renaming it would lose the games people already have.</remarks>
     public string RomPath => Path.Combine(Directory, "game.gba");
     public string SavePath => Path.Combine(Directory, GameSession.SaveFileName);
 }
@@ -33,9 +34,9 @@ internal sealed class GameLibrary(Context context)
 
     public Game Import(Uri uri)
     {
-        byte[] rom = ReadAll(uri, LargestRom, "That file is too big to be a GBA game.");
-        if (rom.Length < 0xC0 || rom[0xB2] != 0x96)
-            throw new InvalidDataException("That is not a GBA game. If it is a .zip, extract the .gba file first.");
+        byte[] rom = ReadAll(uri, LargestRom, "That file is too big to be a Game Boy game.");
+        if (!IsAdvanceGame(rom) && !IsGameBoyGame(rom))
+            throw new InvalidDataException("That is not a Game Boy, Game Boy Color or Game Boy Advance game. If it is a .zip, extract the game from it first.");
 
         string directory = Path.Combine(_root, Convert.ToHexString(SHA256.HashData(rom))[..16]);
         var game = new Game(Path.GetFileNameWithoutExtension(DisplayName(uri)), directory);
@@ -48,9 +49,9 @@ internal sealed class GameLibrary(Context context)
     /// <summary>Replaces the battery save, keeping the old one beside it.</summary>
     public void ImportSave(Game game, Uri uri)
     {
-        byte[] save = ReadAll(uri, LargestSave, "That file is too big to be a GBA save.");
+        byte[] save = ReadAll(uri, LargestSave, "That file is too big to be a Game Boy save.");
         if (save.Length < 512)
-            throw new InvalidDataException("That file is too small to be a GBA save.");
+            throw new InvalidDataException("That file is too small to be a Game Boy save.");
         if (File.Exists(game.SavePath))
             File.Copy(game.SavePath, game.SavePath + ".backup", overwrite: true);
         File.WriteAllBytes(game.SavePath, save);
@@ -63,6 +64,15 @@ internal sealed class GameLibrary(Context context)
             ?? throw new IOException("Could not write to that location.");
         using FileStream input = File.OpenRead(game.SavePath);
         input.CopyTo(output);
+    }
+
+    private static bool IsAdvanceGame(byte[] rom) => rom.Length >= 0xC0 && rom[0xB2] == 0x96;
+
+    /// <summary>Does the sum that the console itself does before it will start a game.</summary>
+    private static bool IsGameBoyGame(byte[] rom)
+    {
+        const int smallest = 0x8000, title = 0x134, checksum = 0x14D;
+        return rom.Length >= smallest && rom[title..checksum].Aggregate((byte)0, (sum, value) => (byte)(sum - value - 1)) == rom[checksum];
     }
 
     private byte[] ReadAll(Uri uri, int limit, string tooBig)

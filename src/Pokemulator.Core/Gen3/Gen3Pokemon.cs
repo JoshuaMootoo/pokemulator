@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Gen3;
 
@@ -8,12 +9,11 @@ namespace Pokemulator.Core.Gen3;
 internal sealed record PokemonFormat(bool Encrypted = true, int SpeciesCount = 412, int ShinyValues = 8);
 
 /// <summary>A Pokemon decoded from the game's 80-byte (boxed) or 100-byte (party) format.</summary>
-public sealed record Gen3Pokemon
+public sealed record Gen3Pokemon : Pokemon
 {
     public const int BoxSize = 80;
     public const int PartySize = 100;
     internal const int PackedSize = 58;
-    public const int NicknameLength = 10;
     internal const int NicknameOffset = 8;
 
     private const int DataOffset = 32;
@@ -35,16 +35,8 @@ public sealed record Gen3Pokemon
 
     public required uint Personality { get; init; }
     public required uint OriginalTrainerId { get; init; }
-    public required int Species { get; init; }
-    public required string Nickname { get; init; }
-    public required bool IsEgg { get; init; }
 
-    /// <summary>Zero for boxed Pokemon, which do not store a level.</summary>
-    public int Level { get; init; }
-    public int Hp { get; init; }
-    public int MaxHp { get; init; }
-
-    public bool IsShiny
+    public override bool IsShiny
     {
         get
         {
@@ -55,9 +47,8 @@ public sealed record Gen3Pokemon
 
     internal int ShinyValues { get; init; } = 8;
 
-    /// <summary>Stays the same through evolution, nicknaming and boxing.</summary>
     /// <remarks>Shedinja is created as a copy of the Ninjask it came from, so it needs its own key.</remarks>
-    public string Key => $"{Personality:X8}-{OriginalTrainerId:X8}{(Species == Shedinja ? "-S" : "")}";
+    public override string Key => $"{Personality:X8}-{OriginalTrainerId:X8}{(Species == Shedinja ? "-S" : "")}";
 
     public static bool IsEmpty(ReadOnlySpan<byte> data) => !data[..BoxSize].ContainsAnyExcept((byte)0);
 

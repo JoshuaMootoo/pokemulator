@@ -1,4 +1,5 @@
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Tracking;
 using static Pokemulator.Tests.FakeRom;

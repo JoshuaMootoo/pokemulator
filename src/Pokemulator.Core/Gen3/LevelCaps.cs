@@ -1,15 +1,13 @@
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Gen3;
-
-/// <summary>A trainer who sets the level cap until beaten.</summary>
-public sealed record Boss(string Name, int TopLevel);
 
 /// <summary>
 /// The level caps, taken from the strongest Pokemon of each boss in the loaded ROM. The cap is the next gym
 /// leader's, then the last Elite Four member's, then the Champion's once the League has been started.
 /// </summary>
-public static class LevelCaps
+internal static class LevelCaps
 {
     private const int Gyms = 8, League = 8, Champion = 9;
 
@@ -55,6 +53,6 @@ public static class LevelCaps
             for (uint i = 0; i < count; i++)
                 top = Math.Max(top, memory.ReadU8(party + i * size + 2));
         }
-        return new Boss(Gen3Text.ToTitleCase(Gen3Text.Decode(name)), top is > 0 and <= 100 ? top : 100);
+        return new Boss(GameText.ToTitleCase(Gen3Text.Decode(name)), top is > 0 and <= 100 ? top : 100);
     }
 }

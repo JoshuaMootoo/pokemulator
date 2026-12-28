@@ -1,19 +1,7 @@
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Gen3;
-
-/// <summary>What the game should currently stop the player doing.</summary>
-public sealed record Restrictions
-{
-    /// <summary>Pokemon at or above this level gain no experience and cannot eat Rare Candies.</summary>
-    public int LevelCap { get; init; } = 100;
-    public bool BlockPokeBalls { get; init; }
-    public bool BlockBattleItems { get; init; }
-    public bool ForceSetMode { get; init; }
-
-    /// <summary>Party members to keep at 0 HP.</summary>
-    public IReadOnlyCollection<string> KeepFainted { get; init; } = [];
-}
 
 /// <summary>
 /// Makes the game itself refuse things, by changing a few instructions in the running copy. The ROM file is never
@@ -23,7 +11,7 @@ public sealed record Restrictions
 /// The instructions are found by looking for what each function is known to do. If a function does not look as
 /// expected, that restriction is reported as unavailable and nothing is changed.
 /// </remarks>
-internal sealed class RuleEnforcer
+internal sealed class RuleEnforcer : IRuleEnforcer
 {
     private const int MaxLevel = 100;
 
@@ -70,7 +58,6 @@ internal sealed class RuleEnforcer
     public bool CanBlockPokeBalls => _pokeBalls is not null || _ownRules is { CanBlockCatching: true };
     public bool CanBlockBattleItems => _battleItems.Length > 0;
 
-    /// <summary>What this copy of the game cannot be made to refuse, described for the player.</summary>
     public IReadOnlyList<string> Unavailable =>
     [
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
@@ -78,7 +65,7 @@ internal sealed class RuleEnforcer
         .. CanBlockBattleItems ? Array.Empty<string>() : _ownRules is not null ? ["no items in wild battles"] : ["no items in battle"],
     ];
 
-    public void Apply(Restrictions wanted, bool playerIsFree)
+    public void Apply(Restrictions wanted, GameSnapshot game)
     {
         byte cap = (byte)Math.Clamp(wanted.LevelCap, 1, MaxLevel);
         _ownRules?.Apply(wanted, cap);
@@ -93,7 +80,7 @@ internal sealed class RuleEnforcer
 
         if (wanted.ForceSetMode)
             _reader.UseSetMode();
-        if (playerIsFree)
+        if (game.PlayerIsFree)
             _reader.KeepFainted(wanted.KeepFainted);
     }
 
@@ -242,40 +229,6 @@ internal sealed class RuleEnforcer
                     _memory.Write(_itemSetting, [chosen]);
                 _chosenItemSetting = null;
             }
-        }
-    }
-
-    private sealed class Patch
-    {
-        private readonly IGameMemory _memory;
-        private readonly uint _address;
-        private readonly byte[] _original;
-        private byte[] _current;
-
-        public Patch(IGameMemory memory, uint address, int size)
-        {
-            _memory = memory;
-            _address = address;
-            _original = new byte[size];
-            memory.Read(address, _original);
-            _current = _original;
-        }
-
-        /// <summary>Returns null if what is there is not what is expected.</summary>
-        public static Patch? Create(IGameMemory memory, uint address, byte[] expected)
-        {
-            var patch = new Patch(memory, address, expected.Length);
-            return patch._original.AsSpan().SequenceEqual(expected) ? patch : null;
-        }
-
-        /// <summary>Applies a change, or with null puts the original back.</summary>
-        public void Set(byte[]? changed)
-        {
-            byte[] wanted = changed ?? _original;
-            if (wanted.AsSpan().SequenceEqual(_current))
-                return;
-            _memory.Write(_address, wanted);
-            _current = wanted;
         }
     }
 }

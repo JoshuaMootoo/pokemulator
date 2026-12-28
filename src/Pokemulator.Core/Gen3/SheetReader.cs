@@ -1,61 +1,17 @@
 using System.Buffers.Binary;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Gen3;
 
-public enum Gender
-{
-    None,
-    Male,
-    Female,
-}
-
-public enum MoveCategory
-{
-    Status,
-    Physical,
-    Special,
-}
-
-/// <param name="Nature">1 when the nature raises this stat, -1 when it lowers it, otherwise 0.</param>
-public sealed record StatLine(string Name, int Value, int Iv, int Ev, int Nature);
-
-/// <param name="Power">Zero for status moves, and 1 for moves whose power varies.</param>
-/// <param name="Accuracy">Zero for moves that skip the accuracy check.</param>
-public sealed record MoveLine(string Name, string Type, MoveCategory Category, int Power, int Accuracy, int Pp, int MaxPp, string Description);
-
-/// <summary>Everything the game's own summary screens show about one Pokemon, plus its IVs and EVs.</summary>
-public sealed record PokemonSheet
+/// <summary>Works out a <see cref="PokemonSheet"/> from the game's own data and tables.</summary>
+internal static class SheetReader
 {
     private const int EggMetLevel = 0;
     private const int NoType = 9; // The "???" type. Types before it are physical in Gen 3 and those after are special.
     private const int Shedinja = 303;
 
-    public required Gen3Pokemon Pokemon { get; init; }
-    public required string Species { get; init; }
-    public required int Level { get; init; }
-    public required bool InParty { get; init; }
-    public required Gender Gender { get; init; }
-    public required IReadOnlyList<string> Types { get; init; }
-    public required string Ability { get; init; }
-    public required string AbilityDescription { get; init; }
-    public required string Nature { get; init; }
-    public required string? HeldItem { get; init; }
-    public required string? Status { get; init; }
-    public required string Met { get; init; }
-    public required int Friendship { get; init; }
-
-    /// <summary>Null at level 100.</summary>
-    public required int? ExperienceToNextLevel { get; init; }
-
-    /// <summary>HP, Attack, Defense, Sp. Atk, Sp. Def, Speed.</summary>
-    public required IReadOnlyList<StatLine> Stats { get; init; }
-    public required IReadOnlyList<MoveLine> Moves { get; init; }
-
-    /// <summary>The next move it learns by levelling up, if any.</summary>
-    public required (int Level, string Name)? NextMove { get; init; }
-
-    internal static PokemonSheet? Read(IGameMemory memory, GameLayout layout, GameData data, ReadOnlySpan<byte> raw)
+    public static PokemonSheet? Read(IGameMemory memory, GameLayout layout, GameData data, ReadOnlySpan<byte> raw)
     {
         Span<byte> blocks = stackalloc byte[Gen3Pokemon.BlocksSize];
         PokemonFormat format = layout.Family.PokemonFormat;
@@ -88,7 +44,7 @@ public sealed record PokemonSheet
             Types = info[6] == info[7] ? [TypeName(memory, layout, info[6])] : [TypeName(memory, layout, info[6]), TypeName(memory, layout, info[7])],
             Ability = Name(memory, layout.AbilityNames, ability, sizes.Abilities, sizes.AbilityNameLength, sizes.AbilityNameLength),
             AbilityDescription = Description(memory, layout.AbilityDescriptions + (uint)ability * 4),
-            Nature = Gen3Text.ToTitleCase(Description(memory, layout.NatureNames + (uint)nature * 4)),
+            Nature = GameText.ToTitleCase(Description(memory, layout.NatureNames + (uint)nature * 4)),
             HeldItem = item == 0 ? null : Name(memory, layout.Items, item, layout.Family.ItemCount, Tables.ItemSize, Tables.ItemNameLength),
             Status = inParty ? StatusName(raw[80]) : null,
             Met = MetText(data, misc[1], misc[2] & 0x7F),
@@ -252,7 +208,7 @@ public sealed record PokemonSheet
             return $"Unknown ({index})";
         Span<byte> text = stackalloc byte[length];
         memory.Read(table + (uint)(index * stride), text);
-        return Gen3Text.ToTitleCase(Gen3Text.Decode(text));
+        return GameText.ToTitleCase(Gen3Text.Decode(text));
     }
 
     /// <summary>Follows a pointer to a piece of text.</summary>

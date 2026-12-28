@@ -1,7 +1,7 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
-using Pokemulator.Core.Gen3;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Android;
 
@@ -36,24 +36,31 @@ internal sealed class PokemonView : ScrollView
         AddLine($"Level {sheet.Level}  ·  {string.Join(" / ", sheet.Types)}{health}", 15, Ui.Text);
         if (sheet.Status is { } status)
             AddLine(status, 14, Ui.Warning);
-        AddLine($"Ability: {sheet.Ability}", 14, Ui.Text, above: 8);
-        AddLine(sheet.AbilityDescription, 12, Ui.Muted);
+        if (sheet.Ability is { } ability)
+        {
+            AddLine($"Ability: {ability}", 14, Ui.Text, above: 8);
+            AddLine(sheet.AbilityDescription ?? "", 12, Ui.Muted);
+        }
 
-        string nature = sheet.Nature;
+        string? nature = sheet.Nature;
         if (sheet.Stats.FirstOrDefault(s => s.Nature > 0) is { } up && sheet.Stats.FirstOrDefault(s => s.Nature < 0) is { } down)
             nature += $" (more {up.Name}, less {down.Name})";
-        AddLine($"Nature: {nature}", 14, Ui.Text, above: 8);
-        AddLine($"Holding: {sheet.HeldItem ?? "nothing"}", 14, Ui.Text);
+        if (nature is not null)
+            AddLine($"Nature: {nature}", 14, Ui.Text, above: 8);
+        if (sheet.CanHoldItems)
+            AddLine($"Holding: {sheet.HeldItem ?? "nothing"}", 14, Ui.Text);
         if (sheet.ExperienceToNextLevel is { } experience)
             AddLine($"{experience:N0} experience to level {sheet.Level + 1}", 14, Ui.Text);
-        AddLine($"Friendship: {sheet.Friendship} of 255", 14, Ui.Text);
-        AddLine(sheet.Met, 14, Ui.Text);
+        if (sheet.Friendship is { } friendship)
+            AddLine($"Friendship: {friendship} of 255", 14, Ui.Text);
+        if (sheet.Met is { } met)
+            AddLine(met, 14, Ui.Text);
     }
 
     private void AddStats(PokemonSheet sheet)
     {
         AddLine("Stats", 15, Ui.Good, above: 14, bold: true);
-        AddStatRow("", "Stat", "IV", "EV", Ui.Muted);
+        AddStatRow("", "Stat", sheet.UsesOldStats ? "DV" : "IV", sheet.UsesOldStats ? "Stat exp." : "EV", Ui.Muted);
         foreach (StatLine stat in sheet.Stats)
         {
             Color color = stat.Nature > 0 ? Ui.Good : stat.Nature < 0 ? Ui.Bad : Ui.Text;
@@ -83,7 +90,8 @@ internal sealed class PokemonView : ScrollView
             string accuracy = move.Accuracy == 0 ? "" : $"  ·  {move.Accuracy}% accurate";
             AddLine($"{move.Name}  ·  PP {move.Pp}/{move.MaxPp}", 14, move.Pp == 0 ? Ui.Bad : Ui.Text, above: 6);
             AddLine($"{move.Type}, {move.Category.ToString().ToLowerInvariant()}{power}{accuracy}", 12, Ui.Muted);
-            AddLine(move.Description, 12, Ui.Muted);
+            if (move.Description.Length > 0)
+                AddLine(move.Description, 12, Ui.Muted);
         }
         if (sheet.NextMove is { } next)
             AddLine($"Next: {next.Name} at level {next.Level}", 14, Ui.Text, above: 10);

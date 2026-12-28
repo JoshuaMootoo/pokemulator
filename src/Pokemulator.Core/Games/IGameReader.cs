@@ -1,0 +1,49 @@
+using Pokemulator.Core.Emulation;
+
+namespace Pokemulator.Core.Games;
+
+/// <summary>Reads game state out of a running game, and makes the few changes the player can ask for.</summary>
+public interface IGameReader
+{
+    /// <summary>Names and evolutions, read from the player's own ROM.</summary>
+    GameData Data { get; }
+
+    /// <summary>Returns null while no save is loaded, or it is part way through updating its data.</summary>
+    GameSnapshot? Read();
+
+    /// <summary>Everything in the PC. Slow enough that it should not run every frame.</summary>
+    IReadOnlyList<Pokemon> ReadBoxes();
+
+    /// <summary>The full details of a Pokemon in the party or PC, or null if it is in neither.</summary>
+    PokemonSheet? ReadSheet(string key);
+
+    /// <summary>Whether the game has all the characters in a name.</summary>
+    bool CanEncode(string name);
+
+    /// <summary>
+    /// Renames a Pokemon in the party or PC. An empty name gives it back its species name. Refuses unless the player
+    /// is free to walk around, because battles and menus keep their own copies of names.
+    /// </summary>
+    bool TryRename(string key, string name);
+
+    /// <summary>
+    /// Swaps two party members in the running game. Refuses unless the player is free to walk around, because
+    /// battles, menus and conversations remember party positions.
+    /// </summary>
+    bool TrySwapParty(string firstKey, string secondKey);
+}
+
+internal static class SupportedGames
+{
+    /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
+    public static (IGameReader Reader, IRuleEnforcer Enforcer)? Recognise(IGameMemory memory)
+    {
+        if (Gen3.GameReader.TryCreate(memory) is { } gen3)
+            return (gen3, new Gen3.RuleEnforcer(memory, gen3));
+        if (GameBoy.Gen1.Gen1Reader.TryCreate(memory) is { } gen1)
+            return (gen1, new GameBoy.Gen1.Gen1Enforcer(memory, gen1));
+        if (GameBoy.Gen2.Gen2Reader.TryCreate(memory) is { } gen2)
+            return (gen2, new GameBoy.Gen2.Gen2Enforcer(memory, gen2));
+        return null;
+    }
+}

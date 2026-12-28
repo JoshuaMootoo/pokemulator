@@ -1,3 +1,4 @@
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using static Pokemulator.Tests.FakeRom;
 

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Pokemulator.Core.Emulation;
 
 [Flags]
-public enum GbaKeys : uint
+public enum GameKeys : uint
 {
     None = 0,
     A = 1 << 0,
@@ -19,28 +19,36 @@ public enum GbaKeys : uint
 }
 
 /// <summary>One running game on the native mGBA core. Not thread safe.</summary>
-public sealed partial class GbaEmulator : IGameMemory, IDisposable
+public sealed partial class Emulator : IGameMemory, IDisposable
 {
-    public const int Width = 240;
-    public const int Height = 160;
+    private const int AdvanceWidth = 240;
+
     public const int SampleRate = 32768;
-    public const double FramesPerSecond = 16777216.0 / 280896.0;
 
     private nint _handle;
 
-    public GbaEmulator(string romPath, string savePath)
+    public Emulator(string romPath, string savePath)
     {
         _handle = Native.Open(romPath, savePath);
         if (_handle == 0)
-            throw new InvalidDataException($"Could not start '{Path.GetFileName(romPath)}'. It may not be a GBA game, or its save file could not be opened.");
+            throw new InvalidDataException($"Could not start '{Path.GetFileName(romPath)}'. It may not be a Game Boy game, or its save file could not be opened.");
+        Width = Native.Width(_handle);
+        Height = Native.Height(_handle);
     }
 
-    /// <summary>Address of the 240x160 RGBA frame. Fixed for the life of the emulator.</summary>
+    /// <summary>The size of the picture: 240x160 for the Game Boy Advance and 160x144 for the others.</summary>
+    public int Width { get; }
+    public int Height { get; }
+
+    /// <summary>Whether the game's own console has L and R buttons, which only the Game Boy Advance does.</summary>
+    public bool HasShoulderButtons => Width == AdvanceWidth;
+
+    /// <summary>Address of the RGBA frame. Fixed for the life of the emulator.</summary>
     public nint VideoBuffer => Native.Video(Handle);
 
-    private nint Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(GbaEmulator));
+    private nint Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(Emulator));
 
-    public void RunFrame(GbaKeys keys) => Native.RunFrame(Handle, (uint)keys);
+    public void RunFrame(GameKeys keys) => Native.RunFrame(Handle, (uint)keys);
 
     public void Reset() => Native.Reset(Handle);
 
@@ -90,6 +98,12 @@ public sealed partial class GbaEmulator : IGameMemory, IDisposable
 
         [LibraryImport(Library, EntryPoint = "nz_run_frame")]
         public static partial void RunFrame(nint emulator, uint keys);
+
+        [LibraryImport(Library, EntryPoint = "nz_width")]
+        public static partial int Width(nint emulator);
+
+        [LibraryImport(Library, EntryPoint = "nz_height")]
+        public static partial int Height(nint emulator);
 
         [LibraryImport(Library, EntryPoint = "nz_video")]
         public static partial nint Video(nint emulator);

@@ -59,9 +59,9 @@ public class InputTests
         Assert.Equal([InputAction.Speed], state.SetButton(1, true));
 
         state.SetButton(2, true);
-        Assert.Equal(GbaKeys.A, state.Keys);
+        Assert.Equal(GameKeys.A, state.Keys);
         state.Release();
-        Assert.Equal(GbaKeys.None, state.Keys);
+        Assert.Equal(GameKeys.None, state.Keys);
     }
 
     [Theory]

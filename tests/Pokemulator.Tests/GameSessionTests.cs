@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Tracking;
@@ -41,27 +42,27 @@ public sealed class GameSessionTests : IDisposable
     public void Draws_plays_sound_and_reads_the_buttons()
     {
         RequireCore();
-        using var emulator = new GbaEmulator(new FakeRom().Save(_directory), Path.Combine(_directory, "a.sav"));
+        using var emulator = new Emulator(new FakeRom().Save(_directory), Path.Combine(_directory, "a.sav"));
         var samples = new short[8192];
         int total = 0;
         bool heard = false;
         for (int i = 0; i < 320; i++)
         {
-            emulator.RunFrame(GbaKeys.Start);
+            emulator.RunFrame(GameKeys.Start);
             int count = emulator.ReadAudio(samples);
             total += count / 2;
             heard |= samples.AsSpan(0, count).ContainsAnyExcept((short)0);
         }
 
-        var pixels = new int[GbaEmulator.Width * GbaEmulator.Height];
+        var pixels = new int[emulator.Width * emulator.Height];
         Marshal.Copy(emulator.VideoBuffer, pixels, 0, pixels.Length);
         Assert.All(pixels, p => Assert.Equal(0xFF, (byte)(p >> 24)));
-        int Pixel(int button) => pixels[80 * GbaEmulator.Width + button * 24 + 12] & 0xFFFFFF;
+        int Pixel(int button) => pixels[80 * emulator.Width + button * 24 + 12] & 0xFFFFFF;
         Assert.True(Pixel(3) >= 0xF8F8F8); // Start is held and lights up,
         Assert.True(Pixel(0) < 0xF8F8F8); // A is not.
 
         Assert.True(heard);
-        Assert.InRange(total / (320 / GbaEmulator.FramesPerSecond), 32000, 33500);
+        Assert.InRange(total / (320 / 59.7275), 32000, 33500);
     }
 
     [SkippableFact]
@@ -72,7 +73,7 @@ public sealed class GameSessionTests : IDisposable
         string save = Path.Combine(_directory, GameSession.SaveFileName);
         string suspend = Path.Combine(_directory, "suspend.state");
 
-        using (var session = new GameSession(rom, _directory, new NoAudio()) { Keys = GbaKeys.A })
+        using (var session = new GameSession(rom, _directory, new NoAudio()) { Keys = GameKeys.A })
         {
             RunFrames(session, 300);
             session.Pause();
@@ -112,7 +113,7 @@ public sealed class GameSessionTests : IDisposable
         Assert.Equal(rewind, tracker.Run.Rules.RewindWithStates);
         Assert.Contains(Route102, tracker.Run.VisitedAreas);
         Assert.StartsWith("Route 102", session.States.Read(3)!.Summary);
-        Assert.Equal(GbaEmulator.Width * GbaEmulator.Height * 4, session.States.ReadPicture(3).Length);
+        Assert.Equal(session.Width * session.Height * 4, session.States.ReadPicture(3).Length);
 
         Assert.True(session.LoadState(SaveStates.UndoSlot));
         Assert.Equal(0, session.Latest.Party[1].Hp);
@@ -222,7 +223,7 @@ public sealed class GameSessionTests : IDisposable
         rom.SetCode(0x0804A5BE, 0x64, 0x28, 0x12, 0xD1);
         rom.SetCode(0x0804A88E, 0x64, 0x28, 0x4B, 0xD0);
         rom.SetCode(0x0806C17C, 0x64, 0x28, 0x24, 0xD0);
-        using var emulator = new GbaEmulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
+        using var emulator = new Emulator(rom.Save(_directory), Path.Combine(_directory, "a.sav"));
         GameReader reader = GameReader.TryCreate(emulator)!;
         var tracker = new NuzlockeTracker(reader.Data, new RunStore(Path.Combine(_directory, "runs")));
         tracker.SetRules(new NuzlockeRules { LevelCap = true });
@@ -231,11 +232,11 @@ public sealed class GameSessionTests : IDisposable
         Boss? early = null, late = null;
         for (int frame = 0; frame < 950; frame++)
         {
-            emulator.RunFrame(GbaKeys.None);
+            emulator.RunFrame(GameKeys.None);
             if (reader.Read() is not { } game)
                 continue;
             tracker.Update(game, reader.ReadBoxes);
-            enforcer.Apply(tracker.RestrictionsFor(game), game.PlayerIsFree);
+            enforcer.Apply(tracker.RestrictionsFor(game), game);
             if (frame == 800)
             {
                 early = tracker.CurrentCap(game);
@@ -247,7 +248,7 @@ public sealed class GameSessionTests : IDisposable
         }
         Assert.Equal(new Boss("Roxanne", 15), early);
         Assert.Equal(new Boss("Brawly", 19), late);
-        enforcer.Apply(new Restrictions(), true);
+        enforcer.Apply(new Restrictions(), Moments.InBattle);
         Assert.Equal(0xD1122864u, emulator.ReadU32(0x0804A5BE));
     }
 
@@ -283,7 +284,7 @@ public sealed class GameSessionTests : IDisposable
     }
 
     private static void RequireCore() => Skip.IfNot(
-        NativeLibrary.TryLoad("nuzcore", typeof(GbaEmulator).Assembly, null, out _),
+        NativeLibrary.TryLoad("nuzcore", typeof(Emulator).Assembly, null, out _),
         "libnuzcore has not been built for this computer. See the README.");
 
     private sealed class NoAudio : IAudioSink

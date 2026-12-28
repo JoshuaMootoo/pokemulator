@@ -12,7 +12,7 @@ public sealed class ControllerState(ControllerBindings bindings)
     private HashSet<int> _axes = [];
     private HashSet<InputAction> _active = [];
 
-    public GbaKeys Keys { get; private set; }
+    public GameKeys Keys { get; private set; }
 
     /// <summary>Returns the actions that have just started.</summary>
     public IReadOnlyList<InputAction> SetButton(int code, bool down)
@@ -58,22 +58,22 @@ public sealed class ControllerState(ControllerBindings bindings)
         HashSet<InputAction> active = [.. _buttons.Concat(_axes).Select(bindings.Find).OfType<InputAction>()];
         InputAction[] started = [.. active.Except(_active)];
         _active = active;
-        Keys = active.Aggregate(GbaKeys.None, (keys, action) => keys | KeyFor(action));
+        Keys = active.Aggregate(GameKeys.None, (keys, action) => keys | KeyFor(action));
         return started;
     }
 
-    private static GbaKeys KeyFor(InputAction action) => action switch
+    private static GameKeys KeyFor(InputAction action) => action switch
     {
-        InputAction.Up => GbaKeys.Up,
-        InputAction.Down => GbaKeys.Down,
-        InputAction.Left => GbaKeys.Left,
-        InputAction.Right => GbaKeys.Right,
-        InputAction.A => GbaKeys.A,
-        InputAction.B => GbaKeys.B,
-        InputAction.L => GbaKeys.L,
-        InputAction.R => GbaKeys.R,
-        InputAction.Start => GbaKeys.Start,
-        InputAction.Select => GbaKeys.Select,
-        _ => GbaKeys.None,
+        InputAction.Up => GameKeys.Up,
+        InputAction.Down => GameKeys.Down,
+        InputAction.Left => GameKeys.Left,
+        InputAction.Right => GameKeys.Right,
+        InputAction.A => GameKeys.A,
+        InputAction.B => GameKeys.B,
+        InputAction.L => GameKeys.L,
+        InputAction.R => GameKeys.R,
+        InputAction.Start => GameKeys.Start,
+        InputAction.Select => GameKeys.Select,
+        _ => GameKeys.None,
     };
 }

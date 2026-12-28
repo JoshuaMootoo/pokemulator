@@ -1,3 +1,4 @@
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 
 namespace Pokemulator.Tests;
@@ -48,7 +49,7 @@ public class Gen3PokemonTests
     [InlineData("MT. PYRE", "Mt. Pyre")]
     [InlineData("HO-OH", "Ho-Oh")]
     [InlineData("FARFETCH’D", "Farfetch’d")]
-    public void Title_cases_names(string raw, string expected) => Assert.Equal(expected, Gen3Text.ToTitleCase(raw));
+    public void Title_cases_names(string raw, string expected) => Assert.Equal(expected, GameText.ToTitleCase(raw));
 
     [Fact]
     public void Leaves_out_placeholders_the_game_fills_in()
@@ -63,6 +64,6 @@ public class Gen3PokemonTests
     {
         // LITTLEROOT{NAME_END} TOWN, as Ruby and Sapphire have it.
         byte[] name = [.. FakeRom.Encode("LITTLEROOT", 10), 0xFC, 0x00, .. FakeRom.Encode(" TOWN", 6)];
-        Assert.Equal("Littleroot Town", Gen3Text.ToTitleCase(Gen3Text.Decode(name)));
+        Assert.Equal("Littleroot Town", GameText.ToTitleCase(Gen3Text.Decode(name)));
     }
 }
