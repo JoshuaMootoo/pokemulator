@@ -6,8 +6,8 @@ It tracks the English versions of **Pokemon Emerald, FireRed, LeafGreen, Ruby an
 with the Universal Pokemon Randomizer, and the ROM hack **Pokemon Unbound**. Other GBA games play, but without tracking. No
 games are included: use your own.
 
-Emerald and Unbound have been checked against the real games. The other four follow the published memory layouts, and have only been
-tested with a stand-in game so far.
+All six have been checked against the real games: Emerald and its randomised copies most, the others through their openings,
+up to the first route. Later parts of those games follow the published memory layouts.
 
 ## What it tracks
 

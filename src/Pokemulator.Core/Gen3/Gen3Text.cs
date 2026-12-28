@@ -7,6 +7,7 @@ public static class Gen3Text
 {
     internal const byte Terminator = 0xFF;
     private const byte Placeholder = 0xFD; // The next byte picks a word to insert, such as the rival's name.
+    private const byte Control = 0xFC; // The next byte is an instruction, which Ruby and Sapphire have inside town names.
 
     public static string Decode(ReadOnlySpan<byte> bytes)
     {
@@ -14,7 +15,7 @@ public static class Gen3Text
         for (int i = 0; i < bytes.Length && bytes[i] != Terminator; i++)
         {
             byte value = bytes[i];
-            if (value == Placeholder)
+            if (value is Placeholder or Control)
             {
                 i++;
                 continue;

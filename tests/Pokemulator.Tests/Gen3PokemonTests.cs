@@ -57,4 +57,12 @@ public class Gen3PokemonTests
         byte[] raw = [0xFD, 0x07, .. FakeRom.Encode(" HIDEOUT", 10)];
         Assert.Equal("HIDEOUT", Gen3Text.Decode(raw));
     }
+
+    [Fact]
+    public void Text_leaves_out_control_codes()
+    {
+        // LITTLEROOT{NAME_END} TOWN, as Ruby and Sapphire have it.
+        byte[] name = [.. FakeRom.Encode("LITTLEROOT", 10), 0xFC, 0x00, .. FakeRom.Encode(" TOWN", 6)];
+        Assert.Equal("Littleroot Town", Gen3Text.ToTitleCase(Gen3Text.Decode(name)));
+    }
 }
