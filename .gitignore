@@ -6,6 +6,10 @@ obj/
 native/build/
 # Never commit games or saves.
 *.gba
+*.gb
+*.gbc
+*.nds
+!tests/fake-rom/ds/test.nds
 *.sav
 *.state
 # Never commit signing keys.

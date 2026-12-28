@@ -8,7 +8,8 @@ It tracks the English versions of these, including copies randomised with the Un
 - **Gold, Silver and Crystal**
 - **Ruby, Sapphire, Emerald, FireRed and LeafGreen**, and the ROM hack **Pokemon Unbound**
 
-Other Game Boy, Game Boy Color and Game Boy Advance games play, but without tracking. No games are included: use your own.
+Other Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS games play, but without tracking. DS games need a phone with
+a 64-bit ARM processor. No games are included: use your own.
 
 All of them have been checked against the real games: Emerald and its randomised copies most, the others through their
 openings, up to the first route. Later parts of those games follow the published memory layouts.
@@ -77,6 +78,12 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - A backup is a zip. Each game's `battery.sav` inside is an ordinary save that other emulators can open. Export save in the
   menu still gives you just that.
 
+### DS games
+
+- Both screens show at once: one above the other upright, side by side sideways. Touch the lower one to use the pen.
+- X and Y appear with the other buttons, and DS games have their own button layouts.
+- Wi-Fi, the microphone and DSi features are not supported.
+
 ### Controls
 
 - **On-screen buttons:** Menu > Button layout lets you drag each button, resize it and fade them all. Upright and sideways
@@ -92,8 +99,8 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 |---|---|
 | `src/Pokemulator.Core` | The emulator wrapper, memory readers for each generation and Nuzlocke tracker. Plain .NET, no Android. |
 | `src/Pokemulator.Android` | The app. `libs/` holds the prebuilt native core. |
-| `native` | A small C API over [mGBA](https://mgba.io), and scripts to rebuild it. |
-| `tests` | Tests, and a homemade GBA program that imitates each game's memory. |
+| `native` | A small C API over [mGBA](https://mgba.io), the same API over [melonDS](https://melonds.kuribo64.net) in `native/ds`, and scripts to rebuild them. |
+| `tests` | Tests, a homemade GBA program that imitates each game's memory, and a small DS program. |
 
 Each game's addresses are in `Gen3/GameLayouts.cs`, `GameBoy/Gen1/Gen1Layout.cs` or `GameBoy/Gen2/Gen2Layout.cs`. For the third
 generation, what sister games share is in `Gen3/GameFamily.cs`, and Unbound has its own file, `Gen3/UnboundLayout.cs`. A game
@@ -136,6 +143,7 @@ Ninja and a C compiler:
 
 ```
 cmake -S native -B native/build/host -G Ninja && cmake --build native/build/host --target nuzcore
+cmake -S native/ds -B native/build/ds-host -G Ninja && cmake --build native/build/ds-host --target nuzds
 ```
 
 Set `POKEMULATOR_DEMO_ROM` to a folder when running the tests to also get the imitation game as a file to open in the app.

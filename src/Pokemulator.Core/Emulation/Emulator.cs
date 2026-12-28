@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace Pokemulator.Core.Emulation;
 
 [Flags]
@@ -16,111 +14,94 @@ public enum GameKeys : uint
     Down = 1 << 7,
     R = 1 << 8,
     L = 1 << 9,
+    X = 1 << 10,
+    Y = 1 << 11,
 }
 
-/// <summary>One running game on the native mGBA core. Not thread safe.</summary>
-public sealed partial class Emulator : IGameMemory, IDisposable
+/// <summary>One running game: mGBA for the Game Boy family, melonDS for the DS. Not thread safe.</summary>
+public sealed class Emulator : IGameMemory, IDisposable
 {
     private const int AdvanceWidth = 240;
 
     public const int SampleRate = 32768;
 
+    private readonly NativeCore _core;
     private nint _handle;
 
     public Emulator(string romPath, string savePath)
     {
-        _handle = Native.Open(romPath, savePath);
+        Console = RomHeader.Identify(romPath)
+            ?? throw new InvalidDataException($"'{Path.GetFileName(romPath)}' is not a Game Boy or DS game.");
+        _core = Console == GameConsole.Ds ? new MelonDsCore() : new MgbaCore();
+        try
+        {
+            _handle = _core.Open(romPath, savePath);
+        }
+        catch (DllNotFoundException) when (Console == GameConsole.Ds)
+        {
+            throw new InvalidDataException("DS games need a phone with a 64-bit ARM processor.");
+        }
         if (_handle == 0)
-            throw new InvalidDataException($"Could not start '{Path.GetFileName(romPath)}'. It may not be a Game Boy game, or its save file could not be opened.");
-        Width = Native.Width(_handle);
-        Height = Native.Height(_handle);
+            throw new InvalidDataException($"Could not start '{Path.GetFileName(romPath)}'. The file may be damaged, or its save file could not be opened.");
+        Width = _core.Width(_handle);
+        Height = _core.Height(_handle);
     }
 
-    /// <summary>The size of the picture: 240x160 for the Game Boy Advance and 160x144 for the others.</summary>
+    public GameConsole Console { get; }
+
+    /// <summary>
+    /// The size of the picture: 240x160 for the Game Boy Advance, 160x144 for the others, and 256x384 for the DS's two
+    /// screens, one above the other.
+    /// </summary>
     public int Width { get; }
     public int Height { get; }
 
-    /// <summary>Whether the game's own console has L and R buttons, which only the Game Boy Advance does.</summary>
-    public bool HasShoulderButtons => Width == AdvanceWidth;
+    /// <summary>Whether the game's own console has L and R buttons.</summary>
+    public bool HasShoulderButtons => Console == GameConsole.Ds || Width == AdvanceWidth;
 
     /// <summary>Address of the RGBA frame. Fixed for the life of the emulator.</summary>
-    public nint VideoBuffer => Native.Video(Handle);
+    public nint VideoBuffer => _core.Video(Handle);
 
     private nint Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(Emulator));
 
-    public void RunFrame(GameKeys keys) => Native.RunFrame(Handle, (uint)keys);
+    public void RunFrame(GameKeys keys) => _core.RunFrame(Handle, (uint)keys);
 
-    public void Reset() => Native.Reset(Handle);
+    /// <summary>Holds the pen on the DS's lower screen, or lifts it if null. Other consoles ignore it.</summary>
+    public void Touch(ScreenPoint? point) => _core.Touch(Handle, point?.X ?? -1, point?.Y ?? -1);
+
+    public void Reset() => _core.Reset(Handle);
 
     /// <summary>Fills <paramref name="samples"/> with interleaved stereo audio and returns the number of values written.</summary>
     public unsafe int ReadAudio(Span<short> samples)
     {
         fixed (short* pointer = samples)
-            return Native.ReadAudio(Handle, pointer, samples.Length / 2) * 2;
+            return _core.ReadAudio(Handle, pointer, samples.Length / 2) * 2;
     }
 
     public unsafe void Read(uint address, Span<byte> destination)
     {
         fixed (byte* pointer = destination)
-            Native.ReadMemory(Handle, address, pointer, destination.Length);
+            _core.ReadMemory(Handle, address, pointer, destination.Length);
     }
 
     public unsafe void Write(uint address, ReadOnlySpan<byte> data)
     {
         fixed (byte* pointer = data)
-            Native.WriteMemory(Handle, address, pointer, data.Length);
+            _core.WriteMemory(Handle, address, pointer, data.Length);
     }
 
-    public bool SaveState(string path) => Native.SaveState(Handle, path) != 0;
+    public bool SaveState(string path) => _core.SaveState(Handle, path) != 0;
 
-    public bool LoadState(string path) => Native.LoadState(Handle, path) != 0;
+    public bool LoadState(string path) => _core.LoadState(Handle, path) != 0;
 
     public void Dispose()
     {
         if (_handle == 0)
             return;
-        Native.Close(_handle);
+        _core.Close(_handle);
         _handle = 0;
     }
-
-    private static unsafe partial class Native
-    {
-        private const string Library = "nuzcore";
-
-        [LibraryImport(Library, EntryPoint = "nz_open", StringMarshalling = StringMarshalling.Utf8)]
-        public static partial nint Open(string romPath, string savePath);
-
-        [LibraryImport(Library, EntryPoint = "nz_close")]
-        public static partial void Close(nint emulator);
-
-        [LibraryImport(Library, EntryPoint = "nz_reset")]
-        public static partial void Reset(nint emulator);
-
-        [LibraryImport(Library, EntryPoint = "nz_run_frame")]
-        public static partial void RunFrame(nint emulator, uint keys);
-
-        [LibraryImport(Library, EntryPoint = "nz_width")]
-        public static partial int Width(nint emulator);
-
-        [LibraryImport(Library, EntryPoint = "nz_height")]
-        public static partial int Height(nint emulator);
-
-        [LibraryImport(Library, EntryPoint = "nz_video")]
-        public static partial nint Video(nint emulator);
-
-        [LibraryImport(Library, EntryPoint = "nz_read_audio")]
-        public static partial int ReadAudio(nint emulator, short* samples, int maxFrames);
-
-        [LibraryImport(Library, EntryPoint = "nz_read_memory")]
-        public static partial void ReadMemory(nint emulator, uint address, byte* destination, int length);
-
-        [LibraryImport(Library, EntryPoint = "nz_write_memory")]
-        public static partial void WriteMemory(nint emulator, uint address, byte* data, int length);
-
-        [LibraryImport(Library, EntryPoint = "nz_save_state", StringMarshalling = StringMarshalling.Utf8)]
-        public static partial int SaveState(nint emulator, string path);
-
-        [LibraryImport(Library, EntryPoint = "nz_load_state", StringMarshalling = StringMarshalling.Utf8)]
-        public static partial int LoadState(nint emulator, string path);
-    }
 }
+
+/// <summary>A place on the DS's lower screen, in its own pixels.</summary>
+public readonly record struct ScreenPoint(int X, int Y);

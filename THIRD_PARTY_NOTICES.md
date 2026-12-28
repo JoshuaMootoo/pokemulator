@@ -15,6 +15,16 @@ mGBA itself includes:
 Because blip_buf is LGPL, the core stays a separate shared library that anyone can rebuild and replace, using the
 source and scripts in `native/`.
 
+## melonDS 1.1
+
+The DS emulator core (`libnuzds.so`) contains melonDS, copyright (c) 2016-2025 the melonDS team, used under the GNU General
+Public License, version 3 or later. The melonDS source is unmodified and available at
+https://github.com/melonDS-emu/melonDS/tree/1.1 (commit b86390e4428bf38ce4c1ce0e9ca446d6d25955e8). The wrapper around it is in
+`native/ds`. The licence text is at https://www.gnu.org/licenses/gpl-3.0.html.
+
+melonDS itself includes the DraStic replacement DS BIOS, teakra, FatFs, tiny-AES-c, xxHash, blip_buf and parts of Dolphin, under
+the licences given in its source.
+
 ## Pokemon memory layouts
 
 Memory addresses and data layouts were looked up in the pokeemerald, pokefirered and pokeruby projects by

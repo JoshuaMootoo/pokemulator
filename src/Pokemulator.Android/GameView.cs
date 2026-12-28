@@ -3,10 +3,14 @@ using Android.Graphics;
 using Android.Runtime;
 using Android.Views;
 using Java.Nio;
+using Pokemulator.Core.Emulation;
 
 namespace Pokemulator.Android;
 
-/// <summary>Shows the game picture as large as fits, keeping its shape.</summary>
+/// <summary>
+/// Shows the game picture as large as fits, keeping its shape. A DS game's two screens go one above the other or side by
+/// side, whichever makes them bigger, and the lower one can be touched.
+/// </summary>
 internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
 {
     private readonly int _gameWidth;
@@ -14,18 +18,23 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     private readonly Bitmap _bitmap;
     private readonly Paint _paint = new() { FilterBitmap = false };
     private readonly Lock _gate = new();
-    private readonly Rect _target = new();
+    private readonly List<(Rect Source, Rect Target)> _screens = [];
+    private readonly bool _hasTouchScreen;
     private ByteBuffer? _pixels;
     private nint _pixelsAddress;
     private bool _ready;
 
-    public GameView(Context context, int gameWidth, int gameHeight) : base(context)
+    public GameView(Context context, int gameWidth, int gameHeight, bool hasTouchScreen) : base(context)
     {
+        _hasTouchScreen = hasTouchScreen;
         _gameWidth = gameWidth;
         _gameHeight = gameHeight;
         _bitmap = Bitmap.CreateBitmap(gameWidth, gameHeight, Bitmap.Config.Argb8888!);
         Holder!.AddCallback(this);
     }
+
+    /// <summary>Raised with the pen's place on the DS's lower screen, or null when it lifts.</summary>
+    public event Action<ScreenPoint?>? Touched;
 
     /// <summary>Called on the emulator thread.</summary>
     public void Draw(nint pixels)
@@ -59,9 +68,7 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     {
         lock (_gate)
         {
-            float scale = Math.Min((float)width / _gameWidth, (float)height / _gameHeight);
-            int w = (int)(_gameWidth * scale), h = (int)(_gameHeight * scale);
-            _target.Set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2);
+            PlaceScreens(width, height);
             _ready = true;
             Present(); // Repaints the last frame while paused.
         }
@@ -73,14 +80,83 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
             _ready = false;
     }
 
+    /// <summary>Puts the pen down at a point in this view. Away from the lower screen it goes to the nearest edge.</summary>
+    public void MovePen(PointF? point)
+    {
+        ScreenPoint? pen = null;
+        lock (_gate)
+        {
+            if (point is not null && _screens.Count > 1)
+            {
+                Rect lower = _screens[1].Target;
+                int screenHeight = _gameHeight / 2;
+                pen = new ScreenPoint(
+                    Math.Clamp((int)((point.X - lower.Left) * _gameWidth / lower.Width()), 0, _gameWidth - 1),
+                    Math.Clamp((int)((point.Y - lower.Top) * screenHeight / lower.Height()), 0, screenHeight - 1));
+            }
+        }
+        Touched?.Invoke(pen);
+    }
+
+    /// <summary>Whether a point in this view is on the DS's lower screen.</summary>
+    public bool IsOnTouchScreen(PointF point)
+    {
+        lock (_gate)
+            return _screens.Count > 1 && _screens[1].Target.Contains((int)point.X, (int)point.Y);
+    }
+
+    public override bool OnTouchEvent(MotionEvent? e)
+    {
+        if (e is null || !_hasTouchScreen)
+            return false;
+        var point = new PointF(e.GetX(), e.GetY());
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down when !IsOnTouchScreen(point):
+                return false;
+            case MotionEventActions.Up or MotionEventActions.Cancel:
+                MovePen(null);
+                break;
+            default:
+                MovePen(point);
+                break;
+        }
+        return true;
+    }
+
+    private void PlaceScreens(int width, int height)
+    {
+        _screens.Clear();
+        if (!_hasTouchScreen)
+        {
+            float scale = Math.Min((float)width / _gameWidth, (float)height / _gameHeight);
+            _screens.Add((new Rect(0, 0, _gameWidth, _gameHeight), Centred(width / 2f, height / 2f, _gameWidth * scale, _gameHeight * scale)));
+            return;
+        }
+
+        int screenHeight = _gameHeight / 2;
+        float stacked = Math.Min((float)width / _gameWidth, (float)height / _gameHeight);
+        float beside = Math.Min((float)width / (_gameWidth * 2), (float)height / screenHeight);
+        float size = Math.Max(stacked, beside), w = _gameWidth * size, h = screenHeight * size;
+        for (int i = 0; i < 2; i++)
+        {
+            float x = width / 2f + (beside > stacked ? (i - 0.5f) * w : 0);
+            float y = height / 2f + (beside > stacked ? 0 : (i - 0.5f) * h);
+            _screens.Add((new Rect(0, i * screenHeight, _gameWidth, (i + 1) * screenHeight), Centred(x, y, w, h)));
+        }
+
+        static Rect Centred(float x, float y, float w, float h) =>
+            new((int)(x - w / 2), (int)(y - h / 2), (int)(x + w / 2), (int)(y + h / 2));
+    }
+
     protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
     {
         int width = MeasureSpec.GetSize(widthMeasureSpec);
         int height = MeasureSpec.GetSize(heightMeasureSpec);
         if (MeasureSpec.GetMode(heightMeasureSpec) != MeasureSpecMode.Exactly)
         {
-            // The Game Boy's squarer picture gives way on wide screens, so there is still room for the buttons.
-            int most = Math.Max(width * 2 / 3, height / 2);
+            // Taller pictures than the Game Boy Advance's give way on wide screens, so there is still room for the buttons.
+            int most = _hasTouchScreen ? height * 11 / 20 : Math.Max(width * 2 / 3, height / 2);
             int wanted = Math.Min(width * _gameHeight / _gameWidth, height == 0 ? int.MaxValue : most);
             height = height == 0 ? wanted : Math.Min(height, wanted);
         }
@@ -94,7 +170,8 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         try
         {
             canvas.DrawColor(Color.Black);
-            canvas.DrawBitmap(_bitmap, null, _target, _paint);
+            foreach ((Rect source, Rect target) in _screens)
+                canvas.DrawBitmap(_bitmap, source, target, _paint);
         }
         finally
         {

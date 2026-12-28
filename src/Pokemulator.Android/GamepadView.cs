@@ -8,7 +8,7 @@ namespace Pokemulator.Android;
 
 /// <summary>On-screen buttons. Every finger is tracked, so sliding and pressing several at once both work.</summary>
 /// <param name="overlay">Whether the buttons are drawn over the game.</param>
-internal sealed class GamepadView(Context context, bool overlay, bool hasShoulderButtons, ButtonLayout layout) : View(context)
+internal sealed class GamepadView(Context context, bool overlay, GameConsole console, bool hasShoulderButtons, ButtonLayout layout) : View(context)
 {
     private const string Pad = "Pad";
 
@@ -18,8 +18,15 @@ internal sealed class GamepadView(Context context, bool overlay, bool hasShoulde
     private bool _editing;
     private Control? _selected;
     private float _grabX, _grabY;
+    private int? _pen;
 
     public event Action<GameKeys>? KeysChanged;
+
+    /// <summary>
+    /// Raised with a finger that is on none of the buttons, or null when it lifts. Only for a DS game drawn underneath,
+    /// because the buttons would otherwise keep every finger that comes after the first.
+    /// </summary>
+    public event Action<PointF?>? PenMoved;
 
     /// <summary>Raised while editing when a different button is touched.</summary>
     public event Action? SelectionChanged;
@@ -89,8 +96,19 @@ internal sealed class GamepadView(Context context, bool overlay, bool hasShoulde
 
         string? selected = _selected?.Name;
         _controls.Clear();
-        Add("A", GameKeys.A, w - unit * 1.2f, middle - unit * 0.6f, unit * 1.7f, unit * 1.7f);
-        Add("B", GameKeys.B, w - unit * 3.1f, middle + unit * 0.6f, unit * 1.7f, unit * 1.7f);
+        if (console == GameConsole.Ds)
+        {
+            float size = unit * 1.3f, right = w - unit * 2.05f;
+            Add("A", GameKeys.A, right + unit * 1.2f, middle, size, size);
+            Add("B", GameKeys.B, right, middle + unit * 1.2f, size, size);
+            Add("X", GameKeys.X, right, middle - unit * 1.2f, size, size);
+            Add("Y", GameKeys.Y, right - unit * 1.2f, middle, size, size);
+        }
+        else
+        {
+            Add("A", GameKeys.A, w - unit * 1.2f, middle - unit * 0.6f, unit * 1.7f, unit * 1.7f);
+            Add("B", GameKeys.B, w - unit * 3.1f, middle + unit * 0.6f, unit * 1.7f, unit * 1.7f);
+        }
         if (hasShoulderButtons)
         {
             Add("L", GameKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
@@ -128,21 +146,51 @@ internal sealed class GamepadView(Context context, bool overlay, bool hasShoulde
             return true;
         }
 
+        FollowPen(e);
         int lifted = e.ActionMasked is MotionEventActions.PointerUp ? e.ActionIndex : -1;
         GameKeys keys = GameKeys.None;
         if (e.ActionMasked is not (MotionEventActions.Up or MotionEventActions.Cancel))
         {
             for (int i = 0; i < e.PointerCount; i++)
             {
-                if (i != lifted)
+                if (i != lifted && e.GetPointerId(i) != _pen)
                     keys |= KeysAt(e.GetX(i), e.GetY(i));
             }
         }
         // In landscape the pad covers the game, so let touches that miss it reach what is underneath.
-        if (e.ActionMasked == MotionEventActions.Down && keys == GameKeys.None && overlay)
+        if (e.ActionMasked == MotionEventActions.Down && keys == GameKeys.None && overlay && _pen is null)
             return false;
         SetPressed(keys);
         return true;
+    }
+
+    /// <summary>A finger that starts away from the buttons stays the pen until it lifts, even if it crosses one.</summary>
+    private void FollowPen(MotionEvent e)
+    {
+        if (console != GameConsole.Ds || !overlay)
+            return;
+        int id = e.GetPointerId(e.ActionIndex);
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down or MotionEventActions.PointerDown
+                when _pen is null && ControlAt(e.GetX(e.ActionIndex), e.GetY(e.ActionIndex)) is null:
+                _pen = id;
+                break;
+            case MotionEventActions.Up or MotionEventActions.Cancel:
+            case MotionEventActions.PointerUp when id == _pen:
+                LiftPen();
+                return;
+        }
+        if (_pen is { } pen && e.FindPointerIndex(pen) is >= 0 and int index)
+            PenMoved?.Invoke(new PointF(e.GetX(index), e.GetY(index)));
+    }
+
+    private void LiftPen()
+    {
+        if (_pen is null)
+            return;
+        _pen = null;
+        PenMoved?.Invoke(null);
     }
 
     private void Edit(MotionEvent e)
@@ -163,7 +211,11 @@ internal sealed class GamepadView(Context context, bool overlay, bool hasShoulde
         }
     }
 
-    public void Release() => SetPressed(GameKeys.None);
+    public void Release()
+    {
+        LiftPen();
+        SetPressed(GameKeys.None);
+    }
 
     private void SetPressed(GameKeys keys)
     {

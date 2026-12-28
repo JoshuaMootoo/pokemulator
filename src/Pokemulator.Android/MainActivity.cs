@@ -93,7 +93,7 @@ public sealed class MainActivity : Activity
             return;
         bool editing = _layoutEditor is not null;
         if (editing)
-            _preferences.SetButtons(_gamepad!.IsOverlay, _gamepad.Arrangement); // Turning the phone moves on to its other layout.
+            _preferences.SetButtons(_gamepad!.IsOverlay, IsDs, _gamepad.Arrangement); // Turning the phone moves on to its other layout.
         _layoutEditor = null;
         ShowGame();
         if (editing)
@@ -222,7 +222,7 @@ public sealed class MainActivity : Activity
     {
         _layoutEditor = null;
         if (save)
-            _preferences.SetButtons(IsLandscape, _gamepad!.Arrangement);
+            _preferences.SetButtons(IsLandscape, IsDs, _gamepad!.Arrangement);
         ShowGame();
         ResumeIfIdle();
     }
@@ -283,7 +283,7 @@ public sealed class MainActivity : Activity
 
         IReadOnlyList<Game> games = _library.Games;
         list.AddView(Ui.Label(this, games.Count == 0
-                ? "Add your own copy of a Pokemon game to start: Red, Blue, Yellow, Gold, Silver, Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen, in English. Randomised copies and Pokemon Unbound work too."
+                ? "Add your own copy of a Pokemon game to start: Red, Blue, Yellow, Gold, Silver, Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen, in English. Randomised copies and Pokemon Unbound work too. DS games play, but are not tracked yet."
                 : "Choose a game", 15, Ui.Muted), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
         foreach (Game game in games)
             list.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
@@ -466,6 +466,8 @@ public sealed class MainActivity : Activity
         _controller.Release();
     }
 
+    private bool IsDs => _session?.Console == GameConsole.Ds;
+
     private bool IsLandscape =>
         Resources!.Configuration!.Orientation == global::Android.Content.Res.Orientation.Landscape;
 
@@ -477,8 +479,10 @@ public sealed class MainActivity : Activity
         _touchKeys = GameKeys.None;
         SendKeys();
 
-        var game = new GameView(this, _session!.Width, _session.Height);
-        _gamepad = new GamepadView(this, landscape, _session.HasShoulderButtons, _preferences.GetButtons(landscape));
+        var game = new GameView(this, _session!.Width, _session.Height, IsDs);
+        game.Touched += pen => _session.Pen = pen;
+        _gamepad = new GamepadView(this, landscape, _session.Console, _session.HasShoulderButtons, _preferences.GetButtons(landscape, IsDs));
+        _gamepad.PenMoved += game.MovePen;
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this);
         _party.Tapped += ShowPokemon;
@@ -501,7 +505,8 @@ public sealed class MainActivity : Activity
             column.AddView(game, Ui.Linear(Ui.Fill, Ui.Wrap));
             var lower = new FrameLayout(this);
             var controls = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            controls.AddView(_party, Ui.Linear(Ui.Fill, this.Dp(60)));
+            if (_session.Tracker is not null)
+                controls.AddView(_party, Ui.Linear(Ui.Fill, this.Dp(60)));
             controls.AddView(_gamepad, Ui.Linear(Ui.Fill, 0, 1));
             lower.AddView(controls, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
             _trackerHost = new FrameLayout(this);

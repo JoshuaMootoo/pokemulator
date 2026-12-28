@@ -70,6 +70,8 @@ public sealed class ControllerState(ControllerBindings bindings)
         InputAction.Right => GameKeys.Right,
         InputAction.A => GameKeys.A,
         InputAction.B => GameKeys.B,
+        InputAction.X => GameKeys.X,
+        InputAction.Y => GameKeys.Y,
         InputAction.L => GameKeys.L,
         InputAction.R => GameKeys.R,
         InputAction.Start => GameKeys.Start,

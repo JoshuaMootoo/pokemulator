@@ -46,11 +46,14 @@ internal sealed class Preferences(Context context)
         set => _store.Edit()!.PutBoolean("hideButtons", value)!.Apply();
     }
 
-    /// <summary>The on-screen buttons, which are arranged separately for each way of holding the phone.</summary>
-    public ButtonLayout GetButtons(bool landscape) => ButtonLayout.Parse(_store.GetString(ButtonsKey(landscape), null));
+    /// <summary>
+    /// The on-screen buttons, which are arranged separately for each way of holding the phone. The DS has more of them,
+    /// and less room, so it also has its own.
+    /// </summary>
+    public ButtonLayout GetButtons(bool landscape, bool ds) => ButtonLayout.Parse(_store.GetString(ButtonsKey(landscape, ds), null));
 
-    public void SetButtons(bool landscape, ButtonLayout layout) =>
-        _store.Edit()!.PutString(ButtonsKey(landscape), layout.ToString())!.Apply();
+    public void SetButtons(bool landscape, bool ds, ButtonLayout layout) =>
+        _store.Edit()!.PutString(ButtonsKey(landscape, ds), layout.ToString())!.Apply();
 
     /// <summary>Every choice the player has made, as text for a backup.</summary>
     public Dictionary<string, string> Export()
@@ -84,7 +87,11 @@ internal sealed class Preferences(Context context)
         edit.Apply();
     }
 
-    private static readonly string[] TextKeys = ["controller", ButtonsKey(landscape: true), ButtonsKey(landscape: false)];
+    private static readonly string[] TextKeys =
+    [
+        "controller", ButtonsKey(landscape: true, ds: false), ButtonsKey(landscape: false, ds: false),
+        ButtonsKey(landscape: true, ds: true), ButtonsKey(landscape: false, ds: true),
+    ];
 
-    private static string ButtonsKey(bool landscape) => landscape ? "buttonsLandscape" : "buttonsPortrait";
+    private static string ButtonsKey(bool landscape, bool ds) => (landscape ? "buttonsLandscape" : "buttonsPortrait") + (ds ? "Ds" : "");
 }

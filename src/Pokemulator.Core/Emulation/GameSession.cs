@@ -27,6 +27,7 @@ public sealed class GameSession : IDisposable
     private readonly short[] _samples = new short[4096];
     private volatile bool _stopping;
     private volatile uint _keys;
+    private volatile object? _pen; // A boxed ScreenPoint, so that both numbers change at once.
     private int _frame;
     private int _waiting;
 
@@ -39,7 +40,7 @@ public sealed class GameSession : IDisposable
         _suspendPath = Path.Combine(directory, SuspendFileName);
         _emulator = new Emulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
-        if (SupportedGames.Recognise(_emulator) is { } game)
+        if (_emulator.Console != GameConsole.Ds && SupportedGames.Recognise(_emulator) is { } game)
         {
             (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;
@@ -72,6 +73,15 @@ public sealed class GameSession : IDisposable
         get => (GameKeys)_keys;
         set => _keys = (uint)value;
     }
+
+    /// <summary>Where the pen is on the DS's lower screen, or null when it is lifted.</summary>
+    public ScreenPoint? Pen
+    {
+        get => (ScreenPoint?)_pen;
+        set => _pen = value;
+    }
+
+    public GameConsole Console => _emulator.Console;
 
     /// <summary>The size of the picture in pixels.</summary>
     public int Width => _emulator.Width;
@@ -243,6 +253,7 @@ public sealed class GameSession : IDisposable
             LetOthersIn();
             lock (_gate)
             {
+                _emulator.Touch(Pen);
                 _emulator.RunFrame(Keys);
                 written = _emulator.ReadAudio(_samples);
                 if (++_frame % FramesPerSnapshot == 0)

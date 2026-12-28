@@ -17,11 +17,13 @@ internal static class ControllerButtons
         [LeftStick] = InputAction.Up, [LeftStick + 1] = InputAction.Down,
         [LeftStick + 2] = InputAction.Left, [LeftStick + 3] = InputAction.Right,
         [(int)Keycode.ButtonA] = InputAction.A, [(int)Keycode.ButtonB] = InputAction.B,
+        [(int)Keycode.ButtonX] = InputAction.X, [(int)Keycode.ButtonY] = InputAction.Y,
         [(int)Keycode.ButtonL1] = InputAction.L, [(int)Keycode.ButtonR1] = InputAction.R,
         [(int)Keycode.ButtonStart] = InputAction.Start, [(int)Keycode.ButtonSelect] = InputAction.Select,
         [(int)Keycode.ButtonL2] = InputAction.Menu, [(int)Keycode.ButtonR2] = InputAction.Speed,
 
         [(int)Keycode.X] = InputAction.A, [(int)Keycode.Z] = InputAction.B,
+        [(int)Keycode.D] = InputAction.X, [(int)Keycode.C] = InputAction.Y,
         [(int)Keycode.A] = InputAction.L, [(int)Keycode.S] = InputAction.R,
         [(int)Keycode.Enter] = InputAction.Start, [(int)Keycode.Del] = InputAction.Select,
     });

@@ -1,4 +1,5 @@
-/* Flat C API over the mGBA core, consumed from C# through P/Invoke.
+/* Flat C API over an emulator, consumed from C# through P/Invoke. libnuzcore is mGBA, for the Game Boy family, and
+ * libnuzds is melonDS, for the DS.
  * One nz_emu is one running game. Not thread safe: call it from one thread. */
 #ifndef NUZCORE_H
 #define NUZCORE_H
@@ -6,9 +7,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NZ_API __attribute__((visibility("default")))
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/* The largest screen. Game Boy games are 160x144. */
+#ifdef _WIN32
+#define NZ_API __declspec(dllexport)
+#else
+#define NZ_API __attribute__((visibility("default")))
+#endif
+
+/* The largest Game Boy family screen. Game Boy games are 160x144. */
 #define NZ_MAX_WIDTH 256
 #define NZ_MAX_HEIGHT 224
 #define NZ_SAMPLE_RATE 32768
@@ -20,10 +29,13 @@ NZ_API nz_emu* nz_open(const char* rom_path, const char* save_path);
 NZ_API void nz_close(nz_emu* emu);
 NZ_API void nz_reset(nz_emu* emu);
 
-/* Runs one video frame. Keys use the GBA order: A B Select Start Right Left Up Down R L. */
+/* Runs one video frame. Keys use the GBA order: A B Select Start Right Left Up Down R L, then X Y on the DS. */
 NZ_API void nz_run_frame(nz_emu* emu, uint32_t keys);
 
-/* The screen size, fixed for each game. */
+/* Holds the pen on the DS's lower screen, in its own pixels. A negative number lifts it. Only in libnuzds. */
+NZ_API void nz_touch(nz_emu* emu, int32_t x, int32_t y);
+
+/* The picture size, fixed for each game. The DS has its two screens one above the other, at 256x384. */
 NZ_API int32_t nz_width(nz_emu* emu);
 NZ_API int32_t nz_height(nz_emu* emu);
 
@@ -37,7 +49,7 @@ NZ_API const uint32_t* nz_video(nz_emu* emu);
 NZ_API int32_t nz_read_audio(nz_emu* emu, int16_t* out, int32_t max_frames);
 
 /* Copies emulated memory without side effects on the game. On the Game Boy, bits 16 and up of an address pick the bank,
- * such as 0x034000 for the start of ROM bank 3. */
+ * such as 0x034000 for the start of ROM bank 3. On the DS only main memory, at 0x02000000, can be read. */
 NZ_API void nz_read_memory(nz_emu* emu, uint32_t address, uint8_t* out, int32_t length);
 
 /* Changes emulated memory between frames. */
@@ -45,5 +57,9 @@ NZ_API void nz_write_memory(nz_emu* emu, uint32_t address, const uint8_t* data, 
 
 NZ_API int32_t nz_save_state(nz_emu* emu, const char* path);
 NZ_API int32_t nz_load_state(nz_emu* emu, const char* path);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

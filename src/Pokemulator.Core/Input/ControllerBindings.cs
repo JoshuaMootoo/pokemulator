@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Pokemulator.Core.Input;
 
 /// <summary>Something a controller button can do.</summary>
-public enum InputAction { Up, Down, Left, Right, A, B, L, R, Start, Select, Speed, Menu, States, Tracker }
+public enum InputAction { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select, Speed, Menu, States, Tracker }
 
 /// <summary>Which controller buttons do what. Buttons are numbered however the device numbers them.</summary>
 public sealed class ControllerBindings(IEnumerable<KeyValuePair<int, InputAction>> bindings)

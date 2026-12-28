@@ -289,7 +289,7 @@ public sealed class GameSessionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => new GameSession(path, _directory, new NoAudio()));
     }
 
-    private static void RunFrames(GameSession session, int count)
+    internal static void RunFrames(GameSession session, int count)
     {
         using var done = new ManualResetEventSlim();
         Exception? error = null;
@@ -315,7 +315,7 @@ public sealed class GameSessionTests : IDisposable
         NativeLibrary.TryLoad("nuzcore", typeof(Emulator).Assembly, null, out _),
         "libnuzcore has not been built for this computer. See the README.");
 
-    private sealed class NoAudio : IAudioSink
+    internal sealed class NoAudio : IAudioSink
     {
         public void Write(ReadOnlySpan<short> stereoSamples) { }
     }

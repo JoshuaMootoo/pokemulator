@@ -22,7 +22,8 @@ internal sealed record Game(string Name, string Directory)
 internal sealed class GameLibrary(Context context)
 {
     private const int LargestRom = 32 * 1024 * 1024;
-    private const int LargestSave = 256 * 1024;
+    private const int LargestDsRom = 512 * 1024 * 1024;
+    private const int LargestSave = 1024 * 1024;
 
     private readonly string _root = Path.Combine(context.FilesDir!.AbsolutePath, "games");
 
@@ -52,25 +53,52 @@ internal sealed class GameLibrary(Context context)
 
     public Game Import(Uri uri)
     {
-        byte[] rom = ReadAll(uri, LargestRom, "That file is too big to be a Game Boy game.");
-        if (!IsAdvanceGame(rom) && !IsGameBoyGame(rom))
-            throw new InvalidDataException("That is not a Game Boy, Game Boy Color or Game Boy Advance game. If it is a .zip, extract the game from it first.");
+        Directory.CreateDirectory(_root);
+        string temporary = Path.Combine(_root, "importing");
+        try
+        {
+            string id = CopyRom(uri, temporary);
+            string directory = DirectoryFor(id);
+            var game = new Game(Path.GetFileNameWithoutExtension(DisplayName(uri)), directory);
+            Directory.CreateDirectory(directory);
+            File.Move(temporary, game.RomPath, overwrite: true);
+            File.WriteAllText(Path.Combine(directory, "name.txt"), game.Name); // Last, as it marks the import complete.
+            File.Delete(WaitingPath(directory));
+            return game;
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
 
-        string directory = DirectoryFor(Convert.ToHexString(SHA256.HashData(rom))[..16]);
-        var game = new Game(Path.GetFileNameWithoutExtension(DisplayName(uri)), directory);
-        Directory.CreateDirectory(directory);
-        File.WriteAllBytes(game.RomPath, rom);
-        File.WriteAllText(Path.Combine(directory, "name.txt"), game.Name); // Last, as it marks the import complete.
-        File.Delete(WaitingPath(directory));
-        return game;
+    /// <summary>Copies a game in pieces, as DS games can be too big to hold in memory. Returns its ID.</summary>
+    private string CopyRom(Uri uri, string path)
+    {
+        using Stream input = context.ContentResolver!.OpenInputStream(uri) ?? throw new IOException("Could not open that file.");
+        using FileStream output = File.Create(path);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[1024 * 1024];
+        int read = input.ReadAtLeast(buffer, RomHeader.Length, throwOnEndOfStream: false);
+        if (RomHeader.Identify(buffer.AsSpan(0, read)) is not { } console)
+            throw new InvalidDataException("That is not a Game Boy, Game Boy Color, Game Boy Advance or DS game. If it is a .zip, extract the game from it first.");
+        int limit = console == GameConsole.Ds ? LargestDsRom : LargestRom;
+        for (; read > 0; read = input.Read(buffer))
+        {
+            hash.AppendData(buffer, 0, read);
+            output.Write(buffer, 0, read);
+            if (output.Length > limit)
+                throw new InvalidDataException("That file is too big to be a game.");
+        }
+        return Convert.ToHexString(hash.GetHashAndReset())[..16];
     }
 
     /// <summary>Replaces the battery save, keeping the old one beside it.</summary>
     public void ImportSave(Game game, Uri uri)
     {
-        byte[] save = ReadAll(uri, LargestSave, "That file is too big to be a Game Boy save.");
+        byte[] save = ReadAll(uri, LargestSave, "That file is too big to be a save.");
         if (save.Length < 512)
-            throw new InvalidDataException("That file is too small to be a Game Boy save.");
+            throw new InvalidDataException("That file is too small to be a save.");
         if (File.Exists(game.SavePath))
             File.Copy(game.SavePath, game.SavePath + ".backup", overwrite: true);
         File.WriteAllBytes(game.SavePath, save);
@@ -134,15 +162,6 @@ internal sealed class GameLibrary(Context context)
 
     private FileStream CreateTemporary() => new(Path.Combine(context.CacheDir!.AbsolutePath, $"{Guid.NewGuid():N}.zip"),
         FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
-
-    private static bool IsAdvanceGame(byte[] rom) => rom.Length >= 0xC0 && rom[0xB2] == 0x96;
-
-    /// <summary>Does the sum that the console itself does before it will start a game.</summary>
-    private static bool IsGameBoyGame(byte[] rom)
-    {
-        const int smallest = 0x8000, title = 0x134, checksum = 0x14D;
-        return rom.Length >= smallest && rom[title..checksum].Aggregate((byte)0, (sum, value) => (byte)(sum - value - 1)) == rom[checksum];
-    }
 
     private byte[] ReadAll(Uri uri, int limit, string tooBig)
     {
