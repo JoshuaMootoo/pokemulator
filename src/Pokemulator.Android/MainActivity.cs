@@ -22,6 +22,9 @@ public sealed class MainActivity : Activity
     private const int PickRom = 1, PickSave = 2, CreateSave = 3, CreateGameBackup = 4, CreateFullBackup = 5, PickBackup = 6;
     private const int RefreshMilliseconds = 250;
 
+    /// <summary>In dp. Sideways, the toolbar is drawn over the game.</summary>
+    public const int ToolbarHeight = 48;
+
     private readonly Handler _handler = new(Looper.MainLooper!);
     private GameLibrary _library = null!;
     private Game? _game;
@@ -494,14 +497,14 @@ public sealed class MainActivity : Activity
         {
             root.AddView(game, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
             root.AddView(_gamepad, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-            root.AddView(bar, new FrameLayout.LayoutParams(Ui.Wrap, this.Dp(48), GravityFlags.Top | GravityFlags.End));
+            root.AddView(bar, new FrameLayout.LayoutParams(Ui.Wrap, this.Dp(ToolbarHeight), GravityFlags.Top | GravityFlags.End));
             _trackerHost = new FrameLayout(this);
             root.AddView(_trackerHost, new FrameLayout.LayoutParams(Resources!.DisplayMetrics!.WidthPixels / 2, Ui.Fill, GravityFlags.Start));
         }
         else
         {
             var column = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            column.AddView(bar, Ui.Linear(Ui.Fill, this.Dp(48)));
+            column.AddView(bar, Ui.Linear(Ui.Fill, this.Dp(ToolbarHeight)));
             column.AddView(game, Ui.Linear(Ui.Fill, Ui.Wrap));
             var lower = new FrameLayout(this);
             var controls = new LinearLayout(this) { Orientation = Orientation.Vertical };

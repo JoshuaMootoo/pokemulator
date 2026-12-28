@@ -139,13 +139,16 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
 
         int screenHeight = _gameHeight / 2;
         float room = _buttonsOnTop ? width - 2 * GamepadView.DsSideWidth(Context!, width, height) : width;
-        float stacked = Math.Min(room / _gameWidth, (float)height / _gameHeight);
-        float beside = Math.Min(room / (_gameWidth * 2), (float)height / screenHeight);
+        float bar = _buttonsOnTop ? Context!.Dp(MainActivity.ToolbarHeight) : 0;
+        float stacked = Math.Min(room / _gameWidth, (height - bar) / _gameHeight);
+        float beside = Math.Min(room / (_gameWidth * 2), (height - bar) / screenHeight);
         float size = Math.Max(stacked, beside), w = _gameWidth * size, h = screenHeight * size;
+        // In the middle, but never under the bar at the top.
+        float total = beside > stacked ? h : h * 2, middle = Math.Max(height / 2f, bar + total / 2);
         for (int i = 0; i < 2; i++)
         {
             float x = width / 2f + (beside > stacked ? (i - 0.5f) * w : 0);
-            float y = height / 2f + (beside > stacked ? 0 : (i - 0.5f) * h);
+            float y = middle + (beside > stacked ? 0 : (i - 0.5f) * h);
             _screens.Add((new Rect(0, i * screenHeight, _gameWidth, (i + 1) * screenHeight), Centred(x, y, w, h)));
         }
 
