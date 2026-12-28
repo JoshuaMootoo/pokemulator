@@ -168,6 +168,7 @@ void nz_reset(nz_emu* emu) {
 
 void nz_run_frame(nz_emu* emu, uint32_t keys) {
 	NDS& nds = *emu->nds;
+	emu->set_clock(); /* Otherwise the console's clock would run ahead while the game is sped up. */
 	nds.SetKeyMask(~keys & AllKeys);
 	nds.RunFrame();
 	for (int screen = 0; screen < 2; ++screen) {

@@ -82,14 +82,22 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
         Arrange();
     }
 
+    /// <summary>How much of each side the DS's buttons take up when they are drawn over the game.</summary>
+    public static float DsSideWidth(Context context, int width, int height) => UnitFor(context, overlay: true, width, height) * 4;
+
+    /// <summary>The length that button sizes and places are multiples of.</summary>
+    private static float UnitFor(Context context, bool overlay, int width, int height)
+    {
+        float unit = Math.Min(width / 9f, height / 7f);
+        return overlay ? Math.Min(unit, context.Dp(52)) : unit;
+    }
+
     private void Arrange()
     {
         int w = Width, h = Height;
         if (w == 0 || h == 0)
             return;
-        float unit = Math.Min(w / 9f, h / 7f);
-        if (overlay)
-            unit = Math.Min(unit, Context!.Dp(52));
+        float unit = UnitFor(Context!, overlay, w, h);
         float middle = overlay ? h - unit * 2.6f : h * 0.52f;
         float shoulder = (overlay ? middle - unit * 3.4f : unit * 0.15f) + unit * 0.475f;
         float menu = h - unit * 0.6f;
@@ -114,8 +122,17 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
             Add("L", GameKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
             Add("R", GameKeys.R, w - unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
         }
-        Add("Select", GameKeys.Select, w / 2f - unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
-        Add("Start", GameKeys.Start, w / 2f + unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+        if (console == GameConsole.Ds && overlay)
+        {
+            // Under the other buttons, so that nothing covers the screens in the middle.
+            Add("Select", GameKeys.Select, unit * 2.1f, h - unit * 0.37f, unit * 1.8f, unit * 0.7f);
+            Add("Start", GameKeys.Start, w - unit * 2.05f, h - unit * 0.37f, unit * 1.8f, unit * 0.7f);
+        }
+        else
+        {
+            Add("Select", GameKeys.Select, w / 2f - unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+            Add("Start", GameKeys.Start, w / 2f + unit * 1.05f, menu, unit * 1.8f, unit * 0.7f);
+        }
         Add(Pad, GameKeys.None, unit * 2.1f, middle, unit * 3.5f, unit * 3.5f);
         _selected = _controls.Find(c => c.Name == selected);
         Invalidate();

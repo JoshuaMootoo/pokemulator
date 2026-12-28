@@ -20,13 +20,16 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     private readonly Lock _gate = new();
     private readonly List<(Rect Source, Rect Target)> _screens = [];
     private readonly bool _hasTouchScreen;
+    private readonly bool _buttonsOnTop;
     private ByteBuffer? _pixels;
     private nint _pixelsAddress;
     private bool _ready;
 
-    public GameView(Context context, int gameWidth, int gameHeight, bool hasTouchScreen) : base(context)
+    /// <param name="buttonsOnTop">Whether the on-screen buttons are drawn over this view. The touch screen keeps clear of them.</param>
+    public GameView(Context context, int gameWidth, int gameHeight, bool hasTouchScreen, bool buttonsOnTop) : base(context)
     {
         _hasTouchScreen = hasTouchScreen;
+        _buttonsOnTop = buttonsOnTop;
         _gameWidth = gameWidth;
         _gameHeight = gameHeight;
         _bitmap = Bitmap.CreateBitmap(gameWidth, gameHeight, Bitmap.Config.Argb8888!);
@@ -135,8 +138,9 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         }
 
         int screenHeight = _gameHeight / 2;
-        float stacked = Math.Min((float)width / _gameWidth, (float)height / _gameHeight);
-        float beside = Math.Min((float)width / (_gameWidth * 2), (float)height / screenHeight);
+        float room = _buttonsOnTop ? width - 2 * GamepadView.DsSideWidth(Context!, width, height) : width;
+        float stacked = Math.Min(room / _gameWidth, (float)height / _gameHeight);
+        float beside = Math.Min(room / (_gameWidth * 2), (float)height / screenHeight);
         float size = Math.Max(stacked, beside), w = _gameWidth * size, h = screenHeight * size;
         for (int i = 0; i < 2; i++)
         {

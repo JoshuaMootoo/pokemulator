@@ -278,7 +278,7 @@ public sealed class GameSession : IDisposable
     {
         string summary = Latest is { } game && _reader is not null
             ? $"{_reader.Data.AreaName(game.Area)}, {game.Badges} {(game.Badges == 1 ? "badge" : "badges")}"
-            : "No save loaded yet";
+            : _reader is not null ? "No save loaded yet" : "";
         var picture = new ReadOnlySpan<byte>((void*)_emulator.VideoBuffer, _emulator.Width * _emulator.Height * 4);
         States.Prepare(slot, new SaveStateInfo(DateTimeOffset.UtcNow, summary, Tracker?.Run), picture, _emulator.SaveState);
     }

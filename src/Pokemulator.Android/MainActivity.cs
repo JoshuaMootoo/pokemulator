@@ -479,7 +479,7 @@ public sealed class MainActivity : Activity
         _touchKeys = GameKeys.None;
         SendKeys();
 
-        var game = new GameView(this, _session!.Width, _session.Height, IsDs);
+        var game = new GameView(this, _session!.Width, _session.Height, IsDs, landscape);
         game.Touched += pen => _session.Pen = pen;
         _gamepad = new GamepadView(this, landscape, _session.Console, _session.HasShoulderButtons, _preferences.GetButtons(landscape, IsDs));
         _gamepad.PenMoved += game.MovePen;

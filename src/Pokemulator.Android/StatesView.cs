@@ -58,7 +58,7 @@ internal sealed class StatesView : ScrollView
         details.SetPadding(context.Dp(10), 0, 0, 0);
         details.AddView(Ui.Label(context, title, 14, bold: true));
         details.AddView(Ui.Label(context, info is null ? "Empty"
-            : $"{info.SavedAt.ToLocalTime():d MMM, HH:mm}\n{info.Summary}", 12, Ui.Muted));
+            : $"{info.SavedAt.ToLocalTime():d MMM, HH:mm}\n{info.Summary}".TrimEnd(), 12, Ui.Muted));
         var buttons = new LinearLayout(context);
         if (slot != SaveStates.UndoSlot)
             AddButton("Save", Ui.Text, () => SaveClicked?.Invoke(slot, info is not null));
