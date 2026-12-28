@@ -20,5 +20,7 @@ build_library() { # source folder, build folder, name, ABI, then arguments for C
 for abi in arm64-v8a armeabi-v7a x86_64; do
 	build_library "$here" "$here/build/$abi" nuzcore "$abi" "$@"
 done
-# DS games are only fast enough where melonDS can translate their code, and it does not link for Android on x86-64.
+# DS games are only fast enough where melonDS can translate their code, which leaves out 32-bit phones. Its x86-64 code,
+# only used by virtual phones, needs Android 10.
 build_library "$here/ds" "$here/build/ds-arm64-v8a" nuzds arm64-v8a "$@"
+build_library "$here/ds" "$here/build/ds-x86_64" nuzds x86_64 -DANDROID_PLATFORM=android-29 "$@"

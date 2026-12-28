@@ -148,6 +148,7 @@ cmake -S native/ds -B native/build/ds-host -G Ninja && cmake --build native/buil
 
 Set `POKEMULATOR_DEMO_ROM` to a folder when running the tests to also get the imitation game as a file to open in the app.
 
-## Licences
+## Licence
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Pokemulator is free software under the [GNU General Public License, version 3](LICENSE) or, at your option, any later version. It
+comes with no warranty. The emulators and other work it builds on are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,5 +1,8 @@
 # Third-party notices
 
+Pokemulator is free software under the GNU General Public License, version 3 or later, and comes with no warranty. Its source
+code is at https://github.com/JoshuaMootoo/pokemulator. It contains the following work by others.
+
 ## mGBA 0.10.5
 
 Pokemulator's emulator core (`libnuzcore.so`) contains mGBA, copyright (c) 2013-2025 Jeffrey Pfau, used under the
