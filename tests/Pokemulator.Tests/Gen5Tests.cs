@@ -139,7 +139,7 @@ public class Gen5Tests
     public void Lists_what_a_hidden_grotto_can_have()
     {
         var grotto = new byte[78];
-        int[] species = [206, 206, 206, 206, 507, 507, 507, 507, 183, 183, 183, 214];
+        int[] species = [183, 183, 183, 214, 507, 507, 507, 507, 206, 206, 206, 206];
         for (int i = 0; i < species.Length; i++)
         {
             Span<byte> group = grotto.AsSpan(i / 4 * 26);

@@ -96,11 +96,11 @@ internal static class Gen5Encounters
         static int? Read(Archive files, ScriptPlace place) => files[place.File] is var file && place.Offset + 2 <= file.Length ? Short(file, place.Offset) : null;
     }
 
-    /// <summary>A grotto has three groups of four, from common to rare.</summary>
+    /// <summary>A grotto has three groups of four, from rare to common.</summary>
     internal static void AddGrotto(EncounterBuilder areas, int area, ReadOnlySpan<byte> grotto)
     {
         const int groupSize = 26, inGroup = 4, highest = 8, lowest = 12;
-        ReadOnlySpan<int> chances = [75, 20, 5]; // Of the times it has a Pokemon and not an item.
+        ReadOnlySpan<int> chances = [5, 20, 75]; // Of the times it has a Pokemon and not an item.
         var slots = new List<WildSlot>();
         for (int i = 0; i < chances.Length * inGroup; i++)
         {
