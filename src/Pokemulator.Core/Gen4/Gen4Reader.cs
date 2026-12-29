@@ -189,8 +189,8 @@ internal sealed class Gen4Reader : IGameReader
             if (Find(key) is not { InParty: true } found)
                 continue;
             _memory.Read(found.Address, data);
-            if (Gen4Pokemon.FaintedHp(data) is { } fainted)
-                _memory.Write(found.Address + Gen4Pokemon.HpOffset, [(byte)fainted, (byte)(fainted >> 8)]);
+            if (PokemonCipher.FaintedHp(data) is { } fainted)
+                _memory.Write(found.Address + PokemonCipher.HpOffset, [(byte)fainted, (byte)(fainted >> 8)]);
         }
     }
 

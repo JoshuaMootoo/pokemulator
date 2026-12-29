@@ -61,10 +61,10 @@ public class Gen4Tests
             Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? renamed));
             Assert.Equal(("Moss é", pokemon.Key, 33), (renamed!.Nickname, renamed.Key, renamed.Hp));
 
-            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0x8E), Gen4Pokemon.FaintedHp(data)!.Value);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0x8E), PokemonCipher.FaintedHp(data)!.Value);
             Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? fainted));
             Assert.Equal((0, 40, 12), (fainted!.Hp, fainted.MaxHp, fainted.Level));
-            Assert.Null(Gen4Pokemon.FaintedHp(data));
+            Assert.Null(PokemonCipher.FaintedHp(data));
         }
     }
 
@@ -75,6 +75,11 @@ public class Gen4Tests
         data[40] ^= 1;
         Assert.False(Gen4Pokemon.TryDecode(data, out _));
         Assert.False(Gen4Pokemon.TryDecode(new byte[236], out _));
+
+        // The level and HP have no checksum, so only numbers that cannot be real give them away.
+        byte[] scrambled = Make(9, 387, "TURTWIG", 12, 33);
+        scrambled[0x8F] ^= 0xFF;
+        Assert.False(Gen4Pokemon.TryDecode(scrambled, out _));
     }
 
     [Fact]
