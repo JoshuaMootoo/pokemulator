@@ -8,6 +8,9 @@ namespace Pokemulator.Core.GameBoy.Gen1;
 /// <summary>Reads game state out of Red, Blue or Yellow while it runs.</summary>
 internal sealed class Gen1Reader : GameBoyReader
 {
+    private const int BoxesPerBank = 6, BoxSize = 0x462;
+    private const uint SaveMemory = 0xA000;
+
     private const int NoType = 9; // Types before this are physical and those after are special.
 
     private readonly Gen1Tables _tables;
@@ -27,21 +30,52 @@ internal sealed class Gen1Reader : GameBoyReader
 
     protected override bool CanBeShiny => false;
 
+    protected override bool HasSave => Memory.ReadU16(Gen1Layout.SavedPlayerId) == Memory.ReadU16(Layout.PlayerId)
+        && Memory.ReadU8(Gen1Layout.SaveSum) == Sum(Gen1Layout.SavedName, (int)(Gen1Layout.SaveSum - Gen1Layout.SavedName));
+
+    protected override bool IsMidStep => Memory.ReadU8(Layout.StepsLeft) != 0;
+
+    protected override void SaveGame()
+    {
+        foreach (SaveCopy copy in Layout.Save)
+            copy.Run(Memory);
+        Memory.Write(Gen1Layout.SaveSum, [Sum(Gen1Layout.SavedName, (int)(Gen1Layout.SaveSum - Gen1Layout.SavedName))]);
+    }
+
+    /// <summary>Each bank of boxes ends with a sum of all six, and then one for each.</summary>
+    protected override void OnBoxChanged(PokemonList box)
+    {
+        uint bank = box.Address & 0xFFFF0000 | SaveMemory, sums = bank + BoxesPerBank * BoxSize;
+        Memory.Write(sums, [Sum(bank, BoxesPerBank * BoxSize)]);
+        for (uint i = 0; i < BoxesPerBank; i++)
+            Memory.Write(sums + 1 + i, [Sum(bank + i * BoxSize, BoxSize)]);
+    }
+
+    private byte Sum(uint address, int length)
+    {
+        var data = new byte[length];
+        Memory.Read(address, data);
+        byte sum = 0;
+        foreach (byte value in data)
+            sum += value;
+        return (byte)~sum;
+    }
+
     /// <summary>The current box is kept with the party. The rest are in the save, once the player has first changed box.</summary>
     protected override IEnumerable<PokemonList> Boxes
     {
         get
         {
             yield return CurrentBox;
-            const int perBank = 6, boxes = 12;
-            const uint firstBank = 2, saveMemory = 0xA000, boxSize = 0x462;
+            const int boxes = 12;
+            const uint firstBank = 2;
             byte number = Memory.ReadU8(Layout.BoxNumber);
             if ((number & 0x80) == 0)
                 yield break;
             for (int box = 0; box < boxes; box++)
             {
                 if (box != (number & 0x7F))
-                    yield return CurrentBox with { Address = (firstBank + (uint)(box / perBank)) << 16 | saveMemory + (uint)(box % perBank) * boxSize };
+                    yield return CurrentBox with { Address = (firstBank + (uint)(box / BoxesPerBank)) << 16 | SaveMemory + (uint)(box % BoxesPerBank * BoxSize) };
             }
         }
     }

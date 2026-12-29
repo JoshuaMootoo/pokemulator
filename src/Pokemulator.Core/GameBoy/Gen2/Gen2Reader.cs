@@ -8,6 +8,9 @@ namespace Pokemulator.Core.GameBoy.Gen2;
 /// <summary>Reads game state out of Gold, Silver or Crystal while it runs.</summary>
 internal sealed class Gen2Reader : GameBoyReader
 {
+    private const int BoxSize = 0x450, MailSize = 0x2F, MostOnMap = 13, PersonSize = 0x28;
+    private const uint PartyMail = 0xA600;
+
     private const int FirstSpecialType = 20; // Types before this are physical.
 
     private readonly Gen2Tables _tables;
@@ -28,19 +31,82 @@ internal sealed class Gen2Reader : GameBoyReader
 
     protected override bool CanBeShiny => true;
 
+    protected override bool HasSave => Memory.ReadU16(Gen2Layout.SavedPlayer) == Memory.ReadU16(Layout.Player)
+        && Memory.ReadU16(Layout.SaveSum) == SumOfSave();
+
+    protected override bool IsMidStep => Memory.ReadU8(Layout.StepFlags) != 0;
+
+    protected override void SaveGame()
+    {
+        const int optionsSize = 8;
+        const byte noTextScroll = 1 << 4;
+        Memory.Write(Layout.TimeOfSave, [Memory.ReadU8(Layout.Day), Memory.ReadU8(Layout.Hour), Memory.ReadU8(Layout.Hour + 2), Memory.ReadU8(Layout.Hour + 4)]);
+        byte[] everyone = ReadBytes(Layout.Everyone, MostOnMap * PersonSize);
+        Memory.Write(Layout.Everyone, WithoutScrolling(everyone));
+        foreach (SaveCopy copy in Layout.Save)
+            copy.Run(Memory);
+        Memory.Write(Layout.Everyone, everyone);
+        new SaveCopy(Layout.Options, Gen2Layout.SavedOptions, optionsSize).Run(Memory);
+        Memory.Write(Gen2Layout.SavedOptions, [(byte)(Memory.ReadU8(Layout.Options) & ~noTextScroll)]);
+        new SaveCopy(Layout.Options, Layout.SecondOptions, optionsSize).Run(Memory);
+        ushort sum = SumOfSave();
+        foreach (uint place in (ReadOnlySpan<uint>)[Layout.SaveSum, Layout.SecondSum])
+            Memory.Write(place, [(byte)sum, (byte)(sum >> 8)]);
+
+        // The game loads these copies when it starts.
+        new SaveCopy(CurrentBox.Address, AddressOf(CurrentBoxNumber), BoxSize - 2).Run(Memory);
+        new SaveCopy(PartyMail, 0xA71A, 6 * MailSize).Run(Memory);
+        new SaveCopy(0xA834, 0xAA0B, 1 + 10 * MailSize).Run(Memory); // The mailbox.
+    }
+
+    /// <summary>
+    /// Where people are on screen depends on how far the view has scrolled, which is not saved. Opening the menu puts
+    /// that right, and without it the player would seem to stand somewhere else after loading.
+    /// </summary>
+    private byte[] WithoutScrolling(byte[] everyone)
+    {
+        const int screenX = 0x17, screenY = 0x18;
+        byte[] moved = [.. everyone];
+        byte x = Memory.ReadU8(Layout.Scrolled), y = Memory.ReadU8(Layout.Scrolled + 1);
+        for (int person = 0; person < moved.Length; person += PersonSize)
+        {
+            if (moved[person] == 0)
+                continue;
+            moved[person + screenX] += x;
+            moved[person + screenY] += y;
+        }
+        return moved;
+    }
+
+    private ushort SumOfSave()
+    {
+        var data = new byte[Layout.SaveLength];
+        Memory.Read(Gen2Layout.SavedPlayer, data);
+        ushort sum = 0;
+        foreach (byte value in data)
+            sum += value;
+        return sum;
+    }
+
+    private static uint AddressOf(int box)
+    {
+        const int perBank = 7;
+        const uint firstBank = 2, saveMemory = 0xA000;
+        return (firstBank + (uint)(box / perBank)) << 16 | saveMemory + (uint)(box % perBank * BoxSize);
+    }
+
     protected override IEnumerable<PokemonList> Boxes
     {
         get
         {
-            const int perBank = 7, boxes = 14;
-            const uint firstBank = 2, saveMemory = 0xA000, boxSize = 0x450;
+            const int boxes = 14;
             yield return CurrentBox;
             int current = CurrentBoxNumber;
             for (int box = 0; box < boxes; box++)
             {
                 // The current box has an out of date copy among the others.
                 if (box != current)
-                    yield return CurrentBox with { Address = (firstBank + (uint)(box / perBank)) << 16 | saveMemory + (uint)(box % perBank) * boxSize };
+                    yield return CurrentBox with { Address = AddressOf(box) };
             }
         }
     }
@@ -110,9 +176,7 @@ internal sealed class Gen2Reader : GameBoyReader
     /// <summary>Mail is kept apart from the Pokemon that carry it.</summary>
     protected override void SwapExtras(int first, int second)
     {
-        const uint partyMail = 0xA600;
-        const int mailSize = 0x2F;
-        SwapBytes(partyMail + (uint)(first * mailSize), partyMail + (uint)(second * mailSize), mailSize);
+        SwapBytes(PartyMail + (uint)(first * MailSize), PartyMail + (uint)(second * MailSize), MailSize);
     }
 
     protected override PokemonSheet ReadSheet(GameBoyPokemon pokemon, ReadOnlySpan<byte> raw, bool inParty)

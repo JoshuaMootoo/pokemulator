@@ -34,6 +34,18 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
 
     protected abstract bool CanBeShiny { get; }
 
+    /// <summary>Whether there is a save of this playthrough, so that the app can bring it up to date.</summary>
+    protected abstract bool HasSave { get; }
+
+    /// <summary>Whether the player is between tiles. Saving then would leave them there.</summary>
+    protected abstract bool IsMidStep { get; }
+
+    /// <summary>Saves the game exactly as the game itself does, from where the player stands.</summary>
+    protected abstract void SaveGame();
+
+    /// <summary>Sums up a changed box, in the games that do.</summary>
+    protected virtual void OnBoxChanged(PokemonList box) { }
+
     public abstract GameSnapshot? Read();
 
     protected abstract PokemonSheet ReadSheet(GameBoyPokemon pokemon, ReadOnlySpan<byte> raw, bool inParty);
@@ -90,37 +102,54 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
     public IReadOnlyList<PcBox> ReadStorage()
     {
         int current = CurrentBoxNumber;
-        List<PokemonList> boxes = [.. Boxes];
-        boxes.RemoveAt(0);
-        boxes.Insert(Math.Min(current, boxes.Count), CurrentBox);
+        List<PokemonList> boxes = BoxesInOrder();
+        bool hasSave = HasSave;
         return [.. boxes.Select(box =>
         {
             var slots = new Pokemon?[box.Capacity];
-            (ReadList(box) ?? []).ToArray().CopyTo(slots, 0);
+            List<GameBoyPokemon>? found = ReadList(box);
+            (found ?? []).ToArray().CopyTo(slots, 0);
             bool isCurrent = box == CurrentBox;
-            return new PcBox($"Box {(isCurrent ? current : boxes.IndexOf(box)) + 1}", slots, isCurrent);
+            return new PcBox($"Box {(isCurrent ? current : boxes.IndexOf(box)) + 1}", slots, isCurrent || (hasSave && found is not null), !isCurrent);
         })];
+    }
+
+    private List<PokemonList> BoxesInOrder()
+    {
+        List<PokemonList> boxes = [.. Boxes];
+        boxes.RemoveAt(0);
+        boxes.Insert(Math.Min(CurrentBoxNumber, boxes.Count), CurrentBox);
+        return boxes;
     }
 
     public BoxMoveResult TryMove(BoxMove move)
     {
-        if (Read() is not { PlayerIsFree: true, PartyIsBorrowed: false } || ReadList(Party) is not { } party || ReadList(CurrentBox) is not { } box)
+        if (Read() is not { PlayerIsFree: true, PartyIsBorrowed: false } || ReadList(Party) is not { } party)
             return BoxMoveResult.Busy;
 
-        PokemonList current = CurrentBox;
+        // While the other boxes do not exist yet, the current one is the only one there is, whatever its number.
+        List<PokemonList> boxes = BoxesInOrder();
+        PokemonList current = move.BoxedKey is null ? boxes.ElementAtOrDefault(move.Box) : Find(move.BoxedKey) is (var holder, _, _) ? holder : default;
+        if (current == default || current == Party)
+            return BoxMoveResult.Gone;
+        bool savesGame = current != CurrentBox;
+        if (ReadList(current) is not { } box)
+            return savesGame ? BoxMoveResult.OtherBox : BoxMoveResult.Busy;
         int from = party.FindIndex(p => p.Key == move.PartyKey), to = box.FindIndex(p => p.Key == move.BoxedKey);
         if (move.PartyKey is not null && from < 0)
             return BoxMoveResult.Gone;
         if (move.BoxedKey is not null && to < 0)
-            return Find(move.BoxedKey) is null ? BoxMoveResult.Gone : BoxMoveResult.OtherBox;
+            return BoxMoveResult.Gone;
         if (move.PartyKey is null && party.Count >= PartySlots)
             return BoxMoveResult.PartyFull;
-        if (move.BoxedKey is null && move.Box != CurrentBoxNumber)
-            return BoxMoveResult.OtherBox;
         if (move.BoxedKey is null && box.Count >= current.Capacity)
             return BoxMoveResult.BoxFull;
         if (move.PartyKey is not null && HoldsMail(Party.PokemonAt(from)))
             return BoxMoveResult.HoldsMail;
+        if (savesGame && !HasSave)
+            return BoxMoveResult.OtherBox;
+        if (savesGame && IsMidStep)
+            return BoxMoveResult.Busy;
 
         Entry? leaving = move.PartyKey is null ? null : ReadEntry(Party, from), joining = move.BoxedKey is null ? null : ReadEntry(current, to);
         if (joining is not null)
@@ -143,6 +172,11 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
             Remove(current, to, box.Count);
         SetCount(Party, party.Count + (joining is null ? 0 : 1) - (leaving is null ? 0 : 1));
         SetCount(current, box.Count + (leaving is null ? 0 : 1) - (joining is null ? 0 : 1));
+        if (savesGame)
+        {
+            OnBoxChanged(current);
+            SaveGame();
+        }
         return BoxMoveResult.Done;
     }
 
@@ -180,7 +214,7 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
         Memory.Write(list.SpeciesOf(count), [end]);
     }
 
-    private byte[] ReadBytes(uint address, int length)
+    protected byte[] ReadBytes(uint address, int length)
     {
         var data = new byte[length];
         Memory.Read(address, data);
