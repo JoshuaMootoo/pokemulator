@@ -67,6 +67,9 @@ internal sealed record GameLayout
     /// <summary>Each PC box, for games that spread them around and pack them to 58 bytes a Pokemon.</summary>
     public uint[] PackedBoxes { get; init; } = [];
 
+    /// <summary>The name of each of <see cref="PackedBoxes"/>.</summary>
+    public uint[] PackedBoxNames { get; init; } = [];
+
     /// <summary>For games whose own engine can already enforce some rules.</summary>
     public OwnRules? OwnRules { get; init; }
 

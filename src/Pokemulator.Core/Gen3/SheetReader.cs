@@ -72,6 +72,16 @@ internal static class SheetReader
         party.Clear();
         boxed.CopyTo(party);
         party[84] = (byte)sheet.Level;
+        if (layout.PackedBoxes.Length > 0)
+        {
+            // These games do not encrypt Pokemon, so what the PC leaves out can go straight in.
+            const int firstMove = 44, firstPp = 52, ppUps = 40;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                int move = BinaryPrimitives.ReadUInt16LittleEndian(party[(firstMove + slot * 2)..]);
+                party[firstPp + slot] = (byte)MaxPp(memory.ReadU8(layout.Moves + (uint)(move * Tables.MoveSize) + 4), party[ppUps], slot);
+            }
+        }
         party[85] = noMail;
         BinaryPrimitives.WriteUInt16LittleEndian(party[86..], (ushort)sheet.Stats[0].Value);
         for (int i = 0; i < StatOrder.Length; i++)
@@ -118,7 +128,7 @@ internal static class SheetReader
             if (move == 0 || move >= layout.Family.Sizes.Moves)
                 continue;
             memory.Read(layout.Moves + (uint)(move * Tables.MoveSize), info);
-            int power = info[1], type = info[2], pp = info[4], maxPp = pp + pp * 20 * ((ppUps >> (slot * 2)) & 3) / 100;
+            int power = info[1], type = info[2], pp = info[4], maxPp = MaxPp(pp, ppUps, slot);
             moves.Add(new MoveLine(
                 MoveName(memory, layout, move),
                 TypeName(memory, layout, type),
@@ -131,6 +141,8 @@ internal static class SheetReader
         }
         return moves;
     }
+
+    private static int MaxPp(int pp, byte ppUps, int slot) => pp + pp * 20 * ((ppUps >> (slot * 2)) & 3) / 100;
 
     private static MoveCategory CategoryOf(GameFamily family, ReadOnlySpan<byte> move)
     {
