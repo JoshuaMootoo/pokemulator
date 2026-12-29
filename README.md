@@ -7,6 +7,7 @@ It tracks the English versions of these, including copies randomised with the Un
 - **Red, Blue and Yellow**
 - **Gold, Silver and Crystal**
 - **Ruby, Sapphire, Emerald, FireRed and LeafGreen**, and the ROM hack **Pokemon Unbound**
+- **Platinum**
 
 Other Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS games play, but without tracking. DS games need a phone with
 a 64-bit ARM processor. No games are included: use your own.
@@ -52,6 +53,14 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - After the League come Kanto's eight gym leaders and then Red. The level cap never goes down, so it stays at the Champion's
   level until you have beaten all eight.
 - The encounter list separates morning, day and night, and includes trees, rocks, swarms and the Bug-Catching Contest.
+
+### Platinum
+
+- The encounter list separates morning, night, swarms, the Poke Radar and honey trees. "Walking" is what the day has.
+  Pokemon that need a Game Boy Advance game in the DS are left out.
+- With no items in battle, everything but Poke Balls is missing from the bag during a battle.
+- Safari Balls in the Great Marsh are not refused, though a second catch there is recorded as a rule break.
+- When a Poke Ball is refused, the game says there is no room left in the PC.
 
 ### Pokemon Unbound
 
@@ -115,7 +124,7 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 | `native` | A small C API over [mGBA](https://mgba.io), the same API over [melonDS](https://melonds.kuribo64.net) in `native/ds`, and scripts to rebuild them. |
 | `tests` | Tests, a homemade GBA program that imitates each game's memory, and a small DS program. |
 
-Each game's addresses are in `Gen3/GameLayouts.cs`, `GameBoy/Gen1/Gen1Layout.cs` or `GameBoy/Gen2/Gen2Layout.cs`. For the third
+Each game's addresses are in `Gen4/Gen4Layout.cs`, `Gen3/GameLayouts.cs`, `GameBoy/Gen1/Gen1Layout.cs` or `GameBoy/Gen2/Gen2Layout.cs`. For the third
 generation, what sister games share is in `Gen3/GameFamily.cs`, and Unbound has its own file, `Gen3/UnboundLayout.cs`. A game
 from another generation needs its own `IGameReader`, which produces a `GameSnapshot`, and `IRuleEnforcer`.
 
