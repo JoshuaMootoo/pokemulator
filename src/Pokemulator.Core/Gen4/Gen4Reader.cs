@@ -346,9 +346,9 @@ internal sealed class Gen4Reader : IGameReader
     /// <summary>The message being shown, with the names filled in.</summary>
     private string? ReadText(uint battle)
     {
-        const uint message = 0x18, lengthOffset = 2, characters = 8;
+        const uint message = 0x18, lengthOffset = 2, characters = 8, textMark = 0xB6F8D2EC;
         const int longest = 160;
-        if (Follow(battle + message) is not { } text)
+        if (Follow(battle + message) is not { } text || _memory.ReadU32(text + 4) != textMark)
             return null;
         Span<byte> codes = stackalloc byte[Math.Min((int)_memory.ReadU16(text + lengthOffset), longest) * 2];
         _memory.Read(text + characters, codes);
