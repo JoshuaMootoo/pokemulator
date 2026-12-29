@@ -16,14 +16,12 @@ namespace Pokemulator.Android;
 
 [Activity(MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
-        | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode)]
+        | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode
+        | ConfigChanges.Density)]
 public sealed class MainActivity : Activity
 {
     private const int PickRom = 1, PickSave = 2, CreateSave = 3, CreateGameBackup = 4, CreateFullBackup = 5, PickBackup = 6;
     private const int RefreshMilliseconds = 250;
-
-    /// <summary>In dp. Sideways, the toolbar is drawn over the game.</summary>
-    public const int ToolbarHeight = 48;
 
     private readonly Handler _handler = new(Looper.MainLooper!);
     private GameLibrary _library = null!;
@@ -33,6 +31,8 @@ public sealed class MainActivity : Activity
     private GameView? _gameView;
     private GamepadView? _gamepad;
     private PartyStrip? _party;
+    private SidePanel? _side;
+    private ScreenShape _shape;
     private TrackerPanel? _tracker;
     private ViewGroup? _trackerHost;
     private Preferences _preferences = null!;
@@ -93,10 +93,13 @@ public sealed class MainActivity : Activity
     {
         base.OnConfigurationChanged(newConfig);
         if (_session is null)
+        {
+            ShowLibrary(); // Its sizes depend on the screen.
             return;
+        }
         bool editing = _layoutEditor is not null;
         if (editing)
-            _preferences.SetButtons(_gamepad!.IsOverlay, IsDs, _gamepad.Arrangement); // Turning the phone moves on to its other layout.
+            _preferences.SetButtons(_shape, IsDs, _gamepad!.Arrangement); // Turning or unfolding the phone moves on to its other layout.
         _layoutEditor = null;
         ShowGame();
         if (editing)
@@ -213,10 +216,14 @@ public sealed class MainActivity : Activity
         if (_tracker is not null)
             ToggleTracker();
         _session!.Pause();
-        _toolbar!.Visibility = _party!.Visibility = ViewStates.Invisible;
+        _toolbar!.Visibility = ViewStates.Invisible;
+        // Still shown, because the picture can end up behind it.
+        View party = _side is not null ? _side : _party!;
+        party.Enabled = false;
+        party.Alpha = 0.4f;
         _gamepad!.Visibility = ViewStates.Visible;
-        _gamepad.Editing = true;
-        _layoutEditor = new LayoutEditor(this, _gamepad, () => CloseLayoutEditor(save: true), () => CloseLayoutEditor(save: false));
+        _gamepad.Editing = _gameView!.Editing = true;
+        _layoutEditor = new LayoutEditor(this, _gamepad, _gameView, () => CloseLayoutEditor(save: true), () => CloseLayoutEditor(save: false));
         int width = Math.Min(Resources!.DisplayMetrics!.WidthPixels, this.Dp(340));
         _root!.AddView(_layoutEditor, new FrameLayout.LayoutParams(width, Ui.Wrap, GravityFlags.Top | GravityFlags.CenterHorizontal));
     }
@@ -225,7 +232,7 @@ public sealed class MainActivity : Activity
     {
         _layoutEditor = null;
         if (save)
-            _preferences.SetButtons(IsLandscape, IsDs, _gamepad!.Arrangement);
+            _preferences.SetButtons(_shape, IsDs, _gamepad!.Arrangement);
         ShowGame();
         ResumeIfIdle();
     }
@@ -464,6 +471,7 @@ public sealed class MainActivity : Activity
         _tracker = null;
         _area = null;
         _gamepad = null;
+        _side = null;
         _layoutEditor = null;
         _touchKeys = GameKeys.None;
         _controller.Release();
@@ -471,57 +479,43 @@ public sealed class MainActivity : Activity
 
     private bool IsDs => _session?.Console == GameConsole.Ds;
 
-    private bool IsLandscape =>
-        Resources!.Configuration!.Orientation == global::Android.Content.Res.Orientation.Landscape;
-
     private void ShowGame()
     {
-        bool landscape = IsLandscape;
+        Configuration screen = Resources!.Configuration!;
+        _shape = PlayLayout.ShapeOf(screen.SmallestScreenWidthDp, screen.Orientation == global::Android.Content.Res.Orientation.Landscape);
         bool trackerWasOpen = _tracker is not null;
         _tracker = null;
         _touchKeys = GameKeys.None;
         SendKeys();
 
-        var game = new GameView(this, _session!.Width, _session.Height, IsDs, landscape);
+        ButtonLayout arrangement = _preferences.GetButtons(_shape, IsDs);
+        var game = new GameView(this, _session!.Width, _session.Height, IsDs, arrangement,
+            _shape == ScreenShape.Sideways ? global::Android.Graphics.Color.Black : Ui.Background);
         game.Touched += pen => _session.Pen = pen;
-        _gamepad = new GamepadView(this, landscape, _session.Console, _session.HasShoulderButtons, _preferences.GetButtons(landscape, IsDs));
-        _gamepad.PenMoved += game.MovePen;
+        _gamepad = new GamepadView(this, _shape, _session.Console, _session.HasShoulderButtons, arrangement,
+            point => game.IsOnTouchScreen(InGame(point)));
+        _gamepad.PenMoved += point => game.MovePen(point is null ? null : InGame(point));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
-        _party = new PartyStrip(this);
+        _party = new PartyStrip(this, vertical: _shape == ScreenShape.Large);
         _party.Tapped += ShowPokemon;
         _party.Swapped += (first, second) => SwapParty(first, second);
-        LinearLayout bar = _toolbar = BuildToolbar();
+        _toolbar = BuildToolbar();
+        _trackerHost = new FrameLayout(this);
 
+        bool showParty = _session.Tracker is not null && _shape != ScreenShape.Sideways;
+        _side = showParty && _shape == ScreenShape.Large ? new SidePanel(this, _party, ToggleTracker) : null;
+        var contents = new PlayContents(_shape, Resources.DisplayMetrics!.Density, _session.Width, _session.Height, IsDs, showParty);
         FrameLayout root = _root = new FrameLayout(this);
-        if (landscape)
-        {
-            root.AddView(game, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-            root.AddView(_gamepad, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-            root.AddView(bar, new FrameLayout.LayoutParams(Ui.Wrap, this.Dp(ToolbarHeight), GravityFlags.Top | GravityFlags.End));
-            _trackerHost = new FrameLayout(this);
-            root.AddView(_trackerHost, new FrameLayout.LayoutParams(Resources!.DisplayMetrics!.WidthPixels / 2, Ui.Fill, GravityFlags.Start));
-        }
-        else
-        {
-            var column = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            column.AddView(bar, Ui.Linear(Ui.Fill, this.Dp(ToolbarHeight)));
-            column.AddView(game, Ui.Linear(Ui.Fill, Ui.Wrap));
-            var lower = new FrameLayout(this);
-            var controls = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            if (_session.Tracker is not null)
-                controls.AddView(_party, Ui.Linear(Ui.Fill, this.Dp(60)));
-            controls.AddView(_gamepad, Ui.Linear(Ui.Fill, 0, 1));
-            lower.AddView(controls, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-            _trackerHost = new FrameLayout(this);
-            lower.AddView(_trackerHost, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-            column.AddView(lower, Ui.Linear(Ui.Fill, 0, 1));
-            root.AddView(column, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-        }
+        root.AddView(new PlayView(this, contents, game, _gamepad, _toolbar, _side is not null ? _side : showParty ? _party : null, _trackerHost),
+            new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
         root.SetFitsSystemWindows(true);
         _gameView = game;
         SetContentView(root);
         if (trackerWasOpen)
             ToggleTracker();
+
+        // The buttons can be over the game's picture, but the two views do not start at the same place.
+        global::Android.Graphics.PointF InGame(global::Android.Graphics.PointF point) => new(point.X + _gamepad!.Left, point.Y + _gamepad.Top);
     }
 
     private LinearLayout BuildToolbar()
@@ -576,6 +570,7 @@ public sealed class MainActivity : Activity
         if (_session is not { } session)
             return;
         _party?.Show(ReadParty(session));
+        _side?.Show(session);
         if (session.Latest?.Area != _area)
         {
             _area = session.Latest?.Area;
@@ -733,7 +728,7 @@ public sealed class MainActivity : Activity
             return;
         var items = new List<(string Label, Action Action)>
         {
-            ("Button layout", EditLayout),
+            ("Screen layout", EditLayout),
             ("Controller", ShowController),
             ("Encounter list settings", ShowSettings),
             (_muted ? "Turn sound on" : "Turn sound off", () => { _muted = !_muted; _audio!.Muted = _muted; }),
@@ -751,7 +746,7 @@ public sealed class MainActivity : Activity
 
         ShowPaused(new AlertDialog.Builder(this)
             .SetTitle(_game!.Name)!
-            .SetItems([.. items.Select(i => i.Label)], (_, e) => items[e.Which].Action())!);
+            .SetAdapter(new MenuAdapter(this, [.. items.Select(i => i.Label)]), (_, e) => items[e.Which].Action())!);
     }
 
     /// <summary>Shows a dialog with the game paused until it, and any opened from it, are closed.</summary>

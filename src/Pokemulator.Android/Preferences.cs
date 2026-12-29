@@ -47,13 +47,13 @@ internal sealed class Preferences(Context context)
     }
 
     /// <summary>
-    /// The on-screen buttons, which are arranged separately for each way of holding the phone. The DS has more of them,
+    /// The on-screen buttons, which are arranged separately for each shape of screen. The DS has more of them,
     /// and less room, so it also has its own.
     /// </summary>
-    public ButtonLayout GetButtons(bool landscape, bool ds) => ButtonLayout.Parse(_store.GetString(ButtonsKey(landscape, ds), null));
+    public ButtonLayout GetButtons(ScreenShape shape, bool ds) => ButtonLayout.Parse(_store.GetString(ButtonsKey(shape, ds), null));
 
-    public void SetButtons(bool landscape, bool ds, ButtonLayout layout) =>
-        _store.Edit()!.PutString(ButtonsKey(landscape, ds), layout.ToString())!.Apply();
+    public void SetButtons(ScreenShape shape, bool ds, ButtonLayout layout) =>
+        _store.Edit()!.PutString(ButtonsKey(shape, ds), layout.ToString())!.Apply();
 
     /// <summary>Every choice the player has made, as text for a backup.</summary>
     public Dictionary<string, string> Export()
@@ -89,9 +89,13 @@ internal sealed class Preferences(Context context)
 
     private static readonly string[] TextKeys =
     [
-        "controller", ButtonsKey(landscape: true, ds: false), ButtonsKey(landscape: false, ds: false),
-        ButtonsKey(landscape: true, ds: true), ButtonsKey(landscape: false, ds: true),
+        "controller", .. Enum.GetValues<ScreenShape>().SelectMany(s => new[] { ButtonsKey(s, ds: false), ButtonsKey(s, ds: true) }),
     ];
 
-    private static string ButtonsKey(bool landscape, bool ds) => (landscape ? "buttonsLandscape" : "buttonsPortrait") + (ds ? "Ds" : "");
+    private static string ButtonsKey(ScreenShape shape, bool ds) => shape switch
+    {
+        ScreenShape.Sideways => "buttonsLandscape",
+        ScreenShape.Large => "buttonsLarge",
+        _ => "buttonsPortrait",
+    } + (ds ? "Ds" : "");
 }

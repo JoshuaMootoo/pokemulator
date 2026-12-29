@@ -80,14 +80,16 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 
 ### DS games
 
-- Both screens show at once: one above the other upright, side by side sideways. Touch the lower one to use the pen.
+- Both screens show at once: one above the other upright, side by side sideways and unfolded. Touch the lower one to use the pen.
 - X and Y appear with the other buttons, and DS games have their own button layouts.
 - Wi-Fi, the microphone and DSi features are not supported.
 
 ### Controls
 
-- **On-screen buttons:** Menu > Button layout lets you drag each button, resize it and fade them all. Upright and sideways
-  have their own layouts.
+- **Screen layout:** Menu > Screen layout lets you drag and resize the game's picture and each button, and fade the buttons.
+  Upright, sideways and unfolded have their own layouts. A DS game's two screens move separately.
+- **Foldables and tablets:** on a screen at least 600 dp wide, your party, where you are and how the run is going stay beside
+  the game, with the buttons under both.
 - **Controllers:** Bluetooth and USB controllers work straight away, with the D-pad or left stick to move, the right trigger to
   change speed and the left trigger to open the menu. Menu > Controller changes any of it. Keyboards work too.
 

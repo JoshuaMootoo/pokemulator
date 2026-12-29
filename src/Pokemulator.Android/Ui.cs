@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Views;
+using Pokemulator.Core.Input;
 
 namespace Pokemulator.Android;
 
@@ -17,12 +18,16 @@ internal static class Ui
     public static readonly Color Warning = Color.ParseColor("#E5B454");
     public static readonly Color Bad = Color.ParseColor("#E5686B");
 
+    /// <summary>How much bigger text and controls are than on an ordinary phone. A large screen is held further away.</summary>
+    private static float Scale(Context context) =>
+        context.Resources!.Configuration!.SmallestScreenWidthDp >= PlayLayout.LargeWidth ? 1.2f : 1;
+
     public static int Dp(this Context context, float dp) =>
-        (int)MathF.Round(dp * context.Resources!.DisplayMetrics!.Density);
+        (int)MathF.Round(dp * Scale(context) * context.Resources!.DisplayMetrics!.Density);
 
     public static TextView Label(Context context, string text, float size = 14, Color? color = null, bool bold = false)
     {
-        var view = new TextView(context) { Text = text, TextSize = size };
+        var view = new TextView(context) { Text = text, TextSize = size * Scale(context) };
         view.SetTextColor(color ?? Text);
         if (bold)
             view.SetTypeface(null, TypefaceStyle.Bold);
@@ -31,7 +36,7 @@ internal static class Ui
 
     public static Button Button(Context context, string text, Action clicked)
     {
-        var button = new Button(context) { Text = text, TextSize = 13 };
+        var button = new Button(context) { Text = text, TextSize = 13 * Scale(context) };
         button.SetAllCaps(false);
         button.SetTextColor(Text);
         button.Background = new RippleDrawable(global::Android.Content.Res.ColorStateList.ValueOf(Muted), Rounded(context, Raised), null);

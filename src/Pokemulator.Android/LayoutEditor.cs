@@ -9,7 +9,9 @@ internal sealed class LayoutEditor : LinearLayout
 {
     private const int Steps = 100;
 
-    public LayoutEditor(Context context, GamepadView gamepad, Action save, Action cancel) : base(context)
+    private float _grabY;
+
+    public LayoutEditor(Context context, GamepadView gamepad, GameView game, Action save, Action cancel) : base(context)
     {
         Orientation = Orientation.Vertical;
         Clickable = true; // Keeps touches from reaching what is behind.
@@ -17,17 +19,20 @@ internal sealed class LayoutEditor : LinearLayout
         int pad = context.Dp(12);
         SetPadding(pad, pad, pad, pad);
 
-        AddView(Ui.Label(context, "Drag a button to move it, or tap one to change its size.", 13, Ui.Muted));
+        TextView help = Ui.Label(context, "Drag a button or the game's picture to move it, or tap one to change its size. Drag this text to move this panel.", 13, Ui.Muted);
+        help.Touch += MovePanel;
+        AddView(help);
         (TextView sizeLabel, SeekBar size) = AddSlider();
         (TextView opacityLabel, SeekBar opacity) = AddSlider();
         opacityLabel.Text = "Opacity of all buttons";
         ShowValues();
-        gamepad.SelectionChanged += ShowValues;
+        gamepad.SelectionChanged += () => { game.ClearSelection(); ShowValues(); };
+        game.SelectionChanged += ShowValues;
 
         size.ProgressChanged += (_, e) =>
         {
             if (e.FromUser)
-                gamepad.SelectedScale = FromStep(e.Progress, ButtonLayout.SmallestScale, ButtonLayout.LargestScale);
+                gamepad.SelectedScale = game.SelectedScale = FromStep(e.Progress, ButtonLayout.SmallestScale, ButtonLayout.LargestScale);
         };
         opacity.ProgressChanged += (_, e) =>
         {
@@ -36,16 +41,16 @@ internal sealed class LayoutEditor : LinearLayout
         };
 
         var buttons = new LinearLayout(context);
-        AddButton("Reset", () => { gamepad.ResetLayout(); ShowValues(); });
+        AddButton("Reset", () => { gamepad.ResetLayout(); game.ClearSelection(); ShowValues(); });
         AddButton("Cancel", cancel);
         AddButton("Save", save).SetTextColor(Ui.Good);
         AddView(buttons, Ui.Linear(Ui.Fill, Ui.Wrap));
 
         void ShowValues()
         {
-            sizeLabel.Text = gamepad.SelectedName is { } name ? $"Size of {name}" : "Size (tap a button first)";
-            size.Enabled = gamepad.SelectedName is not null;
-            size.Progress = ToStep(gamepad.SelectedScale, ButtonLayout.SmallestScale, ButtonLayout.LargestScale);
+            sizeLabel.Text = (gamepad.SelectedName ?? game.SelectedName) is { } name ? $"Size of {name}" : "Size (tap something first)";
+            size.Enabled = (gamepad.SelectedName ?? game.SelectedName) is not null;
+            size.Progress = ToStep(gamepad.SelectedName is null ? game.SelectedScale : gamepad.SelectedScale, ButtonLayout.SmallestScale, ButtonLayout.LargestScale);
             opacity.Progress = ToStep(gamepad.Opacity, ButtonLayout.FaintestOpacity, 1);
         }
 
@@ -55,6 +60,16 @@ internal sealed class LayoutEditor : LinearLayout
             buttons.AddView(button, Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
             return button;
         }
+    }
+
+    /// <summary>The panel covers part of what is being arranged, so it can be moved out of the way.</summary>
+    private void MovePanel(object? sender, TouchEventArgs touch)
+    {
+        MotionEvent e = touch.Event!;
+        if (e.ActionMasked == MotionEventActions.Down)
+            _grabY = e.RawY - TranslationY;
+        else if (e.ActionMasked == MotionEventActions.Move)
+            TranslationY = Math.Clamp(e.RawY - _grabY, -Top, Math.Max(-Top, ((View)Parent!).Height - Bottom));
     }
 
     private (TextView Label, SeekBar Bar) AddSlider()

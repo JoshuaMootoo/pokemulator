@@ -3,9 +3,23 @@ using System.Globalization;
 namespace Pokemulator.Core.Input;
 
 /// <summary>Where an on-screen button is. X and Y are its centre, from 0 to 1 across the area.</summary>
-public readonly record struct ButtonPlace(float X, float Y, float Scale);
+public readonly record struct ButtonPlace(float X, float Y, float Scale)
+{
+    /// <summary>The nearest place, in pixels, that keeps something of a given size wholly inside an area.</summary>
+    /// <param name="width">Before scaling, like <paramref name="height"/>.</param>
+    public static ButtonPlace Fit(float x, float y, float scale, float width, float height, float areaWidth, float areaHeight)
+    {
+        float largest = Math.Min(ButtonLayout.LargestScale, Math.Min(areaWidth / width, areaHeight / height));
+        scale = Math.Clamp(scale, Math.Min(ButtonLayout.SmallestScale, largest), largest);
+        float halfWidth = width * scale / 2, halfHeight = height * scale / 2;
+        return new ButtonPlace(
+            Math.Clamp(x, halfWidth, Math.Max(halfWidth, areaWidth - halfWidth)),
+            Math.Clamp(y, halfHeight, Math.Max(halfHeight, areaHeight - halfHeight)),
+            scale);
+    }
+}
 
-/// <summary>The player's changes to the on-screen buttons. Anything not in here stays where the app puts it.</summary>
+/// <summary>The player's changes to the on-screen buttons and the game's picture. Anything not in here stays where the app puts it.</summary>
 public sealed class ButtonLayout
 {
     public const float SmallestScale = 0.5f, LargestScale = 2f;

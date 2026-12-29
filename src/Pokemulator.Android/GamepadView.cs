@@ -7,9 +7,11 @@ using Pokemulator.Core.Input;
 namespace Pokemulator.Android;
 
 /// <summary>On-screen buttons. Every finger is tracked, so sliding and pressing several at once both work.</summary>
-/// <param name="overlay">Whether the buttons are drawn over the game.</param>
-internal sealed class GamepadView(Context context, bool overlay, GameConsole console, bool hasShoulderButtons, ButtonLayout layout) : View(context)
+/// <param name="isTouchScreen">Whether a point in this view is over a DS game's lower screen.</param>
+internal sealed class GamepadView(Context context, ScreenShape shape, GameConsole console, bool hasShoulderButtons, ButtonLayout layout,
+    Func<PointF, bool> isTouchScreen) : View(context)
 {
+    private readonly bool _overlay = shape == ScreenShape.Sideways;
     private const string Pad = "Pad";
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
@@ -23,8 +25,8 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
     public event Action<GameKeys>? KeysChanged;
 
     /// <summary>
-    /// Raised with a finger that is on none of the buttons, or null when it lifts. Only for a DS game drawn underneath,
-    /// because the buttons would otherwise keep every finger that comes after the first.
+    /// Raised with a finger that is on the DS's lower screen and none of the buttons, or null when it lifts. The screen can be
+    /// underneath, and the buttons would otherwise keep every finger that comes after the first.
     /// </summary>
     public event Action<PointF?>? PenMoved;
 
@@ -32,7 +34,6 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
     public event Action? SelectionChanged;
 
     public ButtonLayout Arrangement => layout;
-    public bool IsOverlay => overlay;
 
     /// <summary>While on, buttons are dragged instead of pressed.</summary>
     public bool Editing
@@ -61,7 +62,7 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
 
     public float Opacity
     {
-        get => layout.Opacity ?? (overlay ? 0.6f : 1);
+        get => layout.Opacity ?? (_overlay ? 0.6f : 1);
         set
         {
             layout.Opacity = value;
@@ -82,24 +83,14 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
         Arrange();
     }
 
-    /// <summary>How much of each side the DS's buttons take up when they are drawn over the game.</summary>
-    public static float DsSideWidth(Context context, int width, int height) => UnitFor(context, overlay: true, width, height) * 4;
-
-    /// <summary>The length that button sizes and places are multiples of.</summary>
-    private static float UnitFor(Context context, bool overlay, int width, int height)
-    {
-        float unit = Math.Min(width / 9f, height / 7f);
-        return overlay ? Math.Min(unit, context.Dp(52)) : unit;
-    }
-
     private void Arrange()
     {
         int w = Width, h = Height;
         if (w == 0 || h == 0)
             return;
-        float unit = UnitFor(Context!, overlay, w, h);
-        float middle = overlay ? h - unit * 2.6f : h * 0.52f;
-        float shoulder = (overlay ? middle - unit * 3.4f : unit * 0.15f) + unit * 0.475f;
+        float unit = PlayLayout.ButtonUnit(shape, Context!.Resources!.DisplayMetrics!.Density, w, h);
+        float middle = _overlay ? h - unit * 2.6f : h * 0.52f;
+        float shoulder = (_overlay ? middle - unit * 3.4f : unit * 0.15f) + unit * 0.475f;
         float menu = h - unit * 0.6f;
 
         string? selected = _selected?.Name;
@@ -122,7 +113,7 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
             Add("L", GameKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
             Add("R", GameKeys.R, w - unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
         }
-        if (console == GameConsole.Ds && overlay)
+        if (console == GameConsole.Ds && _overlay)
         {
             // Under the other buttons, so that nothing covers the screens in the middle.
             Add("Select", GameKeys.Select, unit * 2.1f, h - unit * 0.37f, unit * 1.8f, unit * 0.7f);
@@ -160,7 +151,7 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
         if (_editing)
         {
             Edit(e);
-            return true;
+            return _selected is not null; // Otherwise the game's picture gets a turn.
         }
 
         FollowPen(e);
@@ -174,23 +165,21 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
                     keys |= KeysAt(e.GetX(i), e.GetY(i));
             }
         }
-        // In landscape the pad covers the game, so let touches that miss it reach what is underneath.
-        if (e.ActionMasked == MotionEventActions.Down && keys == GameKeys.None && overlay && _pen is null)
-            return false;
         SetPressed(keys);
         return true;
     }
 
-    /// <summary>A finger that starts away from the buttons stays the pen until it lifts, even if it crosses one.</summary>
+    /// <summary>A finger that starts on the lower screen, away from the buttons, stays the pen until it lifts, even if it crosses one.</summary>
     private void FollowPen(MotionEvent e)
     {
-        if (console != GameConsole.Ds || !overlay)
+        if (console != GameConsole.Ds)
             return;
         int id = e.GetPointerId(e.ActionIndex);
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down or MotionEventActions.PointerDown
-                when _pen is null && ControlAt(e.GetX(e.ActionIndex), e.GetY(e.ActionIndex)) is null:
+                when _pen is null && ControlAt(e.GetX(e.ActionIndex), e.GetY(e.ActionIndex)) is null
+                    && isTouchScreen(new PointF(e.GetX(e.ActionIndex), e.GetY(e.ActionIndex))):
                 _pen = id;
                 break;
             case MotionEventActions.Up or MotionEventActions.Cancel:
@@ -346,10 +335,7 @@ internal sealed class GamepadView(Context context, bool overlay, GameConsole con
         /// <summary>Moves and resizes, keeping the whole control inside the area.</summary>
         public void MoveTo(float x, float y, float scale, float areaWidth, float areaHeight)
         {
-            float largest = Math.Min(ButtonLayout.LargestScale, Math.Min(areaWidth / baseWidth, areaHeight / baseHeight));
-            Scale = Math.Clamp(scale, Math.Min(ButtonLayout.SmallestScale, largest), largest);
-            X = Math.Clamp(x, Width / 2, Math.Max(Width / 2, areaWidth - Width / 2));
-            Y = Math.Clamp(y, Height / 2, Math.Max(Height / 2, areaHeight - Height / 2));
+            (X, Y, Scale) = ButtonPlace.Fit(x, y, scale, baseWidth, baseHeight, areaWidth, areaHeight);
         }
 
         /// <summary>How far a point is outside the control, or 0 inside it.</summary>
