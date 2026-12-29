@@ -74,6 +74,8 @@ internal sealed class Gen5Tables
 
     public int? ScriptsOf(int map) => Header(map, 6);
 
+    public int? ObjectsOf(int map) => Header(map, 0x16);
+
     public int? WildEncountersOf(int map)
     {
         const int none = 0x1FFF;

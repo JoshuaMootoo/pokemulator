@@ -35,6 +35,7 @@ internal static class Gen5Encounters
         var areas = new EncounterBuilder(Gen5Pokemon.SpeciesCount);
         Archive wild = rom.ReadArchive(layout.WildEncounters);
         var areaOfScript = new Dictionary<int, int>();
+        var areaOfObjects = new Dictionary<int, int>();
         for (int map = 0; map < tables.MapCount; map++)
         {
             if (tables.AreaOf(map) is not { } area)
@@ -43,21 +44,23 @@ internal static class Gen5Encounters
                 AddMap(areas, area, record);
             if (tables.ScriptsOf(map) is { } script)
                 areaOfScript.TryAdd(script, area);
+            if (tables.ObjectsOf(map) is { } standing)
+                areaOfObjects.TryAdd(standing, area);
         }
 
-        Archive scripts = rom.ReadArchive(layout.Scripts);
+        Archive scripts = rom.ReadArchive(layout.Scripts), objects = rom.ReadArchive(layout.Objects);
         var listed = new HashSet<(int, SpecialPokemon)>();
         foreach (ScriptedPokemon place in layout.Scripted)
         {
             int? where = place.Map is { } map ? tables.AreaOf(map)
-                : areaOfScript.TryGetValue((place.Level ?? place.Species).File, out int found) ? found : null;
-            if (where is not { } area || Read(place.Species) is not { } species)
+                : (place.IsObject ? areaOfObjects : areaOfScript).TryGetValue((place.Level ?? place.Species).File, out int found) ? found : null;
+            if (where is not { } area || Read(scripts, place.Species) is not { } species)
                 continue;
             int level = place.Kind switch
             {
                 SpecialKind.Egg => 0,
                 SpecialKind.Starter => StarterLevel,
-                _ => Read(place.Level!.Value) ?? 0,
+                _ => Read(place.IsObject ? objects : scripts, place.Level!.Value) ?? 0,
             };
             var special = new SpecialPokemon(place.Kind, species, level, place.Note);
             if ((level is > 0 and <= 100 || place.Kind == SpecialKind.Egg) && listed.Add((area, special)))
@@ -80,7 +83,7 @@ internal static class Gen5Encounters
         }
         return areas.Build();
 
-        int? Read(ScriptPlace place) => scripts[place.File] is var script && place.Offset + 2 <= script.Length ? Short(script, place.Offset) : null;
+        static int? Read(Archive files, ScriptPlace place) => files[place.File] is var file && place.Offset + 2 <= file.Length ? Short(file, place.Offset) : null;
     }
 
     internal static void AddMap(EncounterBuilder areas, int area, ReadOnlySpan<byte> record)

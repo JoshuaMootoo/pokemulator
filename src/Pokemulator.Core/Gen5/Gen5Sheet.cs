@@ -151,11 +151,12 @@ internal static class Gen5Sheet
     private static string? PlaceName(Gen5Tables tables, int place)
     {
         const int specialPlaces = 30000, farAwayPlaces = 40000;
+        const char unused = '－'; // Fills the lines that stand for nowhere.
         if (place >= farAwayPlaces)
             return null;
         string[] names = place >= specialPlaces ? tables.SpecialPlaces : tables.AreaNames;
         int index = place >= specialPlaces ? place - specialPlaces - 1 : place;
-        return place != 0 && index < names.Length && names[index].Length > 0 ? names[index] : null;
+        return place != 0 && index < names.Length && names[index].Trim(unused).Length > 0 ? names[index] : null;
     }
 
     private static int Short(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadUInt16LittleEndian(data[offset..]);

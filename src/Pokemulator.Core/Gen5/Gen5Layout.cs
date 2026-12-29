@@ -12,7 +12,8 @@ internal readonly record struct ScriptPlace(int File, int Offset);
 /// <summary>A Pokemon that a script hands over or places on the map.</summary>
 /// <param name="Level">Null for an egg.</param>
 /// <param name="Map">Where it is, for scripts that do not belong to one map.</param>
-internal sealed record ScriptedPokemon(SpecialKind Kind, ScriptPlace Species, ScriptPlace? Level, string? Note = null, int? Map = null);
+/// <param name="IsObject">Whether the level is with the objects that stand on a map, and not in a script.</param>
+internal sealed record ScriptedPokemon(SpecialKind Kind, ScriptPlace Species, ScriptPlace? Level, string? Note = null, int? Map = null, bool IsObject = false);
 
 /// <summary>A trade someone offers, and the script of the map they are on.</summary>
 internal readonly record struct TradePlace(int Trade, int Script);
@@ -48,6 +49,9 @@ internal sealed record Gen5Layout
     public required int AreaMask { get; init; }
     public required TextFiles Files { get; init; }
     public required string Scripts { get; init; }
+
+    /// <summary>What stands on each map.</summary>
+    public required string Objects { get; init; }
     public required string Trainers { get; init; }
     public required string TrainerParties { get; init; }
     public required string WildEncounters { get; init; }
@@ -72,6 +76,9 @@ internal sealed record Gen5Layout
     private static ScriptedPokemon OneOff(int file, int species, int level, string? note = null) => new(SpecialKind.OneOff, At(file, species), At(file, level), note);
     private static ScriptedPokemon Gift(int file, int species, int level, string? note = null) => new(SpecialKind.Gift, At(file, species), At(file, level), note);
 
+    private static ScriptedPokemon FakeItem(int file, int species, int objects, int level) =>
+        new(SpecialKind.OneOff, At(file, species), At(objects, level), "Looks like an item on the ground", IsObject: true);
+
     private static IEnumerable<ScriptedPokemon> Fossils(int file, int level, int first, int map)
     {
         const int fossils = 9, apart = 0x1F;
@@ -79,7 +86,6 @@ internal sealed record Gen5Layout
     }
 
     private const string ByStarter = "Which of the three depends on your starter";
-    private const string FakeItem = "Looks like an item on the ground";
 
     private static readonly ScriptedPokemon[] UnovaPokemon =
     [
@@ -106,9 +112,9 @@ internal sealed record Gen5Layout
         OneOff(312, 0x10, 0x23),
         OneOff(752, 0x66D, 0x6DF, "With Tornadus and Thundurus in the party"),
         OneOff(468, 0x4F, 0x62),
-        new(SpecialKind.OneOff, At(897, 0x45), At(331, 0x2AA), FakeItem),
-        new(SpecialKind.OneOff, At(897, 0x45), At(355, 0x196), FakeItem),
-        new(SpecialKind.OneOff, At(897, 0xC1), At(355, 0x24A), FakeItem),
+        FakeItem(897, 0x45, 331, 0x2AA),
+        FakeItem(897, 0x45, 355, 0x196),
+        FakeItem(897, 0xC1, 355, 0x24A),
         .. Fossils(877, 0x3F7, 0x601, 16),
     ];
 
@@ -124,14 +130,15 @@ internal sealed record Gen5Layout
         EventFlags = 0x27C,
         AreaMask = 0xFF,
         Files = new(Species: 70, Areas: 89, Moves: 203, MoveDescriptions: 202, Items: 54, Abilities: 182, AbilityDescriptions: 183,
-            Natures: 35, Types: 287, TrainerNames: 190, SpecialPlaces: 90),
+            Natures: 24, Types: 287, TrainerNames: 190, SpecialPlaces: 92),
         Scripts = "a/0/5/7",
+        Objects = "a/1/2/5",
         Trainers = "a/0/9/2",
         TrainerParties = "a/0/9/3",
         WildEncounters = "a/1/2/6",
         Trades = "a/1/6/5",
         BattlePockets = "a/2/3/2",
-        Bosses = [new([[0x0C, 0x0B, 0x0D], [0x15], [0x16], [0x17], [0x18], [0x19], [0x83], [0x84]], [0xE4, 0xE5, 0xE6, 0xE7, 0xE8])],
+        Bosses = [new([[0x0C, 0x0B, 0x0D], [0x15], [0x16], [0x17], [0x18], [0x19], [0x83], [0x85]], [0xE4, 0xE5, 0xE6, 0xE7, 0xE8])],
         StarterMap = 389,
         Scripted = [.. UnovaPokemon, OneOff(556, 0xCFC, 0xCFE)],
         TradePlaces = [new(0, 46), new(2, 202), new(4, 686), new(5, 830), new(6, 764)],
@@ -143,7 +150,7 @@ internal sealed record Gen5Layout
         GameCode = "IRAO",
         Title = "Pokemon White",
         GameSystem = 0x02146268,
-        Bosses = [Black.Bosses[0] with { Gyms = [.. Black.Bosses[0].Gyms.Take(7), [0x85]] }],
+        Bosses = [Black.Bosses[0] with { Gyms = [.. Black.Bosses[0].Gyms.Take(7), [0x84]] }],
         Scripted = [.. UnovaPokemon, OneOff(556, 0xD15, 0xD17)],
         TradePlaces = [new(1, 46), new(3, 202), new(4, 686), new(5, 830), new(6, 764)],
         Roaming = Black.Roaming! with { Species = 0x940C },
@@ -177,11 +184,11 @@ internal sealed record Gen5Layout
         new(SpecialKind.Egg, At(54, 0xDD), null),
         Gift(526, 0x27E, 0x282, "For sale"),
         Gift(208, 0x5A6, 0x5A8),
-        new(SpecialKind.OneOff, At(1273, 0x45), At(500, 0x46E), FakeItem),
-        new(SpecialKind.OneOff, At(1273, 0x45), At(506, 0x42A), FakeItem),
-        new(SpecialKind.OneOff, At(1273, 0xC7), At(534, 0x2F2), FakeItem),
-        new(SpecialKind.OneOff, At(1273, 0xC7), At(562, 0x3FE), FakeItem),
-        new(SpecialKind.OneOff, At(1273, 0xC7), At(563, 0x742), FakeItem),
+        FakeItem(1273, 0x45, 500, 0x46E),
+        FakeItem(1273, 0x45, 506, 0x42A),
+        FakeItem(1273, 0xC7, 534, 0x2F2),
+        FakeItem(1273, 0xC7, 562, 0x3FE),
+        FakeItem(1273, 0xC7, 563, 0x742),
         .. Fossils(1253, 0x3D6, 0x5E0, 16),
     ];
 
@@ -190,6 +197,8 @@ internal sealed record Gen5Layout
 
     private static readonly BossTrainers ChallengeBosses =
         new([[0x2FC], [0x2FD], [0x2FE], [0x2FF], [0x300], [0x301], [0x302], [0x303]], [0x304, 0x305, 0x306, 0x307, 0x308]);
+
+    private static readonly TradePlace[] SequelTrades = [new(26, 686), new(27, 934), new(28, 764), new(29, 798), new(30, 798)];
 
     private static readonly Gen5Layout Black2 = new()
     {
@@ -204,8 +213,9 @@ internal sealed record Gen5Layout
         DifficultyPart = 0x45,
         AreaMask = 0x3FF,
         Files = new(Species: 90, Areas: 109, Moves: 403, MoveDescriptions: 402, Items: 64, Abilities: 374, AbilityDescriptions: 375,
-            Natures: 35, Types: 489, TrainerNames: 382, SpecialPlaces: 110),
+            Natures: 27, Types: 489, TrainerNames: 382, SpecialPlaces: 112),
         Scripts = "a/0/5/6",
+        Objects = "a/1/2/6",
         Trainers = "a/0/9/1",
         TrainerParties = "a/0/9/2",
         WildEncounters = "a/1/2/7",
@@ -222,6 +232,7 @@ internal sealed record Gen5Layout
             OneOff(652, 0x5C6, 0x5EB, "On some days"),
             Gift(880, 0xAB4, 0xAB8, "Always shiny"),
         ],
+        TradePlaces = [new(24, 1040), .. SequelTrades],
     };
 
     private static readonly Gen5Layout White2 = Black2 with
@@ -238,6 +249,7 @@ internal sealed record Gen5Layout
             OneOff(1102, 0x592, 0x5B7, "On some days"),
             Gift(880, 0xAD3, 0xAD7, "Always shiny"),
         ],
+        TradePlaces = [new(25, 1056), .. SequelTrades],
     };
 
     public static readonly IReadOnlyList<Gen5Layout> All = [Black, White, Black2, White2];
