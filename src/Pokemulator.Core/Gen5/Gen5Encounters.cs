@@ -10,7 +10,7 @@ namespace Pokemulator.Core.Gen5;
 /// </summary>
 internal static class Gen5Encounters
 {
-    private const int SeasonSize = 232, SlotsStart = 8, StarterLevel = 5;
+    private const int SeasonSize = 232, SlotsStart = 8, GrottoSize = 78, StarterLevel = 5;
 
     private static readonly int[] LandChances = [20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1];
     private static readonly int[] SurfChances = [60, 30, 5, 4, 1];
@@ -75,6 +75,16 @@ internal static class Gen5Encounters
                 areas.Add(area, new SpecialPokemon(SpecialKind.Trade, Short(offer, givenOffset), 0) { WantedSpecies = Short(offer, wantedOffset) });
         }
 
+        if (layout.Grottoes is { } grottoes)
+        {
+            Archive files = rom.ReadArchive(grottoes.File);
+            for (int i = 0; i < grottoes.Maps.Count; i++)
+            {
+                if (tables.AreaOf(grottoes.Maps[i]) is { } area && files[i] is var grotto && grotto.Length >= grottoes.Start + GrottoSize)
+                    AddGrotto(areas, area, grotto.Slice(grottoes.Start, GrottoSize));
+            }
+        }
+
         if (layout.Roaming is { } roaming)
         {
             byte[] code = rom.ReadOverlay(roaming.Overlay).Code;
@@ -84,6 +94,23 @@ internal static class Gen5Encounters
         return areas.Build();
 
         static int? Read(Archive files, ScriptPlace place) => files[place.File] is var file && place.Offset + 2 <= file.Length ? Short(file, place.Offset) : null;
+    }
+
+    /// <summary>A grotto has three groups of four, from common to rare.</summary>
+    internal static void AddGrotto(EncounterBuilder areas, int area, ReadOnlySpan<byte> grotto)
+    {
+        const int groupSize = 26, inGroup = 4, highest = 8, lowest = 12;
+        ReadOnlySpan<int> chances = [75, 20, 5]; // Of the times it has a Pokemon and not an item.
+        var slots = new List<WildSlot>();
+        for (int i = 0; i < chances.Length * inGroup; i++)
+        {
+            ReadOnlySpan<byte> group = grotto[(i / inGroup * groupSize)..];
+            int place = i % inGroup;
+            slots.Add(new WildSlot(Short(group, place * 2), group[lowest + place], group[highest + place], chances[i / inGroup]));
+        }
+        // Each is a quarter of its group, so add them up before rounding.
+        areas.AddMap(area, EncounterMethod.HiddenGrotto, slots.GroupBy(s => s.Species).Select(s => new WildSlot(
+            s.Key, s.Min(x => x.MinLevel), s.Max(x => x.MaxLevel), Math.Max(1, s.Sum(x => x.Chance) / inGroup))));
     }
 
     internal static void AddMap(EncounterBuilder areas, int area, ReadOnlySpan<byte> record)

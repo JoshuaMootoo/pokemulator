@@ -38,6 +38,7 @@ public enum EncounterMethod
     ShakingSpot,
     SurfingOnRipples,
     FishingInRipples,
+    HiddenGrotto,
 }
 
 public enum SpecialKind

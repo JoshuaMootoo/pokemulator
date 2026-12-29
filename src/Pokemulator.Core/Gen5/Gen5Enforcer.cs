@@ -39,6 +39,7 @@ internal sealed class Gen5Enforcer : IRuleEnforcer
     private readonly LoadedCode[] _levelChecks;
     private readonly LoadedCode? _fillBattleBag;
     private readonly byte _ballPocket;
+    private bool _noItems;
 
     public Gen5Enforcer(IGameMemory memory, Gen5Reader reader, NdsRom rom)
     {
@@ -105,10 +106,8 @@ internal sealed class Gen5Enforcer : IRuleEnforcer
 
         _reader.BlockCatching(wanted.BlockPokeBalls);
 
-        // Only the pocket with the Poke Balls gets filled.
-        bool noItems = CanBlockBattleItems && wanted.BlockBattleItems;
-        _fillBattleBag?.Set(noItems, (place, code) => WithNumber(code, place == 0 ? _ballPocket : (byte)(_ballPocket + 1)));
-        if (noItems && game.InBattle)
+        _noItems = CanBlockBattleItems && wanted.BlockBattleItems;
+        if (_noItems && game.InBattle)
             _reader.ForgetLastItem();
 
         if (wanted.ForceSetMode)
@@ -116,6 +115,10 @@ internal sealed class Gen5Enforcer : IRuleEnforcer
         if (game.PlayerIsFree)
             _reader.KeepFainted(wanted.KeepFainted);
     }
+
+    /// <summary>Only the pocket with the Poke Balls gets filled. The game loads the code just two frames before it runs.</summary>
+    public void OnFrame() =>
+        _fillBattleBag?.Set(_noItems, (place, code) => WithNumber(code, place == 0 ? _ballPocket : (byte)(_ballPocket + 1)));
 
     private static ushort WithNumber(ushort instruction, byte number) => (ushort)((instruction & 0xFF00) | number);
 }

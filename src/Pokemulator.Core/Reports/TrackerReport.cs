@@ -184,6 +184,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         EncounterMethod.DarkGrass => "Walking in dark grass",
         EncounterMethod.ShakingSpot => "Shaking grass, dust or shadows",
         EncounterMethod.SurfingOnRipples => "Surfing on rippling water",
+        EncounterMethod.HiddenGrotto => "In a hidden grotto",
         EncounterMethod.FishingInRipples => "Fishing in rippling water",
         _ => "Any rod",
     };

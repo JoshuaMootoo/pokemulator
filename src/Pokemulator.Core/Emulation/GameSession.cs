@@ -258,6 +258,7 @@ public sealed class GameSession : IDisposable
                 written = _emulator.ReadAudio(_samples);
                 if (++_frame % FramesPerSnapshot == 0)
                     TakeSnapshot();
+                _enforcer?.OnFrame();
             }
         }
         FrameReady?.Invoke(_emulator.VideoBuffer);

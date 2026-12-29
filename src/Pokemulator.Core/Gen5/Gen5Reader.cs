@@ -216,12 +216,12 @@ internal sealed class Gen5Reader : IGameReader
     /// <summary>Clears the bag's shortcut to the item used last, unless it is a Poke Ball. It is a way around an empty bag.</summary>
     internal void ForgetLastItem()
     {
-        const uint item = 0x2E;
-        if (Follow(_layout.GameSystem) is not { } system || Follow(system + PlayerData) is not { } data || Follow(data + LastItems) is not { } last)
+        if (Follow(_layout.GameSystem) is not { } system || Follow(system + PlayerData) is not { } data || Follow(data + LastItems) is not { } items)
             return;
-        ushort used = _memory.ReadU16(last + item);
+        uint last = items + _layout.LastItem;
+        ushort used = _memory.ReadU16(last);
         if (used != 0 && !IsPokeBall(used))
-            _memory.Write(last + item, [0, 0, 0, 0]);
+            _memory.Write(last, [0, 0, 0, 0]);
     }
 
     private const uint ProcessData = 0x10, ProcessWork = 0x14;
@@ -301,7 +301,10 @@ internal sealed class Gen5Reader : IGameReader
 
     private static bool HasBadge(byte badges, int gym) => (badges >> gym & 1) != 0;
 
-    /// <summary>The game keeps this as a number mixed with one made from the player's save.</summary>
+    /// <summary>
+    /// The game keeps this as a number mixed with one made from the player's save. Until it is chosen there is no
+    /// valid number, which counts as normal.
+    /// </summary>
     private int ReadDifficulty()
     {
         const uint mixed = 0x50, mixer = 0x5C;
@@ -309,9 +312,9 @@ internal sealed class Gen5Reader : IGameReader
             return 0;
         return (_memory.ReadU32(keys + mixed) ^ _memory.ReadU32(keys + mixer)) switch
         {
-            0x00015657 => 1,
+            0x00031239 => 0,
             0x00049589 => 2,
-            _ => 0,
+            _ => 1,
         };
     }
 

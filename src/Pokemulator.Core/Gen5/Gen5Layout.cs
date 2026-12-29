@@ -21,6 +21,10 @@ internal readonly record struct TradePlace(int Trade, int Script);
 /// <summary>A Pokemon that wanders the region. The offsets are inside the overlay that sets it going.</summary>
 internal sealed record RoamingPokemon(int Overlay, int Species, int Level, string? Note);
 
+/// <param name="Start">Where this version's Pokemon start in each grotto's file. The other version's are there too.</param>
+/// <param name="Maps">Which map each file is for.</param>
+internal sealed record HiddenGrottoes(string File, int Start, IReadOnlyList<int> Maps);
+
 /// <summary>Where a Gen 5 game keeps things, in memory and in its files.</summary>
 internal sealed record Gen5Layout
 {
@@ -43,6 +47,9 @@ internal sealed record Gen5Layout
     public required uint BattleFlags { get; init; }
     public required uint EventFlags { get; init; }
 
+    /// <summary>Where the item used last in battle is, among what the game remembers of the bag.</summary>
+    public required uint LastItem { get; init; }
+
     /// <summary>Where the save keeps the difficulty, in the games that have a choice.</summary>
     public int? DifficultyPart { get; init; }
 
@@ -60,7 +67,7 @@ internal sealed record Gen5Layout
     /// <summary>Says which pocket of the battle bag each item goes in.</summary>
     public required string BattlePockets { get; init; }
 
-    /// <summary>The bosses on each difficulty.</summary>
+    /// <summary>The bosses on each difficulty: just one, or easy, normal and challenge.</summary>
     public required IReadOnlyList<BossTrainers> Bosses { get; init; }
 
     /// <summary>Where the first Pokemon is given and the first battle takes place.</summary>
@@ -68,6 +75,7 @@ internal sealed record Gen5Layout
     public required IReadOnlyList<ScriptedPokemon> Scripted { get; init; }
     public IReadOnlyList<TradePlace> TradePlaces { get; init; } = [];
     public RoamingPokemon? Roaming { get; init; }
+    public HiddenGrottoes? Grottoes { get; init; }
 
     public static Gen5Layout? For(string gameCode) => All.FirstOrDefault(l => l.GameCode == gameCode);
 
@@ -126,6 +134,7 @@ internal sealed record Gen5Layout
         BattleOverlay = 93,
         ItemOverlay = 91,
         BattleBagOverlay = 197,
+        LastItem = 0x28,
         BattleFlags = 0x82,
         EventFlags = 0x27C,
         AreaMask = 0xFF,
@@ -192,11 +201,18 @@ internal sealed record Gen5Layout
         .. Fossils(1253, 0x3D6, 0x5E0, 16),
     ];
 
-    private static readonly BossTrainers SequelBosses =
-        new([[0x9C], [0x9D], [0x9A], [0x99], [0x9E], [0x9B], [0x9F], [0xA0]], [0x26, 0x27, 0x28, 0x29, 0x155]);
+    private static readonly BossTrainers EasyBosses =
+        new([[0x9C], [0x9D], [0x9A], [0x99], [0x9E], [0x9B], [0x9F], [0xA0]], [0x26, 0x27, 0x28, 0x29, 0x155],
+            Maps: [489, 502, 488, 63, 97, 108, 121, 473, 144], LevelChange: -1);
+
+    private static readonly BossTrainers NormalBosses = EasyBosses with { LevelChange = 0 };
 
     private static readonly BossTrainers ChallengeBosses =
-        new([[0x2FC], [0x2FD], [0x2FE], [0x2FF], [0x300], [0x301], [0x302], [0x303]], [0x304, 0x305, 0x306, 0x307, 0x308]);
+        new([[0x2FC], [0x2FD], [0x2FE], [0x2FF], [0x300], [0x301], [0x302], [0x303]], [0x304, 0x305, 0x306, 0x307, 0x308],
+            EasyBosses.Maps, LevelChange: 1);
+
+    private static readonly HiddenGrottoes SequelGrottoes = new("a/2/7/3", 0x4E,
+        [445, 329, 385, 331, 331, 337, 370, 370, 348, 232, 474, 475, 376, 376, 155, 154, 321, 321, 319, 387]);
 
     private static readonly TradePlace[] SequelTrades = [new(26, 686), new(27, 934), new(28, 764), new(29, 798), new(30, 798)];
 
@@ -208,6 +224,7 @@ internal sealed record Gen5Layout
         BattleOverlay = 167,
         ItemOverlay = 165,
         BattleBagOverlay = 286,
+        LastItem = 0x2E,
         BattleFlags = 0x9C,
         EventFlags = 0x35E,
         DifficultyPart = 0x45,
@@ -221,7 +238,8 @@ internal sealed record Gen5Layout
         WildEncounters = "a/1/2/7",
         Trades = "a/1/6/3",
         BattlePockets = "a/2/2/8",
-        Bosses = [SequelBosses, SequelBosses, ChallengeBosses],
+        Bosses = [EasyBosses, NormalBosses, ChallengeBosses],
+        Grottoes = SequelGrottoes,
         StarterMap = 427,
         Scripted =
         [
@@ -240,6 +258,7 @@ internal sealed record Gen5Layout
         GameCode = "IRDO",
         Title = "Pokemon White 2",
         GameSystem = 0x02141134,
+        Grottoes = SequelGrottoes with { Start = 0 },
         Scripted =
         [
             .. SequelPokemon,
@@ -257,4 +276,9 @@ internal sealed record Gen5Layout
 
 /// <param name="Gyms">In order, the trainers who can be the leader. Only one of them is, depending on the starter.</param>
 /// <param name="League">Everyone at the end who has to be beaten in one go.</param>
-internal sealed record BossTrainers(IReadOnlyList<IReadOnlyList<int>> Gyms, IReadOnlyList<int> League);
+/// <param name="Maps">Where each gym leader and then the Champion is, for <paramref name="LevelChange"/>.</param>
+/// <param name="LevelChange">
+/// Whether the game takes away (-1) or adds (1) the number that each map has for this, when a trainer's battle starts.
+/// </param>
+internal sealed record BossTrainers(
+    IReadOnlyList<IReadOnlyList<int>> Gyms, IReadOnlyList<int> League, IReadOnlyList<int>? Maps = null, int LevelChange = 0);

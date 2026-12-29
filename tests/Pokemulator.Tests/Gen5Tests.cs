@@ -136,6 +136,24 @@ public class Gen5Tests
     }
 
     [Fact]
+    public void Lists_what_a_hidden_grotto_can_have()
+    {
+        var grotto = new byte[78];
+        int[] species = [206, 206, 206, 206, 507, 507, 507, 507, 183, 183, 183, 214];
+        for (int i = 0; i < species.Length; i++)
+        {
+            Span<byte> group = grotto.AsSpan(i / 4 * 26);
+            BinaryPrimitives.WriteUInt16LittleEndian(group[(i % 4 * 2)..], (ushort)species[i]);
+            group[8 + i % 4] = 15;
+            group[12 + i % 4] = 10;
+        }
+        var areas = new EncounterBuilder(650);
+        Gen5Encounters.AddGrotto(areas, 7, grotto);
+        Assert.Equal([(206, 10, 15, 75), (507, 10, 15, 20), (183, 10, 15, 3), (214, 10, 15, 1)],
+            Assert.Single(areas.Build()).Wild.Select(w => (w.Species, w.MinLevel, w.MaxLevel, w.Chance)));
+    }
+
+    [Fact]
     public void Finds_code_wherever_its_calls_go()
     {
         var pattern = new CodePattern(0x2800, CodePattern.Call, CodePattern.CallEnd, CodePattern.Branch(3));

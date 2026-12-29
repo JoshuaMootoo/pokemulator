@@ -20,4 +20,7 @@ internal interface IRuleEnforcer
     IReadOnlyList<string> Unavailable { get; }
 
     void Apply(Restrictions wanted, GameSnapshot game);
+
+    /// <summary>Called after every frame, for what the game would get past between two calls of <see cref="Apply"/>.</summary>
+    void OnFrame() { }
 }

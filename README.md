@@ -9,6 +9,7 @@ It tracks the English versions of these, including copies randomised with the Un
 - **Ruby, Sapphire, Emerald, FireRed and LeafGreen**, and the ROM hack **Pokemon Unbound**
 - **Diamond, Pearl and Platinum**
 - **HeartGold and SoulSilver**
+- **Black, White, Black 2 and White 2**
 
 Other Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS games play, but without tracking. DS games need a phone with
 a 64-bit ARM processor. No games are included: use your own.
@@ -63,6 +64,15 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - Safari Balls are not refused, though a second catch in the Great Marsh or Safari Zone is recorded as a rule break.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 - In HeartGold and SoulSilver, Kanto's gym leaders and Red follow the League. The level cap never goes down.
+
+### Black, White, Black 2 and White 2
+
+- The League counts as one boss, because you fight it in one go. The level cap is the highest level in it.
+- In Black 2 and White 2, the level cap follows Easy, Normal and Challenge Mode.
+- The encounter list says when a Pokemon is only there in some seasons. In Black 2 and White 2 it has the hidden grottoes,
+  but not the trades with Yancy and Curtis.
+- With no items in battle, everything but Poke Balls is missing from the bag during a battle.
+- When a Poke Ball is refused, the game says there is no room left in the PC.
 
 ### Pokemon Unbound
 

@@ -74,6 +74,9 @@ internal sealed class Gen5Tables
 
     public int? ScriptsOf(int map) => Header(map, 6);
 
+    /// <summary>How many levels Black 2 and White 2 add to trainers on a map in Challenge Mode, and take away in Easy Mode.</summary>
+    private int LevelChangeOf(int map) => (Header(map, 0x22) ?? 0) >> 13;
+
     public int? ObjectsOf(int map) => Header(map, 0x16);
 
     public int? WildEncountersOf(int map)
@@ -104,15 +107,18 @@ internal sealed class Gen5Tables
     }
 
     /// <summary>The gym leaders in order, then everyone in the League as one, named after the last of them.</summary>
-    private static IReadOnlyList<Boss> ReadBosses(NdsRom rom, Gen5Layout layout, BossTrainers bosses, string[] names)
+    private IReadOnlyList<Boss> ReadBosses(NdsRom rom, Gen5Layout layout, BossTrainers bosses, string[] names)
     {
         Archive trainers = rom.ReadArchive(layout.Trainers), parties = rom.ReadArchive(layout.TrainerParties);
         List<Boss> league = [.. bosses.League.Select(ReadBoss)];
-        return
+        List<Boss> all =
         [
             .. bosses.Gyms.Select(g => g.Select(ReadBoss).MaxBy(b => b.TopLevel)!),
             league[^1] with { TopLevel = league.Max(b => b.TopLevel) },
         ];
+        if (bosses.Maps is not { } maps)
+            return all;
+        return [.. all.Select((b, i) => b with { TopLevel = Math.Clamp(b.TopLevel + bosses.LevelChange * LevelChangeOf(maps[i]), 1, 100) })];
 
         Boss ReadBoss(int id)
         {
