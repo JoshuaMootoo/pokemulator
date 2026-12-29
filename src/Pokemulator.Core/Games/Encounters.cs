@@ -30,6 +30,14 @@ public enum EncounterMethod
 
     /// <summary>In the grass, while the radio plays the music of another region.</summary>
     WalkingWithRadio,
+
+    /// <summary>In the darker grass, where two can appear at once.</summary>
+    DarkGrass,
+
+    /// <summary>Where the grass shakes, dust rises or a shadow passes, which happens now and then.</summary>
+    ShakingSpot,
+    SurfingOnRipples,
+    FishingInRipples,
 }
 
 public enum SpecialKind

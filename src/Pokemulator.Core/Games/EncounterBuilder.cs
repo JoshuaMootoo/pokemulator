@@ -37,6 +37,7 @@ internal sealed class EncounterBuilder(int speciesCount)
                 MinLevel = Math.Min(known.MinLevel, found.MinLevel),
                 MaxLevel = Math.Max(known.MaxLevel, found.MaxLevel),
                 Chance = Math.Max(known.Chance, found.Chance),
+                Note = known.Note == found.Note ? known.Note : null, // Not needed if another map has it without.
             };
         }
     }

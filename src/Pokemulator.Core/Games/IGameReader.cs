@@ -53,7 +53,9 @@ internal static class SupportedGames
         try
         {
             using var rom = new Nds.NdsRom(File.OpenRead(romPath));
-            return Gen4.Gen4Reader.TryCreate(memory, rom) is { } gen4 ? (gen4, new Gen4.Gen4Enforcer(memory, gen4, rom)) : null;
+            if (Gen4.Gen4Reader.TryCreate(memory, rom) is { } gen4)
+                return (gen4, new Gen4.Gen4Enforcer(memory, gen4, rom));
+            return Gen5.Gen5Reader.TryCreate(memory, rom) is { } gen5 ? (gen5, new Gen5.Gen5Enforcer(memory, gen5, rom)) : null;
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException or ArgumentException or IndexOutOfRangeException)
         {

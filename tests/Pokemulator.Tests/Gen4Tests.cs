@@ -139,28 +139,19 @@ public class Gen4Tests
         string? path = Environment.GetEnvironmentVariable("POKEMULATOR_DS_GAME");
         Skip.If(path is null, "No DS game to check.");
         using var rom = new NdsRom(File.OpenRead(path!));
-        var reader = Gen4Reader.TryCreate(new NoMemory(), rom)!;
-        var enforcer = new Gen4Enforcer(new NoMemory(), reader, rom);
+        Gen4Reader? reader = Gen4Reader.TryCreate(new NoMemory(), rom);
+        Skip.If(reader is null, "Not a Gen 4 game.");
+        var enforcer = new Gen4Enforcer(new NoMemory(), reader!, rom);
         Assert.Empty(enforcer.Unavailable);
 
-        GameData data = reader.Data;
+        GameData data = reader!.Data;
         Assert.Equal("Bulbasaur", data.SpeciesName(1));
         Assert.Equal("Arceus", data.SpeciesName(493));
         Assert.InRange(data.Bosses.Count, 10, 19);
         Assert.All(data.Bosses, b => Assert.InRange(b.TopLevel, 5, 99));
         Assert.True(data.Encounters.Count > 60);
 
-        if (Environment.GetEnvironmentVariable("POKEMULATOR_REPORT") is { } report)
-        {
-            var lines = new List<string>(data.Bosses.Select(b => $"{b.Name} {b.TopLevel}"));
-            foreach (AreaEncounters area in data.Encounters)
-            {
-                lines.Add($"== {data.AreaName(area.Area)}");
-                lines.AddRange(area.Wild.Select(w => $"  {w.Method} {data.SpeciesName(w.Species)} {w.MinLevel}-{w.MaxLevel} {w.Chance}% {w.Note}"));
-                lines.AddRange(area.Special.Select(s => $"  {s.Kind} {data.SpeciesName(s.Species)} {s.Level} {s.Note} {(s.WantedSpecies != 0 ? "for " + data.SpeciesName(s.WantedSpecies) : "")}"));
-            }
-            File.WriteAllLines(report, lines);
-        }
+        RealCopyReport.Write(data);
     }
 
     private sealed class NoMemory : IGameMemory
