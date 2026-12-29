@@ -213,8 +213,11 @@ public sealed class NuzlockeTrackerTests : IDisposable
     public void Whiting_out_fails_the_run()
     {
         Begin();
-        Fight(Pokemon(900, Zigzagoon, "X"), Route103, BattleOutcome.Lost, BattleTypes.Trainer);
+        Send(Battling(Pokemon(900, Zigzagoon, "X"), Route103, BattleTypes.Trainer, _starter), 3);
+        // By the time the battle is over, some games have already taken the player back to the last Pokemon Center.
+        Send(Walking(Route101, _starter) with { BattleOutcome = BattleOutcome.Lost, BattleTypes = BattleTypes.Trainer }, 3);
         Assert.True(Run.HasFailed);
+        Assert.Contains("Whited out at Route 103", Run.Events[^1].Text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

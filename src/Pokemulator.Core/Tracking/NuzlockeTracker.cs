@@ -229,7 +229,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             if (_battle is null)
             {
-                _battle = new Battle(game.BattleTypes);
+                _battle = new Battle(game.BattleTypes, game.Area);
                 if (!IsExhibition(game))
                     CheckForDeadPartyMembers(game);
             }
@@ -272,14 +272,13 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             && !game.PartyIsBorrowed && !Run!.HasFailed)
         {
             Run.HasFailed = true;
-            Log(RunEventKind.RunFailed, $"Whited out at {data.AreaName(game.Area)}. The run is over.");
+            Log(RunEventKind.RunFailed, $"Whited out at {data.AreaName(finished.Area)}. The run is over.");
         }
     }
 
     private void StartWildEncounter(Battle battle, Pokemon enemy, GameSnapshot game)
     {
         battle.Wild = enemy;
-        battle.Area = game.Area;
         string name = data.SpeciesName(enemy.Species);
         string area = data.AreaName(game.Area);
 
@@ -539,14 +538,14 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         NotStarted,
     }
 
-    private sealed class Battle(BattleTypes types)
+    private sealed class Battle(BattleTypes types, int area)
     {
         public BattleTypes Types => types;
         public bool IsWild => (types & BattleTypes.NotWild) == 0;
         public Pokemon? Wild { get; set; }
         public Pokemon? OtherWild { get; set; }
         public Verdict Verdict { get; set; }
-        public int Area { get; set; }
+        public int Area => area;
         public int? OpposingSpecies { get; set; }
     }
 }
