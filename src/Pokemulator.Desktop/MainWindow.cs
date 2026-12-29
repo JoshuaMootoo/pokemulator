@@ -39,6 +39,7 @@ internal sealed class MainWindow : Window
     private TrackerPanel? _tracker;
     private Control? _toolbar;
     private TextBlock? _speed;
+    private MenuFlyout? _speeds;
     private ControlsForm? _controlsForm;
     private bool _choosingFile;
     private WindowState _beforeFullScreen;
@@ -121,6 +122,10 @@ internal sealed class MainWindow : Window
                 form.Press((int)e.Key);
             e.Handled = true;
         }
+        else if (_speeds is { IsOpen: true })
+        {
+            return; // The arrow keys move through the list, and Escape closes it.
+        }
         else if (_dialogs.AnyOpen)
         {
             if (e.Key != Key.Escape)
@@ -140,7 +145,7 @@ internal sealed class MainWindow : Window
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
         _keysDown.Remove(e.Key);
-        if (_session is null || _dialogs.AnyOpen)
+        if (_session is null || _dialogs.AnyOpen || _speeds is { IsOpen: true })
             return;
         Apply(_input.SetButton((int)e.Key, false));
         e.Handled = true;
@@ -539,7 +544,8 @@ internal sealed class MainWindow : Window
     {
         _speed = Ui.Label("");
         ShowSpeed();
-        Button speed = Ui.ButtonAround(_speed, ToggleSpeed);
+        Button speed = null!;
+        speed = Ui.ButtonAround(_speed, () => ShowSpeeds(speed));
         ToolTip.SetTip(speed, "Change speed");
         StackPanel buttons = Ui.Row(8, Ui.Button("Menu", ShowMenu), Ui.Button("States", ShowStates), speed, Ui.Button("Tracker", ToggleTracker),
             Ui.Button("Full screen", ToggleFullScreen));
@@ -576,16 +582,36 @@ internal sealed class MainWindow : Window
         _tracker.Margin = new Thickness(12, isFull ? 12 : 0, 12, 12);
     }
 
+    /// <summary>Lets the player pick a speed from a list by the button. The game carries on behind it.</summary>
+    private void ShowSpeeds(Button button)
+    {
+        ReleaseEverything();
+        _speeds = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach ((GameSpeed speed, string label) in GameSpeeds.All)
+        {
+            var item = new MenuItem { Header = label, ToggleType = MenuItemToggleType.Radio, IsChecked = speed == _session!.Speed };
+            item.Click += (_, _) =>
+            {
+                if (_session is null)
+                    return;
+                _session.Speed = speed;
+                ShowSpeed();
+            };
+            _speeds.Items.Add(item);
+        }
+        _speeds.ShowAt(button);
+    }
+
     private void ToggleSpeed()
     {
-        _session!.FastForward = !_session.FastForward;
+        _session!.ToggleSpeed();
         ShowSpeed();
     }
 
     private void ShowSpeed()
     {
-        _speed!.Text = _session!.FastForward ? "4x" : "1x";
-        _speed.Foreground = _session.FastForward ? Ui.Good : Ui.Text;
+        _speed!.Text = _session!.Speed.Label();
+        _speed.Foreground = _session.Speed != GameSpeed.Normal ? Ui.Good : Ui.Text;
     }
 
     private void ToggleTracker()

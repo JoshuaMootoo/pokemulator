@@ -630,7 +630,7 @@ public sealed class MainActivity : Activity
         var bar = new LinearLayout(this);
         bar.SetGravity(GravityFlags.CenterVertical);
         int margin = this.Dp(4);
-        _speed = Ui.Button(this, SpeedLabel(), ToggleSpeed);
+        _speed = Ui.Button(this, _session!.Speed.Label(), ShowSpeeds);
         _speed.ContentDescription = "Change speed";
         bar.AddView(Ui.Button(this, "Tracker", ToggleTracker), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
         bar.AddView(_speed, Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
@@ -639,13 +639,31 @@ public sealed class MainActivity : Activity
         return bar;
     }
 
-    private void ToggleSpeed()
+    /// <summary>Lets the player pick a speed from a list by the button. The game carries on behind it.</summary>
+    private void ShowSpeeds()
     {
-        _session!.FastForward = !_session.FastForward;
-        _speed!.Text = SpeedLabel();
+        ReleaseButtons();
+        var menu = new PopupMenu(this, _speed);
+        for (int i = 0; i < GameSpeeds.All.Count; i++)
+            menu.Menu!.Add(0, i, i, GameSpeeds.All[i].Label)!.SetChecked(GameSpeeds.All[i].Speed == _session!.Speed);
+        menu.Menu!.SetGroupCheckable(0, true, true);
+        menu.MenuItemClick += (_, e) =>
+        {
+            if (_session is null)
+                return;
+            _session.Speed = GameSpeeds.All[e.Item!.ItemId].Speed;
+            ShowSpeed();
+        };
+        menu.Show();
     }
 
-    private string SpeedLabel() => _session!.FastForward ? "4x" : "1x";
+    private void ToggleSpeed()
+    {
+        _session!.ToggleSpeed();
+        ShowSpeed();
+    }
+
+    private void ShowSpeed() => _speed!.Text = _session!.Speed.Label();
 
     private void ToggleTracker()
     {
