@@ -97,6 +97,9 @@ internal sealed record GameLayout
     /// <summary>Matches <see cref="GameFamily.Gifts"/> one for one.</summary>
     public required ScriptedPokemon[] Gifts { get; init; }
 
+    /// <summary>Whether the tables in <see cref="UnboundSpecials"/> are there.</summary>
+    public bool HasSwarmsAndRaids { get; init; }
+
     /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
     public static GameLayout? For(IGameMemory memory)
     {
@@ -129,7 +132,8 @@ internal readonly record struct CodeRange(uint Address, int Size);
 
 /// <summary>Where a Pokemon that is not a random encounter is set.</summary>
 /// <param name="Level">Zero for eggs and starters, which have fixed levels.</param>
-internal readonly record struct ScriptedPokemon(uint Species, uint Level);
+/// <param name="FixedSpecies">Used when the species has no address.</param>
+internal readonly record struct ScriptedPokemon(uint Species, uint Level, int FixedSpecies = 0);
 
 /// <summary>The parts of a game's code that already enforce Nuzlocke rules, once switched on.</summary>
 /// <param name="LevelCap">The function that returns the current level cap.</param>

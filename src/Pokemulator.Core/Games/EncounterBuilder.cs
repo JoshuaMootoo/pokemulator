@@ -42,6 +42,13 @@ internal sealed class EncounterBuilder(int speciesCount)
         }
     }
 
+    /// <summary>The lowest and highest level that a method finds in an area, or null when it finds nothing.</summary>
+    public (int Low, int High)? LevelsOf(int area, EncounterMethod method)
+    {
+        WildPokemon[] found = _areas.TryGetValue(area, out var at) ? [.. at.Wild.Where(w => w.Method == method)] : [];
+        return found.Length == 0 ? null : (found.Min(w => w.MinLevel), found.Max(w => w.MaxLevel));
+    }
+
     public void Add(int area, SpecialPokemon special)
     {
         if (special.Species > 0 && special.Species < speciesCount)

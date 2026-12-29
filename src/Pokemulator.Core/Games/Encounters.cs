@@ -39,6 +39,9 @@ public enum EncounterMethod
     SurfingOnRipples,
     FishingInRipples,
     HiddenGrotto,
+
+    /// <summary>A battle alongside others against one giant Pokemon, which can be caught afterwards.</summary>
+    Raid,
 }
 
 public enum SpecialKind

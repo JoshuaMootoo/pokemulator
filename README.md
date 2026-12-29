@@ -83,10 +83,8 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 ### Pokemon Unbound
 
 - The level cap follows the difficulty you chose in the game. The Elite Four and the Champion share the Champion's cap.
-- The no items rule covers trainer battles, not wild ones. It uses the game's own item setting and puts your choice back when
-  you turn the rule off. If you saved and restarted in between, change it back in the game's options yourself.
-- The encounter list has day and night Pokemon. It leaves out gifts, trades, swarms and raids, though a gift is still recorded
-  when you receive one.
+- The encounter list has day and night Pokemon, swarms, raids, trades, gifts and one-off battles. It leaves out the prizes for
+  Battle Points. If you have a different version of Unbound from the one this was made with, it may only have the first two.
 
 ## Playing
 
@@ -97,8 +95,9 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.
 - **Boxes:** Menu > Boxes moves Pokemon between your party and the PC while you are free to walk. A Pokemon keeps the HP it had.
-  In generations 1 and 2 only the game's current box can be changed. Save in the game to
-  keep the change in its save file.
+  Save in the game to keep the change in its save file. In generations 1 and 2, using a box other than the game's current one
+  saves the game, just as changing box at a PC does, so you need to have saved once before. In generation 1 the other boxes
+  appear after you change box at a PC for the first time.
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 

@@ -26,6 +26,11 @@ internal static class EncounterGuide
     {
         var areas = new EncounterBuilder(layout.Family.Sizes.Species);
         LoadWild(memory, layout, areas);
+        if (layout.HasSwarmsAndRaids)
+        {
+            LoadSwarms(memory, areas);
+            LoadRaids(memory, layout, areas);
+        }
         LoadSpecial(memory, layout, areas);
         return areas.Build();
     }
@@ -87,20 +92,51 @@ internal static class EncounterGuide
         }
     }
 
+    /// <summary>Half of what is met in the grass on a day with a swarm, at the levels the grass has anyway.</summary>
+    private static void LoadSwarms(IGameMemory memory, EncounterBuilder areas)
+    {
+        const int entrySize = 4, chance = 50;
+        for (uint i = 0; i < UnboundSpecials.SwarmCount; i++)
+        {
+            uint entry = UnboundSpecials.Swarms + i * entrySize;
+            int area = memory.ReadU8(entry);
+            if (areas.LevelsOf(area, EncounterMethod.Walking) is var (low, high))
+                areas.AddMap(area, EncounterMethod.WalkingInSwarm, [new WildSlot(memory.ReadU16(entry + 2), low, high, chance)]);
+        }
+    }
+
+    private static void LoadRaids(IGameMemory memory, GameLayout layout, EncounterBuilder areas)
+    {
+        const int raidSize = 30, listSize = 8;
+        for (int area = UnboundSpecials.FirstRaidArea; area < layout.Family.EndOfAreas; area++)
+        {
+            for (int stars = 1; stars < UnboundSpecials.RaidStars; stars++)
+            {
+                uint list = UnboundSpecials.Raids + (uint)(((area - UnboundSpecials.FirstRaidArea) * UnboundSpecials.RaidStars + stars) * listSize);
+                uint raids = memory.ReadU32(list), levels = UnboundSpecials.RaidLevels + (uint)stars * 2;
+                int count = memory.ReadU16(list + 4);
+                if (!Tables.IsRom(raids) || count == 0)
+                    continue;
+                areas.AddMap(area, EncounterMethod.Raid, Enumerable.Range(0, count).Select(i => new WildSlot(
+                    memory.ReadU16(raids + (uint)(i * raidSize)), memory.ReadU8(levels), memory.ReadU8(levels + 1), Math.Max(1, 100 / count))));
+            }
+        }
+    }
+
     private static void LoadSpecial(IGameMemory memory, GameLayout layout, EncounterBuilder areas)
     {
         foreach ((GameFamily.Gift gift, ScriptedPokemon at) in layout.Family.Gifts.Zip(layout.Gifts))
-            Add(gift.Area, gift.Kind, at.Species, at.Level != 0 ? memory.ReadU8(at.Level) : gift.Level, gift.Note);
+            Add(gift.Area, gift.Kind, at.Species != 0 ? memory.ReadU16(at.Species) : at.FixedSpecies, at.Level != 0 ? memory.ReadU8(at.Level) : gift.Level, gift.Note);
 
         int[] tradeAreas = layout.Family.TradeAreas;
         for (int i = 0; i < tradeAreas.Length; i++)
         {
             uint trade = layout.InGameTrades + (uint)(i * Tables.InGameTradeSize);
-            Add(tradeAreas[i], SpecialKind.Trade, trade + 12, 0, null, wanted: memory.ReadU16(trade + 56));
+            Add(tradeAreas[i], SpecialKind.Trade, memory.ReadU16(trade + 12), 0, null, wanted: memory.ReadU16(trade + 56));
         }
 
-        void Add(int area, SpecialKind kind, uint address, int level, string? note, int wanted = 0) =>
-            areas.Add(area, new SpecialPokemon(kind, memory.ReadU16(address), level, note) { WantedSpecies = wanted });
+        void Add(int area, SpecialKind kind, int species, int level, string? note, int wanted = 0) =>
+            areas.Add(area, new SpecialPokemon(kind, species, level, note) { WantedSpecies = wanted });
     }
 
     private static int? AreaOf(IGameMemory memory, GameLayout layout, int group, int number)

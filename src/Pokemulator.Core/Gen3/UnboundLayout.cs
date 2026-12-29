@@ -117,7 +117,8 @@ internal static class UnboundLayout
             GainExperience = default,
             UseItem = [],
         };
-        return Tables.IsRom(layout.SpeciesNames) && layout.HasSpeciesNames(memory) && IsBorrius(memory, layout) ? layout : null;
+        return Tables.IsRom(layout.SpeciesNames) && layout.HasSpeciesNames(memory) && IsBorrius(memory, layout)
+            ? UnboundSpecials.AddTo(layout, memory) : null;
     }
 
     /// <summary>Other hacks use the same engine, but not the same region.</summary>
