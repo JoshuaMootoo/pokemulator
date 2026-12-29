@@ -11,6 +11,9 @@ internal static class SheetReader
     private const int NoType = 9; // The "???" type. Types before it are physical in Gen 3 and those after are special.
     private const int Shedinja = 303;
 
+    // The game keeps Speed third from last. People expect it at the end.
+    private static readonly int[] StatOrder = [0, 1, 2, 4, 5, 3];
+
     public static PokemonSheet? Read(IGameMemory memory, GameLayout layout, GameData data, ReadOnlySpan<byte> raw)
     {
         Span<byte> blocks = stackalloc byte[Gen3Pokemon.BlocksSize];
@@ -28,7 +31,7 @@ internal static class SheetReader
         bool inParty = raw.Length >= Gen3Pokemon.PartySize;
         int item = BinaryPrimitives.ReadUInt16LittleEndian(blocks[2..]);
         uint experience = BinaryPrimitives.ReadUInt32LittleEndian(blocks[4..]);
-        uint experienceTable = layout.ExperienceTables + (uint)(Math.Min((int)info[19], Tables.GrowthRates - 1) * sizes.LevelsPerGrowthRate * 4);
+        uint experienceTable = ExperienceTableFor(layout, info[19]);
         int level = inParty ? pokemon.Level : LevelFor(memory, experienceTable, experience);
         uint ivs = BinaryPrimitives.ReadUInt32LittleEndian(misc[4..]);
         int ability = AbilityFor(layout.Family, info, pokemon.Personality, secondOrHidden: ivs >> 31 != 0);
@@ -57,14 +60,37 @@ internal static class SheetReader
         };
     }
 
+    /// <summary>
+    /// Adds what the game works out when a Pokemon leaves the PC: its level, stats and full HP. The PC does not keep how
+    /// hurt a Pokemon was. Returns false when the data does not add up.
+    /// </summary>
+    public static bool TryAddPartyData(IGameMemory memory, GameLayout layout, GameData data, ReadOnlySpan<byte> boxed, Span<byte> party)
+    {
+        const byte noMail = 0xFF;
+        if (Read(memory, layout, data, boxed) is not { } sheet)
+            return false;
+        party.Clear();
+        boxed.CopyTo(party);
+        party[84] = (byte)sheet.Level;
+        party[85] = noMail;
+        BinaryPrimitives.WriteUInt16LittleEndian(party[86..], (ushort)sheet.Stats[0].Value);
+        for (int i = 0; i < StatOrder.Length; i++)
+            BinaryPrimitives.WriteUInt16LittleEndian(party[(88 + StatOrder[i] * 2)..], (ushort)sheet.Stats[i].Value);
+        return true;
+    }
+
+    public static int LevelOf(IGameMemory memory, GameLayout layout, int species, uint experience) =>
+        LevelFor(memory, ExperienceTableFor(layout, memory.ReadU8(layout.SpeciesInfo + (uint)(species * Tables.SpeciesInfoSize) + 19)), experience);
+
+    private static uint ExperienceTableFor(GameLayout layout, byte growthRate) =>
+        layout.ExperienceTables + (uint)(Math.Min((int)growthRate, Tables.GrowthRates - 1) * layout.Family.Sizes.LevelsPerGrowthRate * 4);
+
     private static List<StatLine> ReadStats(IGameMemory memory, GameLayout layout, ReadOnlySpan<byte> raw, ReadOnlySpan<byte> info,
         ReadOnlySpan<byte> effort, uint ivs, int level, int nature, bool inParty, int species)
     {
-        // The game keeps Speed third from last. People expect it at the end.
-        ReadOnlySpan<int> order = [0, 1, 2, 4, 5, 3];
         ReadOnlySpan<string> names = ["HP", "Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def"];
-        var stats = new List<StatLine>(order.Length);
-        foreach (int stat in order)
+        var stats = new List<StatLine>(StatOrder.Length);
+        foreach (int stat in StatOrder)
         {
             int iv = (int)(ivs >> (stat * 5)) & 31, ev = effort[stat];
             int change = stat == 0 ? 0 : (sbyte)memory.ReadU8(layout.NatureStats + (uint)(nature * 5 + stat - 1));

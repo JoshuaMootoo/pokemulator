@@ -35,7 +35,14 @@ internal static class Tables
 
     // Offsets inside Pokemon storage
     public const uint Boxes = 0x04;
-    public const int BoxSlots = 14 * 30;
+    public const int BoxCount = 14;
+    public const int SlotsPerBox = 30;
+    public const uint BoxNames = Boxes + BoxCount * SlotsPerBox * Gen3Pokemon.BoxSize;
+    public const int BoxNameLength = 9;
+
+    // The items that are mail. The letter itself is kept elsewhere, so the PC does not take a Pokemon holding one.
+    public const int FirstMail = 121;
+    public const int LastMail = 132;
 
     public static bool IsRom(uint address) => address is >= 0x08000000 and < 0x0A000000;
 

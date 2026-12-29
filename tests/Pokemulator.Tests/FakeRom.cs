@@ -19,6 +19,7 @@ internal sealed class FakeRom
     private readonly byte[] _rom = new byte[0x900000];
     private readonly MemoryStream _script = new();
     private uint _freeText = RomBase + 0x700000;
+    private int _partyCount;
 
     public FakeRom(bool lowerCaseNames = false, GameLayout? layout = null)
     {
@@ -159,8 +160,13 @@ internal sealed class FakeRom
         return At(frame, _save1 + _layout.Family.Flags + (uint)first / 8, (byte)flags, (byte)(flags >> 8));
     }
 
-    public FakeRom SetParty(uint frame, int slot, byte[] pokemon) =>
-        At(frame, _layout.PlayerParty + (uint)slot * 100, pokemon);
+    public FakeRom SetParty(uint frame, int slot, byte[] pokemon)
+    {
+        _partyCount = Math.Max(_partyCount, slot + 1);
+        if (_layout.PartyCount != 0)
+            At(frame, _layout.PartyCount, (byte)_partyCount);
+        return At(frame, _layout.PlayerParty + (uint)slot * 100, pokemon);
+    }
 
     public FakeRom SetHp(uint frame, int slot, int hp) =>
         At(frame, _layout.PlayerParty + (uint)slot * 100 + 86, (byte)hp, (byte)(hp >> 8));

@@ -32,6 +32,15 @@ public interface IGameReader
     /// </summary>
     bool TrySwapParty(string firstKey, string secondKey);
 
+    /// <summary>Every box in the PC, with levels, or none where Pokemon cannot be moved in and out from the app.</summary>
+    IReadOnlyList<PcBox> ReadStorage() => [];
+
+    /// <summary>
+    /// Moves Pokemon between the party and the PC, leaving no gap in the party. Refuses unless the player is free to
+    /// walk around. Does not check that the party that is left can fight.
+    /// </summary>
+    BoxMoveResult TryMove(BoxMove move) => BoxMoveResult.Busy;
+
     /// <summary>
     /// Everything the game stores of a Pokemon, or null while it is using it. This is for checking that a change went
     /// well, and empty for games where nothing can go wrong.

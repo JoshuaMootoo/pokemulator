@@ -134,6 +134,102 @@ public sealed class GameReader : IGameReader
         return true;
     }
 
+    public IReadOnlyList<PcBox> ReadStorage()
+    {
+        if (_layout.PartyCount == 0 || Locate(_layout.PokemonStorage) is not { } storage)
+            return [];
+
+        var boxes = new List<PcBox>(Tables.BoxCount);
+        Span<byte> name = stackalloc byte[Tables.BoxNameLength], data = stackalloc byte[Gen3Pokemon.BoxSize], blocks = stackalloc byte[Gen3Pokemon.BlocksSize];
+        foreach (uint[] slots in BoxSlots().Chunk(Tables.SlotsPerBox))
+        {
+            var pokemon = new Pokemon?[slots.Length];
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (ReadBoxSlot(slots[i], data) is { } found && Gen3Pokemon.TryReadBlocks(data, Family.PokemonFormat, blocks))
+                    pokemon[i] = found with { Level = SheetReader.LevelOf(_memory, _layout, found.Species, BinaryPrimitives.ReadUInt32LittleEndian(blocks[4..])) };
+            }
+            _memory.Read(storage + Tables.BoxNames + (uint)(boxes.Count * Tables.BoxNameLength), name);
+            boxes.Add(new PcBox(Gen3Text.Decode(name), pokemon));
+        }
+        return boxes;
+    }
+
+    public BoxMoveResult TryMove(BoxMove move)
+    {
+        if (_layout.PartyCount == 0 || Read() is not { PlayerIsFree: true, PartyIsBorrowed: false } game)
+            return BoxMoveResult.Busy;
+
+        int count = game.Party.Count;
+        if (_memory.ReadU8(_layout.PartyCount) != count)
+            return BoxMoveResult.Busy;
+
+        Span<byte> leaving = stackalloc byte[Gen3Pokemon.PartySize], boxed = stackalloc byte[Gen3Pokemon.BoxSize], joining = stackalloc byte[Gen3Pokemon.PartySize];
+        uint partyPlace = _layout.PlayerParty + (uint)count * Gen3Pokemon.PartySize, boxPlace = 0;
+        if (move.PartyKey is not null)
+        {
+            if (FindInParty(move.PartyKey, leaving) is not { } found)
+                return BoxMoveResult.Gone;
+            if (HoldsMail(leaving))
+                return BoxMoveResult.HoldsMail;
+            partyPlace = found;
+        }
+        else if (count >= PartySlots)
+        {
+            return BoxMoveResult.PartyFull;
+        }
+
+        if (move.BoxedKey is not null)
+        {
+            if (FindInBoxes(move.BoxedKey, boxed) is not { } found || !SheetReader.TryAddPartyData(_memory, _layout, Data, boxed, joining))
+                return BoxMoveResult.Gone;
+            boxPlace = found;
+        }
+        else if (BoxSlots().Skip(move.Box * Tables.SlotsPerBox).Take(Tables.SlotsPerBox).FirstOrDefault(IsFree) is not 0 and var free)
+        {
+            boxPlace = free;
+        }
+        else
+        {
+            return BoxMoveResult.BoxFull;
+        }
+
+        // An empty place is all zeros, so this also clears the one a Pokemon is withdrawn from.
+        _memory.Write(boxPlace, leaving[..Gen3Pokemon.BoxSize]);
+        if (move.BoxedKey is not null)
+        {
+            _memory.Write(partyPlace, joining);
+            if (move.PartyKey is null)
+                _memory.Write(_layout.PartyCount, [(byte)(count + 1)]);
+            return BoxMoveResult.Done;
+        }
+
+        uint last = _layout.PlayerParty + (uint)(count - 1) * Gen3Pokemon.PartySize;
+        for (; partyPlace < last; partyPlace += Gen3Pokemon.PartySize)
+        {
+            _memory.Read(partyPlace + Gen3Pokemon.PartySize, joining);
+            _memory.Write(partyPlace, joining);
+        }
+        joining.Clear();
+        _memory.Write(last, joining);
+        _memory.Write(_layout.PartyCount, [(byte)(count - 1)]);
+        return BoxMoveResult.Done;
+    }
+
+    private bool IsFree(uint boxSlot)
+    {
+        Span<byte> data = stackalloc byte[Gen3Pokemon.BoxSize];
+        _memory.Read(boxSlot, data);
+        return IsClearedSlot(data);
+    }
+
+    private bool HoldsMail(ReadOnlySpan<byte> data)
+    {
+        Span<byte> blocks = stackalloc byte[Gen3Pokemon.BlocksSize];
+        return Gen3Pokemon.TryReadBlocks(data, Family.PokemonFormat, blocks)
+            && BinaryPrimitives.ReadUInt16LittleEndian(blocks[2..]) is >= Tables.FirstMail and <= Tables.LastMail;
+    }
+
     private uint? FindInParty(string key, Span<byte> data)
     {
         for (uint slot = 0; slot < PartySlots; slot++)
@@ -159,11 +255,10 @@ public sealed class GameReader : IGameReader
     /// <summary>The address of every place in the PC.</summary>
     private IEnumerable<uint> BoxSlots()
     {
-        const int slotsPerBox = 30;
         if (_layout.PackedBoxes.Length > 0)
-            return _layout.PackedBoxes.SelectMany(box => Enumerable.Range(0, slotsPerBox).Select(slot => box + (uint)(slot * Gen3Pokemon.PackedSize)));
+            return _layout.PackedBoxes.SelectMany(box => Enumerable.Range(0, Tables.SlotsPerBox).Select(slot => box + (uint)(slot * Gen3Pokemon.PackedSize)));
         return Locate(_layout.PokemonStorage) is { } storage
-            ? Enumerable.Range(0, Tables.BoxSlots).Select(slot => storage + Tables.Boxes + (uint)(slot * Gen3Pokemon.BoxSize)) : [];
+            ? Enumerable.Range(0, Tables.BoxCount * Tables.SlotsPerBox).Select(slot => storage + Tables.Boxes + (uint)(slot * Gen3Pokemon.BoxSize)) : [];
     }
 
     private Gen3Pokemon? ReadBoxSlot(uint address, Span<byte> data)

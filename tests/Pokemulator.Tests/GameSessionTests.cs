@@ -252,6 +252,53 @@ public sealed class GameSessionTests : IDisposable
     }
 
     [SkippableFact]
+    public void Moves_pokemon_to_and_from_the_pc_only_while_walking()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        string muddy = session.Latest!.Party[0].Key, biter = session.Latest.Party[1].Key, boxed = session.ReadStorage()[0].Slots[0]!.Key;
+
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(muddy, null, Box: 3)));
+        Assert.Equal(["Biter"], Party());
+        Assert.Equal("Muddy", session.ReadStorage()[3].Slots[0]!.Nickname);
+        Assert.Equal(BoxMoveResult.NobodyLeft, session.TryMove(new BoxMove(biter, null)));
+        Assert.Equal(BoxMoveResult.Gone, session.TryMove(new BoxMove(null, biter)));
+
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(biter, boxed)));
+        Assert.Equal(["Boxed"], Party());
+        Assert.Equal("Biter", session.ReadStorage()[0].Slots[0]!.Nickname);
+
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(null, biter)));
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(null, muddy)));
+        Assert.Equal(["Boxed", "Biter", "Muddy"], Party());
+        Assert.All(session.ReadStorage(), box => Assert.All(box.Slots, Assert.Null));
+        Assert.Equal(3, session.Tracker!.Run!.Pokemon.Count);
+
+        RunFrames(session, 60); // Now in a battle.
+        Assert.True(session.Latest!.InBattle);
+        Assert.Equal(BoxMoveResult.Busy, session.TryMove(new BoxMove(muddy, null)));
+
+        IEnumerable<string> Party() => session.Latest!.Party.Select(p => p.Nickname);
+    }
+
+    [SkippableFact]
+    public void Does_not_leave_only_dead_pokemon_in_the_party()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 1100);
+        string muddy = session.Latest!.Party[0].Key, dead = session.Latest.Party[1].Key;
+        Assert.Equal(BoxMoveResult.NobodyLeft, session.TryMove(new BoxMove(muddy, null)));
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(dead, null)));
+        Assert.Equal(BoxMoveResult.NobodyLeft, session.TryMove(new BoxMove(muddy, dead)));
+
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(null, dead)));
+        RunFrames(session, 10);
+        Assert.Equal(0, session.Latest!.Party[1].Hp); // Leaving the PC heals, but not the dead.
+    }
+
+    [SkippableFact]
     public void Renames_in_the_party_and_the_pc_only_while_walking()
     {
         RequireCore();

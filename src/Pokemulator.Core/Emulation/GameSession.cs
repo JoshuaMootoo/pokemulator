@@ -172,6 +172,34 @@ public sealed class GameSession : IDisposable
     /// <summary>Swaps two party members. Returns false when the game is not in a state where that is safe.</summary>
     public bool TrySwapParty(string firstKey, string secondKey) => TryChange(reader => reader.TrySwapParty(firstKey, secondKey), firstKey, secondKey);
 
+    /// <summary>Every box in the PC, or none if the app cannot move Pokemon in this game.</summary>
+    public IReadOnlyList<PcBox> ReadStorage()
+    {
+        IReadOnlyList<PcBox> boxes = [];
+        Synchronized(() => boxes = _reader?.ReadStorage() ?? []);
+        return boxes;
+    }
+
+    /// <summary>Moves Pokemon between the party and the PC, if that leaves someone who can fight.</summary>
+    public BoxMoveResult TryMove(BoxMove move)
+    {
+        if (!LeavesSomeoneToFight(move))
+            return BoxMoveResult.NobodyLeft;
+        var result = BoxMoveResult.Busy;
+        string[] keys = [.. new[] { move.PartyKey, move.BoxedKey }.OfType<string>()];
+        bool done = TryChange(reader => (result = reader.TryMove(move)) == BoxMoveResult.Done, () => result != BoxMoveResult.Busy, keys);
+        return !done && result == BoxMoveResult.Done ? BoxMoveResult.Busy : result;
+    }
+
+    private bool LeavesSomeoneToFight(BoxMove move)
+    {
+        if (move.PartyKey is null || Latest is not { } game || game.Party.Any(p => p.Key != move.PartyKey && !p.IsEgg && p.Hp > 0))
+            return true;
+        // The game heals whoever leaves the PC, but the rules may take that away again.
+        return move.BoxedKey is not null && ReadSheet(move.BoxedKey) is { Pokemon.IsEgg: false }
+            && !(Tracker?.Run is { } run && run.Rules.Enforces(WatchedRules.DeadStayDead) && run.Find(move.BoxedKey) is { IsDead: true });
+    }
+
     /// <summary>Whether the game has all the characters in a name.</summary>
     public bool CanEncode(string name) => _reader?.CanEncode(name) ?? false;
 
@@ -193,7 +221,10 @@ public sealed class GameSession : IDisposable
     /// see if they are still whole, and if not, goes back. If the game is using them, it tries again a frame later. All
     /// this also happens while paused.
     /// </summary>
-    private bool TryChange(Func<IGameReader, bool> change, params string[] keys)
+    private bool TryChange(Func<IGameReader, bool> change, params string[] keys) => TryChange(change, () => false, keys);
+
+    /// <param name="isRefused">Whether a change that did not happen never will.</param>
+    private bool TryChange(Func<IGameReader, bool> change, Func<bool> isRefused, string[] keys)
     {
         bool done = false;
         Synchronized(() =>
@@ -202,8 +233,15 @@ public sealed class GameSession : IDisposable
             {
                 if (_reader.Read() is { PlayerIsFree: false } || !_emulator.SaveState(_beforeChangePath))
                     break;
-                if (change(_reader) && !(done = AreStillWhole(keys)))
-                    _emulator.LoadState(_beforeChangePath);
+                if (change(_reader))
+                {
+                    if (!(done = AreStillWhole(keys)))
+                        _emulator.LoadState(_beforeChangePath);
+                }
+                else if (isRefused())
+                {
+                    break;
+                }
                 if (!done)
                     Advance();
             }

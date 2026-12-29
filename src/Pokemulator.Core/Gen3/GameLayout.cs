@@ -48,6 +48,9 @@ internal sealed record GameLayout
     public required uint BattleTypeFlags { get; init; }
     public required uint BattleOutcome { get; init; }
     public required uint PlayerParty { get; init; }
+
+    /// <summary>How many Pokemon the game thinks are in the party. Zero where Pokemon cannot be moved to and from the PC.</summary>
+    public uint PartyCount { get; init; }
     public required uint EnemyParty { get; init; }
     public required uint MapHeader { get; init; }
     public required uint Main { get; init; }
