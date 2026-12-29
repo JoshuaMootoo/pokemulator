@@ -22,6 +22,8 @@ namespace Pokemulator.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
         | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode
         | ConfigChanges.Density)]
+// Lets the randomiser app, or a file manager, hand over a game.
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault], DataScheme = "content", DataMimeType = "application/octet-stream")]
 public sealed class MainActivity : Activity
 {
     private const int PickRom = 1, PickSave = 2, CreateSave = 3, CreateGameBackup = 4, CreateFullBackup = 5, PickBackup = 6;
@@ -41,7 +43,8 @@ public sealed class MainActivity : Activity
     private ViewGroup? _trackerHost;
     private Preferences _preferences = null!;
     private bool _muted;
-    private int _openDialogs;
+    private readonly List<AlertDialog> _dialogs = [];
+    private bool _working;
     private int? _area;
     private FrameLayout? _root;
     private LinearLayout? _toolbar;
@@ -64,9 +67,40 @@ public sealed class MainActivity : Activity
         // Reopen the game Android closed, but only then. Choosing the app fresh starts at the library.
         string? open = savedInstanceState?.GetString("game");
         if (_library.Games.FirstOrDefault(g => g.Directory == open) is { } game)
+        {
             Play(game);
-        else
-            ShowLibrary();
+            return;
+        }
+        ShowLibrary();
+        // Android can start the app again with the request it was first opened with, which has been dealt with by then.
+        if (savedInstanceState is null && Intent is { } intent && !intent.Flags.HasFlag(ActivityFlags.LaunchedFromHistory))
+            OpenFromAnotherApp(intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent is not null)
+            OpenFromAnotherApp(intent);
+    }
+
+    /// <summary>Copies in and plays a game another app asked to open. The game being played is kept where it was.</summary>
+    private void OpenFromAnotherApp(Intent intent)
+    {
+        // Other kinds of address could point at this app's own files.
+        if (intent.Action != Intent.ActionView || intent.Data is not { Scheme: ContentResolver.SchemeContent } uri)
+            return;
+        if (_working)
+        {
+            Toast("Pokemulator is busy. Try again in a moment.");
+            return;
+        }
+        foreach (AlertDialog dialog in _dialogs.ToArray())
+            dialog.Dismiss(); // They are about the game being closed.
+        _dialogs.Clear();
+        Game? previous = _game;
+        CloseGame();
+        ImportRom(uri, previous is null ? null : () => Play(previous));
     }
 
     protected override void OnSaveInstanceState(Bundle outState)
@@ -352,14 +386,14 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void ImportRom(Uri uri)
+    private void ImportRom(Uri uri, Action? failed = null)
     {
         Game? game = null;
         RunWithMessage("Adding game...", () =>
         {
             using Stream rom = OpenInput(uri);
             game = _library.Import(rom, Path.GetFileNameWithoutExtension(DisplayName(uri)));
-        }, () => Play(game!));
+        }, () => Play(game!), failed);
     }
 
     private Stream OpenInput(Uri uri) => ContentResolver!.OpenInputStream(uri) ?? throw new IOException("Could not open that file.");
@@ -375,11 +409,13 @@ public sealed class MainActivity : Activity
     /// <summary>Does slow work in the background behind a message, then carries on here.</summary>
     private void RunWithMessage(string message, Action work, Action done, Action? failed = null)
     {
+        _working = true;
         AlertDialog wait = new AlertDialog.Builder(this).SetMessage(message)!.SetCancelable(false)!.Show()!;
         Task.Run(work).ContinueWith(task => RunOnUiThread(() =>
         {
             if (IsDestroyed)
                 return;
+            _working = false;
             wait.Dismiss();
             if (task.Exception is { } error)
             {
@@ -416,7 +452,7 @@ public sealed class MainActivity : Activity
                 .AppendJoin(", ", replaced).Append(". Back them up first if you want to keep them.");
 
         bool restoring = false;
-        AlertDialog dialog = new AlertDialog.Builder(this).SetTitle("Restore this backup?")!.SetMessage(message.ToString())!
+        AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle("Restore this backup?")!.SetMessage(message.ToString())!
             .SetPositiveButton(replaced.Length > 0 ? "Replace" : "Restore", (_, _) =>
             {
                 restoring = true;
@@ -436,13 +472,12 @@ public sealed class MainActivity : Activity
                     Toast("Backup restored.");
                 });
             })!
-            .SetNegativeButton("Cancel", (_, _) => { })!.Create()!;
+            .SetNegativeButton("Cancel", (_, _) => { })!);
         dialog.DismissEvent += (_, _) =>
         {
             if (!restoring)
                 file.Dispose();
         };
-        dialog.Show();
     }
 
     // Playing
@@ -762,11 +797,11 @@ public sealed class MainActivity : Activity
     {
         GameSession? session = _session;
         session?.Pause();
-        _openDialogs++;
         AlertDialog dialog = builder.Create()!;
+        _dialogs.Add(dialog);
         dialog.DismissEvent += (_, _) =>
         {
-            _openDialogs--;
+            _dialogs.Remove(dialog);
             if (session == _session)
                 ResumeIfIdle();
         };
@@ -776,7 +811,7 @@ public sealed class MainActivity : Activity
 
     private void ResumeIfIdle()
     {
-        if (_openDialogs == 0 && _layoutEditor is null)
+        if (_dialogs.Count == 0 && _layoutEditor is null)
             _session?.Resume();
     }
 
