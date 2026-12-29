@@ -76,7 +76,6 @@ internal sealed record Gen4Layout
     public required IReadOnlyList<GameFunction> UseItem { get; init; }
     public required GameFunction UseBattleItem { get; init; }
     public required GameFunction FillBattleBag { get; init; }
-    public required GameFunction CanRepeatLastItem { get; init; }
 
     public static Gen4Layout? For(string gameCode) => gameCode == Platinum.GameCode ? Platinum : null;
 
@@ -164,7 +163,6 @@ internal sealed record Gen4Layout
         UseItem = [new(0x02096420, 0x51C), new(0x02096954, 0x5BE)],
         UseBattleItem = new(0x02226A5C, 0x1EC, Overlay: 13),
         FillBattleBag = new(0x02227AC8, 0xE0, Overlay: 13),
-        CanRepeatLastItem = new(0x02227A4C, 0x2E, Overlay: 13),
     };
 
     private const string EventOnly = "Needs something that was only given out at events";

@@ -19,7 +19,7 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
     private const ushort DoNothing = 0x46C0; // mov r8, r8
 
     private readonly Gen4Reader _reader;
-    private readonly LoadedCode? _gainExperience, _shouldLevelUp, _useBattleItem, _fillBattleBag, _canRepeatLastItem;
+    private readonly LoadedCode? _gainExperience, _shouldLevelUp, _useBattleItem, _fillBattleBag;
     private readonly LoadedCode[] _useItem;
 
     public Gen4Enforcer(IGameMemory memory, Gen4Reader reader, NdsRom rom)
@@ -34,7 +34,6 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
 
         _useBattleItem = Find(layout.UseBattleItem, FindStorageChecks);
         _fillBattleBag = Find(layout.FillBattleBag, FindPocketCount);
-        _canRepeatLastItem = Find(layout.CanRepeatLastItem, FindStart);
 
         LoadedCode? Find(GameFunction function, Func<ushort[], List<int>?> search)
         {
@@ -51,7 +50,7 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
 
     public bool CanCapLevels { get; }
     public bool CanBlockPokeBalls => _useBattleItem is not null;
-    public bool CanBlockBattleItems => _fillBattleBag is not null && _canRepeatLastItem is not null;
+    public bool CanBlockBattleItems => _fillBattleBag is not null;
 
     public IReadOnlyList<string> Unavailable =>
     [
@@ -78,8 +77,8 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         // Only the first of the bag's five kinds of battle item goes in, which is the Poke Balls.
         bool noItems = CanBlockBattleItems && wanted.BlockBattleItems;
         _fillBattleBag?.Set(noItems, (_, code) => WithNumber(code, 1));
-        const ushort setR0ToZero = 0x2000, goBack = 0x4770; // movs r0, #0 and bx lr.
-        _canRepeatLastItem?.Set(noItems, (place, _) => place == 0 ? setR0ToZero : goBack);
+        if (noItems && game.InBattle)
+            _reader.ForgetLastItem();
 
         if (wanted.ForceSetMode)
             _reader.UseSetMode();
@@ -135,8 +134,6 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         int check = Array.FindIndex(code, c => Compares(c, pockets));
         return check >= 0 && check + 1 < code.Length && code[check + 1] >> 12 == 0xD ? [check] : null;
     }
-
-    private static List<int>? FindStart(ushort[] code) => code.Length > 2 && code[0] >> 8 == 0xB5 ? [0, 1] : null; // push {..., lr}
 
     /// <summary>A function that may or may not be in memory at the moment, with the instructions in it to change.</summary>
     private sealed class LoadedCode(IGameMemory memory, uint address, ushort[] original, List<int> places)

@@ -61,7 +61,7 @@ internal sealed class Gen4Reader : IGameReader
             return null;
         uint? application = Follow(manager + openApplication);
         bool inBattle = application is { } app && _memory.ReadU32(app) == _memory.ReadU32(_layout.BattleApplication);
-        bool inOverworld = application is null && Follow(manager + mapProcess) is not null && Follow(field + runningMap) is not null;
+        bool inOverworld = application is null && Follow(manager + mapProcess) is not null && _memory.ReadU32(field + runningMap) != 0;
 
         Battle? battle = null;
         if (inBattle)
@@ -180,6 +180,19 @@ internal sealed class Gen4Reader : IGameReader
         }
     }
 
+    /// <summary>Clears the bag's shortcut to the item used last, unless it is a Poke Ball. It is a way around an empty bag.</summary>
+    internal void ForgetLastItem()
+    {
+        const uint applicationOffset = 4, system = 0x1C, bagOffset = 0x5C, lastItem = 0x1E, lastPocket = 0x20;
+        const ushort pokeBalls = 2;
+        if (Follow(_layout.FieldSystem) is not { } field || Follow(field) is not { } manager
+            || Follow(manager + applicationOffset) is not { } application || ReadBattle(application) is null
+            || Follow(application + system) is not { } battle || Follow(battle + bagOffset) is not { } bag)
+            return;
+        if (_memory.ReadU16(bag + lastItem) != 0 && _memory.ReadU16(bag + lastPocket) != pokeBalls)
+            _memory.Write(bag + lastItem, [0, 0, 0, 0]);
+    }
+
     private sealed record Battle(BattleTypes Types, BattleOutcome Outcome, uint Party, Pokemon? Enemy, Pokemon? OtherEnemy);
 
     /// <summary>Returns null unless the battle itself is running, because the game sets it up and clears it away in steps.</summary>
@@ -197,7 +210,7 @@ internal sealed class Gen4Reader : IGameReader
             || Follow(battle + parties) is not { } party || Follow(battle + parties + 4) is not { } enemies)
             return null;
 
-        const uint selectedSlots = 0x2190;
+        const uint selectedSlots = 0x219C;
         int slot = Follow(battle + context) is { } details ? _memory.ReadU8(details + selectedSlots + 1) : 0;
         Pokemon? enemy = ReadPartyMember(enemies, slot) ?? ReadPartyMember(enemies, 0);
 
