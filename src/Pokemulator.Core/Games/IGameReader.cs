@@ -31,6 +31,12 @@ public interface IGameReader
     /// battles, menus and conversations remember party positions.
     /// </summary>
     bool TrySwapParty(string firstKey, string secondKey);
+
+    /// <summary>
+    /// Everything the game stores of a Pokemon, or null while it is using it. This is for checking that a change went
+    /// well, and empty for games where nothing can go wrong.
+    /// </summary>
+    byte[]? ReadAtRest(string key) => [];
 }
 
 internal static class SupportedGames

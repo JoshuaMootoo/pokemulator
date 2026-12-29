@@ -63,6 +63,28 @@ public sealed class GameSessionTests : IDisposable
         Assert.True(session.TrySwapParty(keys[0], keys[1]));
     }
 
+    [SkippableTheory]
+    [InlineData(1, true)]
+    [InlineData(99, false)]
+    public void Goes_back_if_a_change_turns_out_to_ruin_a_pokemon(int times, bool succeeds)
+    {
+        RequireCore();
+        BusyGame game = null!;
+        using var session = new GameSession(DemoGame.Create(randomised: false).Save(_directory), _directory, new NoAudio(), (emulator, path) =>
+        {
+            (IGameReader reader, IRuleEnforcer enforcer) = GameSession.Recognise(emulator, path)!.Value;
+            return (game = new BusyGame(reader, enforcer, busyFrame: -1), game);
+        });
+        RunFrames(session, 1100);
+        string[] keys = [.. session.Latest!.Party.Select(p => p.Key)];
+
+        game.SwapsToRuin = times;
+        Assert.Equal(succeeds, session.TrySwapParty(keys[0], keys[1]));
+        string[] expected = succeeds ? [keys[1], keys[0], .. keys[2..]] : keys;
+        Assert.Equal(expected, session.Latest!.Party.Select(p => p.Key));
+        Assert.Equal(expected, game.Read()!.Party.Select(p => p.Key));
+    }
+
     [SkippableFact]
     public void Describes_a_playthrough()
     {
@@ -364,6 +386,10 @@ public sealed class GameSessionTests : IDisposable
     private sealed class BusyGame(IGameReader reader, IRuleEnforcer enforcer, int busyFrame) : IGameReader, IRuleEnforcer
     {
         private int _frames;
+        private bool _ruined;
+
+        /// <summary>How many of the next swaps the game comes across at the worst moment.</summary>
+        public int SwapsToRuin { get; set; }
 
         private bool IsBusy => _frames % 2 == busyFrame;
 
@@ -374,7 +400,16 @@ public sealed class GameSessionTests : IDisposable
         public PokemonSheet? ReadSheet(string key) => IsBusy ? null : reader.ReadSheet(key);
         public bool CanEncode(string name) => reader.CanEncode(name);
         public bool TryRename(string key, string name) => !IsBusy && reader.TryRename(key, name);
-        public bool TrySwapParty(string firstKey, string secondKey) => !IsBusy && reader.TrySwapParty(firstKey, secondKey);
+        public byte[]? ReadAtRest(string key) => IsBusy || _ruined ? null : reader.ReadAtRest(key);
+
+        public bool TrySwapParty(string firstKey, string secondKey)
+        {
+            if (IsBusy || !reader.TrySwapParty(firstKey, secondKey))
+                return false;
+            _ruined = SwapsToRuin-- > 0;
+            return true;
+        }
+
         public void Apply(Restrictions wanted, GameSnapshot game) => enforcer.Apply(wanted, game);
 
         public void OnFrame()

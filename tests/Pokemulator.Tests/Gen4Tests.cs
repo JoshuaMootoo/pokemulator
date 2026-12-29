@@ -82,6 +82,37 @@ public class Gen4Tests
         Assert.False(Gen4Pokemon.TryDecode(scrambled, out _));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Reads_a_pokemon_wherever_the_game_is_in_it_but_does_not_move_it(bool unscrambling)
+    {
+        byte[] atRest = Make(9 << 13 | 5, 387, "TURTWIG", 12, 33), plain = Make(9 << 13 | 5, 387, "TURTWIG", 12, 33);
+        Scramble(plain.AsSpan(8, 128), BinaryPrimitives.ReadUInt16LittleEndian(plain.AsSpan(6)));
+        Scramble(plain.AsSpan(136), 9 << 13 | 5);
+        Assert.True(PokemonCipher.IsAtRest(atRest));
+        Assert.False(PokemonCipher.IsAtRest(plain));
+
+        (byte[] done, byte[] rest) = unscrambling ? (plain, atRest) : (atRest, plain);
+        for (int place = 10; place < 136; place += 2)
+        {
+            byte[] box = [.. done[..place], .. rest[place..136], .. atRest[136..]];
+            AssertReads(box);
+            Assert.True(!PokemonCipher.IsAtRest(box) || box.AsSpan().SequenceEqual(atRest));
+        }
+        if (!unscrambling)
+            return;
+        for (int place = 138; place < 236; place += 2)
+            Assert.False(PokemonCipher.IsAtRest([.. atRest[..136], .. plain[136..place], .. atRest[place..]]));
+        AssertReads([.. atRest[..136], .. plain[136..]]);
+
+        static void AssertReads(byte[] data)
+        {
+            Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon));
+            Assert.Equal((387, "TURTWIG", 12, 33, 40), (pokemon!.Species, pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp));
+        }
+    }
+
     [Fact]
     public void Expands_the_games_compression()
     {

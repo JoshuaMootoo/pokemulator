@@ -41,8 +41,8 @@ internal static class PokemonCipher
     /// <summary>What to store in place of the HP so that the game reads it as zero, or null if it already does.</summary>
     public static ushort? FaintedHp(ReadOnlySpan<byte> data)
     {
-        if ((BinaryPrimitives.ReadUInt16LittleEndian(data[FlagsOffset..]) & PartyIsPlain) != 0)
-            return null; // The game is using it this instant. It can wait a moment.
+        if (!PartyIsAtRest(data))
+            return null; // It can wait a moment.
         uint key = BinaryPrimitives.ReadUInt32LittleEndian(data);
         ushort zero = 0;
         for (int i = BoxSize; i <= HpOffset; i += 2)
@@ -57,8 +57,7 @@ internal static class PokemonCipher
     public static bool TryRename(Span<byte> data, ReadOnlySpan<byte> encodedName, int room, bool nicknamed)
     {
         Span<byte> plain = stackalloc byte[BoxSize];
-        if (encodedName.Length >= room || (BinaryPrimitives.ReadUInt16LittleEndian(data[FlagsOffset..]) & (PartyIsPlain | BoxIsPlain)) != 0
-            || !TryDecrypt(data[..BoxSize], plain))
+        if (encodedName.Length >= room || !IsAtRest(data) || !TryDecrypt(data[..BoxSize], plain))
             return false;
         Span<byte> name = plain.Slice(Names, room);
         name.Fill(0xFF);
@@ -69,26 +68,46 @@ internal static class PokemonCipher
         return true;
     }
 
-    /// <summary>Returns false when the data does not add up because the game is still writing it.</summary>
+    /// <summary>Whether all of the data is scrambled, so that the game is not using it this instant and it can be changed.</summary>
+    public static bool IsAtRest(ReadOnlySpan<byte> data)
+    {
+        ushort checksum = BinaryPrimitives.ReadUInt16LittleEndian(data[ChecksumOffset..]);
+        Span<byte> box = stackalloc byte[BlockSize * 4];
+        data.Slice(Growth, box.Length).CopyTo(box);
+        ApplyKey(box, checksum);
+        return (BinaryPrimitives.ReadUInt16LittleEndian(data[FlagsOffset..]) & BoxIsPlain) == 0 && Sum(box) == checksum
+            && (data.Length <= BoxSize || PartyIsAtRest(data));
+    }
+
+    private static bool PartyIsAtRest(ReadOnlySpan<byte> data)
+    {
+        Span<byte> plain = stackalloc byte[data.Length];
+        data.CopyTo(plain);
+        ApplyKey(plain[BoxSize..], BinaryPrimitives.ReadUInt32LittleEndian(data));
+        // The status comes first, so it is what gives away that the game has only just begun.
+        const uint highestStatus = 0xFFF;
+        return (BinaryPrimitives.ReadUInt16LittleEndian(data[FlagsOffset..]) & PartyIsPlain) == 0
+            && BinaryPrimitives.ReadUInt32LittleEndian(plain[BoxSize..]) <= highestStatus && PartyMakesSense(plain);
+    }
+
+    /// <summary>
+    /// Returns false when the data does not add up because the game is still writing it. While walking around, the Gen 4
+    /// games keep unscrambling the party where it lies, one Pokemon at a time. With a full party the same one can be
+    /// open at the end of every frame, so this can read those too.
+    /// </summary>
     /// <param name="plain">As long as the part of <paramref name="data"/> to decrypt.</param>
     public static bool TryDecrypt(ReadOnlySpan<byte> data, Span<byte> plain)
     {
         uint personality = BinaryPrimitives.ReadUInt32LittleEndian(data);
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(data[FlagsOffset..]);
-        ushort checksum = BinaryPrimitives.ReadUInt16LittleEndian(data[ChecksumOffset..]);
         if ((flags & IsBroken) != 0)
             return false;
 
         data[..Growth].CopyTo(plain);
         Span<byte> shuffled = stackalloc byte[BlockSize * 4];
         data.Slice(Growth, shuffled.Length).CopyTo(shuffled);
-        if ((flags & BoxIsPlain) == 0)
-            ApplyKey(shuffled, checksum);
-        ushort sum = 0;
-        for (int i = 0; i < shuffled.Length; i += 2)
-            sum += BinaryPrimitives.ReadUInt16LittleEndian(shuffled[i..]);
-        // While the game has it open, the checksum is only brought up to date at the end.
-        if (sum != checksum && (flags & BoxIsPlain) == 0)
+        // While the game says it has it open, the checksum is only brought up to date at the end.
+        if ((flags & BoxIsPlain) == 0 && !TryUnscramble(shuffled, BinaryPrimitives.ReadUInt16LittleEndian(data[ChecksumOffset..])))
             return false;
 
         string order = OrderFor(personality);
@@ -100,8 +119,49 @@ internal static class PokemonCipher
             data[BoxSize..plain.Length].CopyTo(plain[BoxSize..]);
             if ((flags & PartyIsPlain) == 0)
                 ApplyKey(plain[BoxSize..], personality);
+            if (!PartyMakesSense(plain) && PartyMakesSense(data))
+                data[BoxSize..plain.Length].CopyTo(plain[BoxSize..]);
         }
         return true;
+    }
+
+    /// <summary>
+    /// The game works from front to back, so part way through there is one place where scrambled and plain meet. The
+    /// checksum tells where that is.
+    /// </summary>
+    private static bool TryUnscramble(Span<byte> data, ushort checksum)
+    {
+        Span<byte> asIs = stackalloc byte[data.Length], changed = stackalloc byte[data.Length];
+        data.CopyTo(asIs);
+        data.CopyTo(changed);
+        ApplyKey(changed, checksum);
+        return TryJoin(asIs, changed, data, checksum) || TryJoin(changed, asIs, data, checksum);
+    }
+
+    /// <summary>Finds how much of the front has to be followed by the rest of the back for the checksum to be right.</summary>
+    private static bool TryJoin(ReadOnlySpan<byte> front, ReadOnlySpan<byte> back, Span<byte> joined, ushort checksum)
+    {
+        ushort sum = Sum(back);
+        for (int length = 0; ; length += 2)
+        {
+            if (sum == checksum)
+            {
+                front[..length].CopyTo(joined);
+                back[length..].CopyTo(joined[length..]);
+                return true;
+            }
+            if (length == back.Length)
+                return false;
+            sum += (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(front[length..]) - BinaryPrimitives.ReadUInt16LittleEndian(back[length..]));
+        }
+    }
+
+    private static ushort Sum(ReadOnlySpan<byte> data)
+    {
+        ushort sum = 0;
+        for (int i = 0; i < data.Length; i += 2)
+            sum += BinaryPrimitives.ReadUInt16LittleEndian(data[i..]);
+        return sum;
     }
 
     /// <summary>Puts the boxed part back in the game's form, with a new checksum.</summary>
@@ -111,9 +171,7 @@ internal static class PokemonCipher
         string order = OrderFor(BinaryPrimitives.ReadUInt32LittleEndian(plain));
         for (int block = 0; block < 4; block++)
             plain.Slice(Growth + block * BlockSize, BlockSize).CopyTo(shuffled[((order[block] - '0') * BlockSize)..]);
-        ushort checksum = 0;
-        for (int i = 0; i < shuffled.Length; i += 2)
-            checksum += BinaryPrimitives.ReadUInt16LittleEndian(shuffled[i..]);
+        ushort checksum = Sum(shuffled);
         ApplyKey(shuffled, checksum);
         BinaryPrimitives.WriteUInt16LittleEndian(data[ChecksumOffset..], checksum);
         shuffled.CopyTo(data[Growth..]);

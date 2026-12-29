@@ -160,9 +160,21 @@ internal sealed class Gen5Reader : IGameReader
         Span<byte> firstData = stackalloc byte[Gen5Pokemon.PartySize], secondData = stackalloc byte[Gen5Pokemon.PartySize];
         _memory.Read(first.Address, firstData);
         _memory.Read(second.Address, secondData);
+        if (!PokemonCipher.IsAtRest(firstData) || !PokemonCipher.IsAtRest(secondData))
+            return false;
         _memory.Write(first.Address, secondData);
         _memory.Write(second.Address, firstData);
         return true;
+    }
+
+    public byte[]? ReadAtRest(string key)
+    {
+        if (Find(key) is not { } found)
+            return null;
+        var data = new byte[found.InParty ? Gen5Pokemon.PartySize : Gen5Pokemon.BoxSize];
+        _memory.Read(found.Address, data);
+        var plain = new byte[data.Length];
+        return PokemonCipher.IsAtRest(data) && PokemonCipher.TryDecrypt(data, plain) ? plain : null;
     }
 
     /// <summary>Turns off the offer to switch Pokemon after beating one of a trainer's.</summary>

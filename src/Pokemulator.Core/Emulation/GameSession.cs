@@ -12,13 +12,13 @@ public interface IAudioSink
 /// <summary>Runs one game on its own thread, with tracking, until disposed.</summary>
 public sealed class GameSession : IDisposable
 {
-    private const int FramesPerSnapshot = 4;
+    private const int FramesPerSnapshot = 5; // Odd, to be off the beat of games that use the party on every second frame.
     private const int MostBusyFrames = 4;
     private const int FastForwardSpeed = 4;
 
     private readonly Emulator _emulator;
     private readonly IAudioSink _audio;
-    private readonly string _suspendPath;
+    private readonly string _suspendPath, _beforeChangePath;
     private readonly IGameReader? _reader;
     private readonly IRuleEnforcer? _enforcer;
     private readonly Thread _thread;
@@ -29,8 +29,7 @@ public sealed class GameSession : IDisposable
     private volatile bool _stopping;
     private volatile uint _keys;
     private volatile object? _pen; // A boxed ScreenPoint, so that both numbers change at once.
-    private int _frame;
-    private bool _snapshotDue;
+    private int _framesSinceSnapshot;
     private int _waiting;
 
     /// <param name="directory">Holds this game's battery save, suspend state and run records.</param>
@@ -44,6 +43,7 @@ public sealed class GameSession : IDisposable
         _audio = audio;
         States = new SaveStates(Path.Combine(directory, "states"));
         _suspendPath = Path.Combine(directory, SuspendFileName);
+        _beforeChangePath = Path.Combine(directory, "change.state");
         _emulator = new Emulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
         if (recognise(_emulator, romPath) is { } game)
@@ -144,8 +144,9 @@ public sealed class GameSession : IDisposable
             if (!loaded)
                 return;
             States.Commit(SaveStates.UndoSlot);
-            Latest = _reader?.Read();
+            Latest = null;
             Tracker?.OnStateLoaded(info.Run, info.SavedAt);
+            Refresh();
             if (!_wake.IsSet)
                 _emulator.SaveState(_suspendPath); // Written when the game paused, so it holds the moment just left.
         });
@@ -156,20 +157,16 @@ public sealed class GameSession : IDisposable
     public PokemonSheet? ReadSheet(string key)
     {
         PokemonSheet? sheet = null;
-        WhenReadable(reader => (sheet = reader.ReadSheet(key)) is not null);
+        Synchronized(() =>
+        {
+            for (int i = 0; _reader is not null && (sheet = _reader.ReadSheet(key)) is null && i < MostBusyFrames; i++)
+                Advance();
+        });
         return sheet;
     }
 
     /// <summary>Swaps two party members. Returns false when the game is not in a state where that is safe.</summary>
-    public bool TrySwapParty(string firstKey, string secondKey) => WhenReadable(reader =>
-    {
-        if (!reader.TrySwapParty(firstKey, secondKey))
-            return false;
-        Latest = reader.Read() ?? Latest;
-        if (!_wake.IsSet)
-            _emulator.SaveState(_suspendPath);
-        return true;
-    });
+    public bool TrySwapParty(string firstKey, string secondKey) => TryChange(reader => reader.TrySwapParty(firstKey, secondKey), firstKey, secondKey);
 
     /// <summary>Whether the game has all the characters in a name.</summary>
     public bool CanEncode(string name) => _reader?.CanEncode(name) ?? false;
@@ -178,38 +175,71 @@ public sealed class GameSession : IDisposable
     /// Renames a Pokemon in the party or PC, or restores its species name if the new one is empty. Returns false when
     /// the name does not fit or the game is not in a state where that is safe.
     /// </summary>
-    public bool TryRename(string key, string name) => WhenReadable(reader =>
+    public bool TryRename(string key, string name)
     {
-        if (!reader.TryRename(key, name))
+        if (!TryChange(reader => reader.TryRename(key, name), key))
             return false;
-        Latest = reader.Read() ?? Latest;
-        Tracker?.OnRenamed(key, reader.ReadSheet(key)!.Pokemon.Nickname);
-        if (!_wake.IsSet)
-            _emulator.SaveState(_suspendPath);
+        Synchronized(() => Tracker?.OnRenamed(key, Latest?.Party.FirstOrDefault(p => p.Key == key)?.Nickname ?? _reader!.ReadSheet(key)!.Pokemon.Nickname));
         return true;
-    });
+    }
 
     /// <summary>
-    /// Runs an action like <see cref="Synchronized"/>, trying again a little later if it failed while the game was
-    /// using the party. Returns whether it succeeded.
+    /// Changes Pokemon in the game's memory. The DS games scramble and unscramble them where they lie, and a change
+    /// just as that begins would ruin them without a way to tell beforehand. So this runs the game on for a moment to
+    /// see if they are still whole, and if not, goes back. If the game is using them, it tries again a frame later. All
+    /// this also happens while paused.
     /// </summary>
-    private bool WhenReadable(Func<IGameReader, bool> action)
+    private bool TryChange(Func<IGameReader, bool> change, params string[] keys)
     {
-        if (_reader is not { } reader)
-            return false;
-        const int frameMilliseconds = 17;
-        for (int attempt = 0; ; attempt++)
+        bool done = false;
+        Synchronized(() =>
         {
-            bool done = false, readable = false;
-            Synchronized(() =>
+            for (int i = 0; _reader is not null && !done && i <= MostBusyFrames; i++)
             {
-                done = action(reader);
-                readable = done || reader.Read() is not null;
-            });
-            if (readable || attempt == MostBusyFrames || !_wake.IsSet)
-                return done;
-            Thread.Sleep(frameMilliseconds);
+                if (_reader.Read() is { PlayerIsFree: false } || !_emulator.SaveState(_beforeChangePath))
+                    break;
+                if (change(_reader) && !(done = AreStillWhole(keys)))
+                    _emulator.LoadState(_beforeChangePath);
+                if (!done)
+                    Advance();
+            }
+            File.Delete(_beforeChangePath);
+            Refresh();
+            if (!_wake.IsSet)
+                _emulator.SaveState(_suspendPath);
+        });
+        return done;
+    }
+
+    /// <summary>Whether the game has not ruined Pokemon that were just changed, after giving it the time to.</summary>
+    private bool AreStillWhole(string[] keys)
+    {
+        const int framesToUseThem = 4;
+        List<(string Key, byte[]? Data)> left = [.. keys.Select(k => (k, _reader!.ReadAtRest(k)))];
+        for (int i = 0; i < framesToUseThem; i++)
+            Advance();
+        for (int i = 0; i < MostBusyFrames; i++)
+        {
+            for (int j = left.Count - 1; j >= 0; j--)
+            {
+                if (_reader!.ReadAtRest(left[j].Key) is not { } now)
+                    continue;
+                if (left[j].Data is not { } then || !now.AsSpan().SequenceEqual(then))
+                    return false;
+                left.RemoveAt(j);
+            }
+            if (left.Count == 0)
+                return true;
+            Advance();
         }
+        return false;
+    }
+
+    /// <summary>Reads the game straight away, moving it on until that works.</summary>
+    private void Refresh()
+    {
+        for (int i = 0; _reader is not null && i < MostBusyFrames && !TakeSnapshot(); i++)
+            Advance();
     }
 
     /// <summary>Runs an action between frames, when tracker data is safe to read or change.</summary>
@@ -248,10 +278,7 @@ public sealed class GameSession : IDisposable
                 if (!_wake.IsSet)
                 {
                     lock (_gate)
-                    {
-                        FinishWithParty();
                         _emulator.SaveState(_suspendPath);
-                    }
                     _paused.Set();
                     _wake.Wait();
                     if (!_stopping)
@@ -291,19 +318,10 @@ public sealed class GameSession : IDisposable
         _emulator.Touch(Pen);
         _emulator.RunFrame(Keys);
         int written = _emulator.ReadAudio(_samples);
-        // HeartGold opens an egg in the party on every second frame. Always looking on the same beat could miss them all.
-        _snapshotDue |= ++_frame % FramesPerSnapshot == 0;
-        if (_snapshotDue)
-            _snapshotDue = !TakeSnapshot();
+        if (++_framesSinceSnapshot >= FramesPerSnapshot && TakeSnapshot())
+            _framesSinceSnapshot = 0;
         _enforcer?.OnFrame();
         return written;
-    }
-
-    /// <summary>Runs on for a moment if the game is using the party, which could not be read or changed while paused.</summary>
-    private void FinishWithParty()
-    {
-        for (int i = 0; i < MostBusyFrames && _reader is not null && _reader.Read() is null; i++)
-            Advance();
     }
 
     /// <summary>
