@@ -13,6 +13,7 @@ public interface IAudioSink
 public sealed class GameSession : IDisposable
 {
     private const int FramesPerSnapshot = 4;
+    private const int MostBusyFrames = 4;
     private const int FastForwardSpeed = 4;
 
     private readonly Emulator _emulator;
@@ -29,10 +30,15 @@ public sealed class GameSession : IDisposable
     private volatile uint _keys;
     private volatile object? _pen; // A boxed ScreenPoint, so that both numbers change at once.
     private int _frame;
+    private bool _snapshotDue;
     private int _waiting;
 
     /// <param name="directory">Holds this game's battery save, suspend state and run records.</param>
-    public GameSession(string romPath, string directory, IAudioSink audio)
+    public GameSession(string romPath, string directory, IAudioSink audio) : this(romPath, directory, audio, Recognise)
+    {
+    }
+
+    internal GameSession(string romPath, string directory, IAudioSink audio, Func<Emulator, string, (IGameReader, IRuleEnforcer)?> recognise)
     {
         Directory.CreateDirectory(directory);
         _audio = audio;
@@ -40,7 +46,7 @@ public sealed class GameSession : IDisposable
         _suspendPath = Path.Combine(directory, SuspendFileName);
         _emulator = new Emulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
-        if ((_emulator.Console == GameConsole.Ds ? SupportedGames.RecogniseDs(_emulator, romPath) : SupportedGames.Recognise(_emulator)) is { } game)
+        if (recognise(_emulator, romPath) is { } game)
         {
             (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;
@@ -49,6 +55,9 @@ public sealed class GameSession : IDisposable
         }
         _thread = new Thread(Loop) { Name = "Emulator", IsBackground = true };
     }
+
+    internal static (IGameReader Reader, IRuleEnforcer Enforcer)? Recognise(Emulator emulator, string romPath) =>
+        emulator.Console == GameConsole.Ds ? SupportedGames.RecogniseDs(emulator, romPath) : SupportedGames.Recognise(emulator);
 
     public const string SaveFileName = "battery.sav";
     public const string SuspendFileName = "suspend.state";
@@ -147,25 +156,20 @@ public sealed class GameSession : IDisposable
     public PokemonSheet? ReadSheet(string key)
     {
         PokemonSheet? sheet = null;
-        Synchronized(() => sheet = _reader?.ReadSheet(key));
+        WhenReadable(reader => (sheet = reader.ReadSheet(key)) is not null);
         return sheet;
     }
 
     /// <summary>Swaps two party members. Returns false when the game is not in a state where that is safe.</summary>
-    public bool TrySwapParty(string firstKey, string secondKey)
+    public bool TrySwapParty(string firstKey, string secondKey) => WhenReadable(reader =>
     {
-        bool swapped = false;
-        Synchronized(() =>
-        {
-            swapped = _reader?.TrySwapParty(firstKey, secondKey) ?? false;
-            if (!swapped)
-                return;
-            Latest = _reader!.Read() ?? Latest;
-            if (!_wake.IsSet)
-                _emulator.SaveState(_suspendPath);
-        });
-        return swapped;
-    }
+        if (!reader.TrySwapParty(firstKey, secondKey))
+            return false;
+        Latest = reader.Read() ?? Latest;
+        if (!_wake.IsSet)
+            _emulator.SaveState(_suspendPath);
+        return true;
+    });
 
     /// <summary>Whether the game has all the characters in a name.</summary>
     public bool CanEncode(string name) => _reader?.CanEncode(name) ?? false;
@@ -174,20 +178,38 @@ public sealed class GameSession : IDisposable
     /// Renames a Pokemon in the party or PC, or restores its species name if the new one is empty. Returns false when
     /// the name does not fit or the game is not in a state where that is safe.
     /// </summary>
-    public bool TryRename(string key, string name)
+    public bool TryRename(string key, string name) => WhenReadable(reader =>
     {
-        bool renamed = false;
-        Synchronized(() =>
+        if (!reader.TryRename(key, name))
+            return false;
+        Latest = reader.Read() ?? Latest;
+        Tracker?.OnRenamed(key, reader.ReadSheet(key)!.Pokemon.Nickname);
+        if (!_wake.IsSet)
+            _emulator.SaveState(_suspendPath);
+        return true;
+    });
+
+    /// <summary>
+    /// Runs an action like <see cref="Synchronized"/>, trying again a little later if it failed while the game was
+    /// using the party. Returns whether it succeeded.
+    /// </summary>
+    private bool WhenReadable(Func<IGameReader, bool> action)
+    {
+        if (_reader is not { } reader)
+            return false;
+        const int frameMilliseconds = 17;
+        for (int attempt = 0; ; attempt++)
         {
-            renamed = _reader?.TryRename(key, name) ?? false;
-            if (!renamed)
-                return;
-            Latest = _reader!.Read() ?? Latest;
-            Tracker?.OnRenamed(key, _reader.ReadSheet(key)!.Pokemon.Nickname);
-            if (!_wake.IsSet)
-                _emulator.SaveState(_suspendPath);
-        });
-        return renamed;
+            bool done = false, readable = false;
+            Synchronized(() =>
+            {
+                done = action(reader);
+                readable = done || reader.Read() is not null;
+            });
+            if (readable || attempt == MostBusyFrames || !_wake.IsSet)
+                return done;
+            Thread.Sleep(frameMilliseconds);
+        }
     }
 
     /// <summary>Runs an action between frames, when tracker data is safe to read or change.</summary>
@@ -226,7 +248,10 @@ public sealed class GameSession : IDisposable
                 if (!_wake.IsSet)
                 {
                     lock (_gate)
+                    {
+                        FinishWithParty();
                         _emulator.SaveState(_suspendPath);
+                    }
                     _paused.Set();
                     _wake.Wait();
                     if (!_stopping)
@@ -253,16 +278,32 @@ public sealed class GameSession : IDisposable
             LetOthersIn();
             lock (_gate)
             {
-                _emulator.Touch(Pen);
-                _emulator.RunFrame(Keys);
-                written = _emulator.ReadAudio(_samples);
-                if (++_frame % FramesPerSnapshot == 0)
-                    TakeSnapshot();
-                _enforcer?.OnFrame();
+                written = Advance();
             }
         }
         FrameReady?.Invoke(_emulator.VideoBuffer);
         _audio.Write(_samples.AsSpan(0, written));
+    }
+
+    /// <summary>Runs one frame and returns how many audio samples it made.</summary>
+    private int Advance()
+    {
+        _emulator.Touch(Pen);
+        _emulator.RunFrame(Keys);
+        int written = _emulator.ReadAudio(_samples);
+        // HeartGold opens an egg in the party on every second frame. Always looking on the same beat could miss them all.
+        _snapshotDue |= ++_frame % FramesPerSnapshot == 0;
+        if (_snapshotDue)
+            _snapshotDue = !TakeSnapshot();
+        _enforcer?.OnFrame();
+        return written;
+    }
+
+    /// <summary>Runs on for a moment if the game is using the party, which could not be read or changed while paused.</summary>
+    private void FinishWithParty()
+    {
+        for (int i = 0; i < MostBusyFrames && _reader is not null && _reader.Read() is null; i++)
+            Advance();
     }
 
     /// <summary>
@@ -284,13 +325,17 @@ public sealed class GameSession : IDisposable
         States.Prepare(slot, new SaveStateInfo(DateTimeOffset.UtcNow, summary, Tracker?.Run), picture, _emulator.SaveState);
     }
 
-    private void TakeSnapshot()
+    /// <summary>Returns false if the game could not be read just now.</summary>
+    private bool TakeSnapshot()
     {
-        if (_reader?.Read() is not { } snapshot)
-            return;
+        if (_reader is null)
+            return true;
+        if (_reader.Read() is not { } snapshot)
+            return false;
         Latest = snapshot;
         Tracker!.Update(snapshot, _reader.ReadBoxes);
         _enforcer!.Apply(Tracker.RestrictionsFor(snapshot), snapshot);
+        return true;
     }
 
     private void ResumeSuspendedGame()

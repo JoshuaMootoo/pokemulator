@@ -40,6 +40,29 @@ public sealed class GameSessionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_directory, "runs", "run-1234ABCD.json")));
     }
 
+    [SkippableTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Keeps_tracking_a_game_that_uses_the_party_on_every_second_frame(int busyFrame)
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(randomised: false).Save(_directory), _directory, new NoAudio(), (emulator, path) =>
+        {
+            (IGameReader reader, IRuleEnforcer enforcer) = GameSession.Recognise(emulator, path)!.Value;
+            var busy = new BusyGame(reader, enforcer, busyFrame);
+            return (busy, busy);
+        });
+        RunFrames(session, 1100);
+
+        NuzlockeRun run = session.Tracker!.Run!;
+        Assert.Equal(1, run.Badges);
+        Assert.Equal(["Biter", "Boxed", "Muddy"], run.Pokemon.Select(p => p.Nickname).Order(StringComparer.Ordinal));
+        string[] keys = [.. session.Latest!.Party.Select(p => p.Key)];
+        Assert.NotNull(session.ReadSheet(keys[0])); // The game is paused, so these need it to have stopped at a good moment.
+        Assert.True(session.TryRename(keys[0], "Al"));
+        Assert.True(session.TrySwapParty(keys[0], keys[1]));
+    }
+
     [SkippableFact]
     public void Describes_a_playthrough()
     {
@@ -336,6 +359,30 @@ public sealed class GameSessionTests : IDisposable
     private static void RequireCore() => Skip.IfNot(
         NativeLibrary.TryLoad("nuzcore", typeof(Emulator).Assembly, null, out _),
         "libnuzcore has not been built for this computer. See the README.");
+
+    /// <summary>Cannot be read on every second frame, like HeartGold with an egg in the party.</summary>
+    private sealed class BusyGame(IGameReader reader, IRuleEnforcer enforcer, int busyFrame) : IGameReader, IRuleEnforcer
+    {
+        private int _frames;
+
+        private bool IsBusy => _frames % 2 == busyFrame;
+
+        public GameData Data => reader.Data;
+        public IReadOnlyList<string> Unavailable => enforcer.Unavailable;
+        public GameSnapshot? Read() => IsBusy ? null : reader.Read();
+        public IReadOnlyList<Pokemon> ReadBoxes() => reader.ReadBoxes();
+        public PokemonSheet? ReadSheet(string key) => IsBusy ? null : reader.ReadSheet(key);
+        public bool CanEncode(string name) => reader.CanEncode(name);
+        public bool TryRename(string key, string name) => !IsBusy && reader.TryRename(key, name);
+        public bool TrySwapParty(string firstKey, string secondKey) => !IsBusy && reader.TrySwapParty(firstKey, secondKey);
+        public void Apply(Restrictions wanted, GameSnapshot game) => enforcer.Apply(wanted, game);
+
+        public void OnFrame()
+        {
+            _frames++;
+            enforcer.OnFrame();
+        }
+    }
 
     internal sealed class NoAudio : IAudioSink
     {
