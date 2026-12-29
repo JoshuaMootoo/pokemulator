@@ -407,6 +407,97 @@ public sealed class NuzlockeTrackerTests : IDisposable
     }
 
     [Fact]
+    public void Rules_can_warn_without_being_enforced()
+    {
+        _tracker.SetRules(new NuzlockeRules { LevelCap = true, OwnCaps = "10", OnlyWarn = WatchedRules.DeadStayDead | WatchedRules.Encounters | WatchedRules.LevelCap });
+        Begin();
+        Gen3Pokemon other = Pokemon(400, Pikachu, "Sparky", level: 99);
+        _tracker.SetDead(_starter.Key, true);
+        GameSnapshot second = Battling(Pokemon(302, Wurmple, "W"), Route101, BattleTypes.None, _starter, other) with { NextBoss = 0 };
+        Fight(Pokemon(301, Zigzagoon, "Z"), Route101, BattleOutcome.Won);
+        Send(second, 40);
+
+        Assert.Equivalent(new Restrictions(), _tracker.RestrictionsFor(second));
+        Assert.Contains(Run.Events, e => e.Text.Contains("is dead but"));
+        Assert.Contains(Run.Events, e => e.Text.Contains("above the level cap"));
+        Send(Walking(Route101, _starter, other) with { BattleOutcome = BattleOutcome.Caught }, 3);
+        Assert.Contains(Run.Events, e => e.Text.Contains("already used"));
+    }
+
+    [Fact]
+    public void Areas_can_have_more_than_one_encounter_or_no_limit()
+    {
+        _tracker.SetRules(new NuzlockeRules { EncountersPerArea = 2, DupesClause = false });
+        Begin();
+        Fight(Pokemon(301, Zigzagoon, "Z"), Route101, BattleOutcome.Won);
+        Assert.Equal(1, Run.EncountersLeftIn(Route101));
+        Gen3Pokemon second = Pokemon(302, Zigzagoon, "Y"), third = Pokemon(303, Wurmple, "X");
+        Fight(second, Route101, BattleOutcome.Caught);
+        Assert.Equal([EncounterStatus.Missed, EncounterStatus.Caught], Run.Encounters.Select(e => e.Status));
+        Send(Battling(third, Route101, BattleTypes.None, _starter), 3);
+        Assert.True(_tracker.RestrictionsFor(Battling(third, Route101, BattleTypes.None, _starter)).BlockPokeBalls);
+        Send(Walking(Route101, _starter) with { BattleOutcome = BattleOutcome.Ran }, 3);
+
+        _tracker.SetRules(new NuzlockeRules { OneCatchPerArea = false });
+        Fight(third, Route101, BattleOutcome.Caught);
+        Assert.Equal(PokemonOrigin.Caught, Run.Find(third.Key)!.Origin);
+        Assert.Equal(2, Run.Encounters.Count);
+        Assert.DoesNotContain(Run.Events, e => e.Kind == RunEventKind.RuleBroken);
+    }
+
+    [Fact]
+    public void Duplicates_can_be_only_the_same_pokemon()
+    {
+        _tracker.SetRules(new NuzlockeRules { DupesAreExact = true });
+        Begin();
+        Fight(Pokemon(301, Mudkip, "M"), Route101, BattleOutcome.Won);
+        Assert.Empty(Run.Encounters);
+        Fight(Pokemon(302, Marshtomp, "N"), Route101, BattleOutcome.Won);
+        Assert.Equal(Marshtomp, Assert.Single(Run.Encounters).Species);
+    }
+
+    [Fact]
+    public void The_cap_can_be_moved_or_chosen()
+    {
+        var rules = new NuzlockeRules { CapOffset = -2, OwnCaps = NuzlockeRules.JoinCaps([null, 33, null]) };
+        Assert.Equal(",33", rules.OwnCaps);
+        Assert.Equal([12, 33, 1, 98], new[] { rules.CapFor(0, 14), rules.CapFor(1, 14), rules.CapFor(2, 2), rules.CapFor(9, 100) });
+        Assert.Null(NuzlockeRules.JoinCaps([null, null]));
+    }
+
+    [Fact]
+    public void Items_can_be_refused_in_trainer_battles_only()
+    {
+        _tracker.SetRules(new NuzlockeRules { NoBattleItems = true, ItemsInWildBattles = true, RefusedItems = ItemKinds.Boosters });
+        Begin();
+        Gen3Pokemon enemy = Pokemon(301, Zigzagoon, "Z");
+        Assert.False(_tracker.RestrictionsFor(Battling(enemy, Route101, BattleTypes.None, _starter)).BlockBattleItems);
+        Restrictions trainer = _tracker.RestrictionsFor(Battling(enemy, Route101, BattleTypes.Trainer, _starter));
+        Assert.True(trainer.BlockBattleItems);
+        Assert.Equal(ItemKinds.Boosters, trainer.BlockedItems);
+    }
+
+    [Fact]
+    public void Every_choice_reads_back_what_it_set()
+    {
+        foreach (RuleChoice choice in RuleChoice.All.SelectMany(g => g.Choices))
+        {
+            for (int i = 0; i < Math.Max(2, choice.Options.Count); i++)
+                Assert.Equal(i, choice.Read(NuzlockeRules.Parse(choice.With(NuzlockeRules.Hardcore, i).ToText())));
+        }
+    }
+
+    [Fact]
+    public void Presets_survive_as_text()
+    {
+        IReadOnlyList<RulePreset> presets = RulePreset.Add([], "Mine", new NuzlockeRules { SetMode = true, OwnCaps = "5" });
+        presets = RulePreset.Add(presets, "mine", new NuzlockeRules { Notes = "Only Water types" });
+        presets = RulePreset.Parse(RulePreset.ToText(presets));
+        Assert.Equal(new RulePreset("mine", new NuzlockeRules { Notes = "Only Water types" }), Assert.Single(presets));
+        Assert.Empty(RulePreset.Parse("nonsense"));
+    }
+
+    [Fact]
     public void Remembers_where_the_player_has_been()
     {
         Begin();

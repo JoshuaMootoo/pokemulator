@@ -96,6 +96,7 @@ internal sealed class Gen5Enforcer : IRuleEnforcer
     [
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
         .. CanBlockBattleItems ? Array.Empty<string>() : ["no items in battle"],
+        "refusing only some items",
     ];
 
     public void Apply(Restrictions wanted, GameSnapshot game)
@@ -106,7 +107,7 @@ internal sealed class Gen5Enforcer : IRuleEnforcer
 
         _reader.BlockCatching(wanted.BlockPokeBalls);
 
-        _noItems = CanBlockBattleItems && wanted.BlockBattleItems;
+        _noItems = CanBlockBattleItems && wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All;
         if (_noItems && game.InBattle)
             _reader.ForgetLastItem();
 

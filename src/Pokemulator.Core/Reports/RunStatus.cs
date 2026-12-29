@@ -20,12 +20,12 @@ public sealed record RunStatus(string Area, ReportLine Encounter, string Run)
 
     private static RunStatus Describe(NuzlockeRun run, Boss? cap, GameSnapshot game, GameData data) => new(
         data.AreaName(game.Area),
-        run.EncounterIn(game.Area) switch
+        (run.EncountersLeftIn(game.Area) > 0 && run.EncounterIn(game.Area) is { Status: not EncounterStatus.InProgress } ? null : run.EncounterIn(game.Area)) switch
         {
             { Status: EncounterStatus.Caught } used => new ReportLine($"Caught {data.SpeciesName(used.Species)}", Tone.Good),
             { Status: EncounterStatus.Missed } used => new ReportLine($"Missed {data.SpeciesName(used.Species)}", Tone.Warning),
             { } used => new ReportLine($"In battle: {data.SpeciesName(used.Species)}"),
-            null => new ReportLine("No encounter yet", Tone.Muted),
+            null => new ReportLine(run.EncounterIn(game.Area) is null ? "No encounter yet" : $"{run.EncountersLeftIn(game.Area)} more to meet here", Tone.Muted),
         },
         $"{run.Badges} {(run.Badges == 1 ? "badge" : "badges")}  ·  {run.DeathCount} dead{(cap is null ? "" : $"  ·  cap {cap.TopLevel}")}");
 }

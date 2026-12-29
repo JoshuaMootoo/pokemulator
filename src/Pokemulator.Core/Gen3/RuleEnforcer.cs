@@ -21,7 +21,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
     private readonly Patch? _pokeBalls;
 
     // The start of each battle item function, replaced with a jump to where the Poke Ball function refuses.
-    private readonly (Patch Patch, byte[] Refusal)[] _battleItems;
+    private readonly (Patch Patch, byte[] Refusal, bool IsBooster)[] _battleItems;
 
     // "The BOX is full." becomes "Against my rules", which is the same length.
     private readonly Patch? _message;
@@ -62,7 +62,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
     [
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
         .. CanBlockPokeBalls ? Array.Empty<string>() : ["one catch per area"],
-        .. CanBlockBattleItems ? Array.Empty<string>() : _ownRules is not null ? ["no items in wild battles"] : ["no items in battle"],
+        .. CanBlockBattleItems ? Array.Empty<string>() : _ownRules is not null ? ["no items in wild battles", "refusing only some items"] : ["no items in battle"],
     ];
 
     public void Apply(Restrictions wanted, GameSnapshot game)
@@ -73,14 +73,16 @@ internal sealed class RuleEnforcer : IRuleEnforcer
             check.Patch.Set(cap < MaxLevel ? check.WithCap(cap) : null);
 
         _pokeBalls?.Set(wanted.BlockPokeBalls ? SayFull : null);
+        // A game that decides this by itself refuses all items or none.
+        bool allItems = wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All;
         bool showsMessage = (wanted.BlockPokeBalls && CanBlockPokeBalls) || (wanted.BlockBattleItems && CanBlockBattleItems);
         _message?.Set(showsMessage ? Gen3Text.Encode("Against my rules") : null);
-        foreach ((Patch patch, byte[] refusal) in _battleItems)
-            patch.Set(wanted.BlockBattleItems ? refusal : null);
+        foreach ((Patch patch, byte[] refusal, bool isBooster) in _battleItems)
+            patch.Set(allItems || (wanted.BlockBattleItems && isBooster == (wanted.BlockedItems == ItemKinds.Boosters)) ? refusal : null);
 
         if (wanted.ForceSetMode)
             _reader.UseSetMode();
-        if (game.PlayerIsFree)
+        if (game.PlayerIsFree || game.InBattle)
             _reader.KeepFainted(wanted.KeepFainted);
     }
 
@@ -111,7 +113,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
         return null;
     }
 
-    private static (Patch, byte[])[]? FindBattleItems(IGameMemory memory, GameLayout layout, uint storageCheck)
+    private static (Patch, byte[], bool)[]? FindBattleItems(IGameMemory memory, GameLayout layout, uint storageCheck)
     {
         // Run the same opening instructions as the Poke Ball function, then join it just after it finds there is no room.
         int openingSize = (int)(storageCheck - layout.UsePokeBall.Address);
@@ -120,7 +122,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
             return null;
 
         uint resume = storageCheck + (uint)SayFull.Length;
-        var items = new List<(Patch, byte[])>();
+        var items = new List<(Patch, byte[], bool)>();
         foreach (CodeRange function in layout.UseBattleItem)
         {
             uint jumpAddress = function.Address + (uint)openingSize + 2;
@@ -128,7 +130,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
             if (openingSize + 4 > function.Size || distance is < -2048 or > 2046)
                 return null;
             ushort[] refusal = [.. opening, SetR0ToOne, (ushort)(0xE000 | ((distance / 2) & 0x7FF))];
-            items.Add((new Patch(memory, function.Address, refusal.Length * 2), ToBytes(refusal)));
+            items.Add((new Patch(memory, function.Address, refusal.Length * 2), ToBytes(refusal), function == layout.UseBattleItem[0]));
         }
         return [.. items];
     }
@@ -211,7 +213,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
                     branch.Set(capped ? ToBytes([DoNothing]) : null);
             }
             _catching?.Set(wanted.BlockPokeBalls ? ToBytes([SetR0ToOne, Return]) : null);
-            SetTrainerBattleItems(wanted.BlockBattleItems);
+            SetTrainerBattleItems(wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All);
         }
 
         /// <summary>This one is a setting in the player's save, so it is put back to what they had.</summary>

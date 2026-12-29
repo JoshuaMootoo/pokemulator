@@ -33,10 +33,10 @@ internal sealed class Gen1Enforcer : IRuleEnforcer
     public void Apply(Restrictions wanted, GameSnapshot game)
     {
         _cap?.Set(wanted.LevelCap);
-        _items?.Set(blockBalls: game.InBattle && wanted.BlockPokeBalls, blockOthers: game.InBattle && wanted.BlockBattleItems);
+        _items?.Set(blockBalls: game.InBattle && wanted.BlockPokeBalls, blockOthers: game.InBattle && wanted.BlockBattleItems, wanted.BlockedItems);
         if (wanted.ForceSetMode)
             _reader.UseSetMode();
-        if (game.PlayerIsFree)
+        if (game.PlayerIsFree || game.InBattle)
             _reader.KeepFainted(wanted.KeepFainted);
     }
 
@@ -126,7 +126,7 @@ internal sealed class Gen1Enforcer : IRuleEnforcer
             return looksRight ? new ItemTable(memory, layout) : null;
         }
 
-        public void Set(bool blockBalls, bool blockOthers)
+        public void Set(bool blockBalls, bool blockOthers, ItemKinds others)
         {
             if (!blockBalls && !blockOthers)
             {
@@ -139,10 +139,13 @@ internal sealed class Gen1Enforcer : IRuleEnforcer
                 // These are what the Safari Zone's Bait and Rock count as.
                 const int bait = 0x15, rock = 0x16;
                 bool isBall = item is (>= 1 and <= 4) or 8;
-                if (isBall ? blockBalls : blockOthers && item is not (bait or rock))
+                if (isBall ? blockBalls : blockOthers && item is not (bait or rock) && IsOneOf(others, item))
                     _refusal.CopyTo(table, (item - 1) * 2);
             }
             _patch.Set(table);
         }
+
+        private static bool IsOneOf(ItemKinds kinds, int item) =>
+            kinds == ItemKinds.All || (item is 0x2E or 0x37 or 0x3A or (>= 0x41 and <= 0x44)) == (kinds == ItemKinds.Boosters);
     }
 }

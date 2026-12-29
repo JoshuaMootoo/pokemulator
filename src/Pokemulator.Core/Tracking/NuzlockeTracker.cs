@@ -111,22 +111,26 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
     /// <summary>The level cap and who sets it, or null when there is none.</summary>
     public Boss? CurrentCap(GameSnapshot game) =>
-        Run is { Rules.LevelCap: true, HasFailed: false } && game.NextBoss is { } next ? data.BossesOn(game.Difficulty)[next] : null;
+        Run is { Rules.LevelCap: true, HasFailed: false } run && game.NextBoss is { } next && data.BossesOn(game.Difficulty)[next] is { } boss
+            ? boss with { TopLevel = run.Rules.CapFor(next, boss.TopLevel) } : null;
 
     /// <summary>What the game should stop the player doing right now.</summary>
     public Restrictions RestrictionsFor(GameSnapshot game)
     {
         if (Run is not { HasFailed: false } run || IsExhibition(game))
             return new Restrictions();
+        NuzlockeRules rules = run.Rules;
+        bool isWild = game.InBattle && (game.BattleTypes & BattleTypes.NotWild) == 0;
         // With nobody left alive the game needs someone to stand up, or it cannot carry on.
         bool someoneIsAlive = game.Party.Any(p => !p.IsEgg && run.Find(p.Key) is not { IsDead: true });
         return new Restrictions
         {
-            LevelCap = CurrentCap(game)?.TopLevel ?? 100,
-            BlockPokeBalls = run.Rules.OneCatchPerArea && _battle is { Verdict: Verdict.AreaUsed },
-            BlockBattleItems = run.Rules.NoBattleItems,
-            ForceSetMode = run.Rules.SetMode,
-            KeepFainted = run.Rules.DeadStayDead && someoneIsAlive
+            LevelCap = rules.Enforces(WatchedRules.LevelCap) && CurrentCap(game) is { } cap ? cap.TopLevel : 100,
+            BlockPokeBalls = rules.OneCatchPerArea && rules.Enforces(WatchedRules.Encounters) && _battle is { Verdict: Verdict.AreaUsed },
+            BlockBattleItems = rules.NoBattleItems && !(rules.ItemsInWildBattles && isWild),
+            BlockedItems = rules.RefusedItems,
+            ForceSetMode = rules.SetMode,
+            KeepFainted = rules.DeadStayDead && rules.Enforces(WatchedRules.DeadStayDead) && someoneIsAlive
                 ? [.. game.Party.Where(p => p.Hp > 0 && run.Find(p.Key) is { IsDead: true }).Select(p => p.Key)] : [],
         };
     }
@@ -289,10 +293,14 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             // The same Pokemon again means the app was restarted during this battle.
             bool resumed = existing.PokemonKey == enemy.Key && existing.Status == EncounterStatus.InProgress;
-            battle.Verdict = resumed ? Verdict.Counts
-                : Run.Rules.ShinyClause && enemy.IsShiny ? Verdict.Shiny
-                : Verdict.AreaUsed;
-            return;
+            if (resumed || Run.EncountersLeftIn(game.Area) == 0)
+            {
+                battle.Verdict = resumed ? Verdict.Counts
+                    : Run.Rules.ShinyClause && enemy.IsShiny ? Verdict.Shiny
+                    : Run.Rules.OneCatchPerArea ? Verdict.AreaUsed
+                    : Verdict.NoLimit;
+                return;
+            }
         }
 
         // Before the first Poke Balls there is nothing to catch with. The Safari Zone lends its own.
@@ -309,7 +317,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             return;
         }
 
-        if (Run.Rules.DupesClause && Run.Pokemon.Exists(p => data.SameEvolutionLine(p.Species, enemy.Species)))
+        if (Run.Rules.DupesClause && Run.Owns(enemy.Species, data))
         {
             battle.Verdict = Verdict.Duplicate;
             Log(RunEventKind.EncounterSkipped, $"{name} is a duplicate, so {area} is still open.");
@@ -318,15 +326,17 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
         battle.Verdict = Verdict.Counts;
         AddEncounter(battle, EncounterStatus.InProgress);
-        Log(RunEventKind.Encounter, $"First encounter at {area}: {name}, level {enemy.Level}.");
+        string which = Run.Encounters.Count(e => e.Area == game.Area) > 1 ? "Another" : "First";
+        Log(RunEventKind.Encounter, $"{which} encounter at {area}: {name}, level {enemy.Level}.");
     }
 
     private void CountInstead(Battle battle, Pokemon caught)
     {
+        Encounter? counted = EncounterOf(battle);
         battle.Wild = caught;
-        if (battle.Verdict != Verdict.Counts || Run!.EncounterIn(battle.Area) is not { } encounter)
+        if (battle.Verdict != Verdict.Counts || counted is not { } encounter)
             return;
-        Run.Encounters.Remove(encounter);
+        Run!.Encounters.Remove(encounter);
         AddEncounter(battle, EncounterStatus.InProgress);
     }
 
@@ -335,7 +345,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         Pokemon wild = battle.Wild!;
         string name = data.SpeciesName(wild.Species);
         string area = data.AreaName(battle.Area);
-        Encounter? encounter = Run!.EncounterIn(battle.Area);
+        Encounter? encounter = EncounterOf(battle);
 
         if (game.BattleOutcome != BattleOutcome.Caught)
         {
@@ -344,7 +354,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             return;
         }
 
-        if (Run.Find(wild.Key) is not null)
+        if (Run!.Find(wild.Key) is not null)
             return;
 
         switch (battle.Verdict)
@@ -352,6 +362,9 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             case Verdict.Counts:
                 if (encounter is not null)
                     encounter.Status = EncounterStatus.Caught;
+                AddPokemon(wild, battle.Area, PokemonOrigin.Caught);
+                break;
+            case Verdict.NoLimit:
                 AddPokemon(wild, battle.Area, PokemonOrigin.Caught);
                 break;
             case Verdict.Shiny:
@@ -365,10 +378,12 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
                 break;
             case Verdict.AreaUsed:
                 AddPokemon(wild, battle.Area, PokemonOrigin.RuleBreak);
-                Log(RunEventKind.RuleBroken, $"Caught {name}, but {area}'s encounter was already used.");
+                Log(RunEventKind.RuleBroken, $"Caught {name}, but {area}'s {(Run.Rules.EncountersPerArea > 1 ? "encounters were" : "encounter was")} already used.");
                 break;
         }
     }
+
+    private Encounter? EncounterOf(Battle battle) => Run!.Encounters.FindLast(e => e.Area == battle.Area && e.PokemonKey == battle.Wild!.Key);
 
     private void Miss(Encounter encounter)
     {
@@ -380,7 +395,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     {
         foreach (Pokemon member in game.Party)
         {
-            if (member.Hp > 0 && Run!.Find(member.Key) is { IsDead: true } dead)
+            if (member.Hp > 0 && Run!.Rules.DeadStayDead && Run.Find(member.Key) is { IsDead: true } dead)
                 Log(RunEventKind.RuleBroken, $"{dead.Nickname} is dead but went into battle with your party.");
             else if (member.Hp > 0 && CurrentCap(game) is { } cap && member.Level > cap.TopLevel)
                 Log(RunEventKind.RuleBroken, $"{member.Nickname} went into battle above the level cap of {cap.TopLevel}.");
@@ -538,6 +553,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         Shiny,
         Duplicate,
         AreaUsed,
+        NoLimit,
         NotStarted,
     }
 

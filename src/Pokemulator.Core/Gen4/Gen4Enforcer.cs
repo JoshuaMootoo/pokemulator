@@ -57,6 +57,7 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
         .. CanBlockPokeBalls ? Array.Empty<string>() : ["one catch per area"],
         .. CanBlockBattleItems ? Array.Empty<string>() : ["no items in battle"],
+        "refusing only some items",
     ];
 
     public void Apply(Restrictions wanted, GameSnapshot game)
@@ -75,7 +76,7 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         _useBattleItem?.Set(wanted.BlockPokeBalls, (_, _) => DoNothing);
 
         // Only the first of the bag's five kinds of battle item goes in, which is the Poke Balls.
-        bool noItems = CanBlockBattleItems && wanted.BlockBattleItems;
+        bool noItems = CanBlockBattleItems && wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All;
         _fillBattleBag?.Set(noItems, (_, code) => WithNumber(code, 1));
         if (noItems && game.InBattle)
             _reader.ForgetLastItem();

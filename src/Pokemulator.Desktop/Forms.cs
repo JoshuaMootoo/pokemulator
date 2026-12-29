@@ -12,76 +12,179 @@ using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Desktop;
 
-/// <summary>Tick boxes for a run's rules, grouped by whether the game enforces them.</summary>
+/// <summary>Everything there is to choose about a run's rules.</summary>
 internal sealed class RulesForm : StackPanel
 {
-    private static readonly NuzlockeRules Classic = new();
-    private static readonly NuzlockeRules Hardcore = new() { LevelCap = true, NoBattleItems = true, SetMode = true };
+    private readonly Settings _settings;
+    private readonly Dialogs _dialogs;
+    private readonly IReadOnlyList<Boss>? _bosses;
+    private readonly List<Action> _refreshers = [];
+    private readonly TextBox _notes = new() { PlaceholderText = "Write them here", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+    private NuzlockeRules _rules;
+    private bool _refreshing;
 
-    private readonly CheckBox _dead, _oneCatch, _dupes, _shiny, _cap, _items, _set, _nicknames, _gifts, _rewind;
-
-    public RulesForm(NuzlockeRules rules, IReadOnlyList<string> unavailable)
+    /// <param name="unavailable">Rules this copy of the game cannot be made to enforce.</param>
+    /// <param name="bosses">Whose levels can be set, or null when the game is not open.</param>
+    public RulesForm(NuzlockeRules rules, Settings settings, Dialogs dialogs, IReadOnlyList<string> unavailable, IReadOnlyList<Boss>? bosses)
     {
+        (_rules, _settings, _dialogs, _bosses) = (rules, settings, dialogs, bosses);
         Spacing = 6;
-        Children.Add(Ui.Row(8, Ui.Button("Classic", () => Show(Classic)), Ui.Button("Hardcore", () => Show(Hardcore))));
-
-        AddHeading("The game enforces these");
-        _dead = AddCheck("Fainted Pokemon stay fainted");
-        _oneCatch = AddCheck("One catch per area. Poke Balls stop working after it");
-        _cap = AddCheck("Level cap. No experience past the next boss's strongest Pokemon");
-        _items = AddCheck("No items in battle, except Poke Balls");
-        _set = AddCheck("Set mode. No free switch after beating a Pokemon");
+        Children.Add(Ui.Row(8, Ui.Button("Use a preset", ChoosePreset), Ui.Button("Save as a preset", SavePreset)));
         if (unavailable.Count > 0)
             Children.Add(Ui.Label($"This copy of the game cannot be made to enforce some rules, so keeping them is up to you: {string.Join(", ", unavailable)}.", colour: Ui.Muted));
 
-        AddHeading("Clauses");
-        _dupes = AddCheck("Duplicates do not use up an area");
-        _shiny = AddCheck("Shinies can always be caught");
+        foreach ((string heading, IReadOnlyList<RuleChoice> choices) in RuleChoice.All)
+        {
+            AddHeading(heading);
+            foreach (RuleChoice choice in choices)
+                AddChoice(choice);
+            if (heading == RuleChoice.Levels)
+                AddBossLevels();
+        }
 
-        AddHeading("The tracker points out if you break these");
-        _nicknames = AddCheck("Nickname everything");
-        _gifts = AddCheck("No gifts, trades or eggs after your starter");
-
-        AddHeading("Save states");
-        _rewind = AddCheck("Loading one also rewinds the tracker");
+        AddHeading("Your own rules");
+        Children.Add(Ui.Label("For anything else, such as only using one type. They are shown in the tracker's history.", colour: Ui.Muted));
+        Children.Add(_notes);
         Show(rules);
     }
 
-    public NuzlockeRules Rules => new()
-    {
-        DeadStayDead = _dead.IsChecked == true,
-        OneCatchPerArea = _oneCatch.IsChecked == true,
-        LevelCap = _cap.IsChecked == true,
-        NoBattleItems = _items.IsChecked == true,
-        SetMode = _set.IsChecked == true,
-        DupesClause = _dupes.IsChecked == true,
-        ShinyClause = _shiny.IsChecked == true,
-        Nicknames = _nicknames.IsChecked == true,
-        NoGifts = _gifts.IsChecked == true,
-        RewindWithStates = _rewind.IsChecked == true,
-    };
+    public NuzlockeRules Rules => _rules with { Notes = string.IsNullOrWhiteSpace(_notes.Text) ? null : _notes.Text.Trim() };
 
     private void Show(NuzlockeRules rules)
     {
-        _dead.IsChecked = rules.DeadStayDead;
-        _oneCatch.IsChecked = rules.OneCatchPerArea;
-        _cap.IsChecked = rules.LevelCap;
-        _items.IsChecked = rules.NoBattleItems;
-        _set.IsChecked = rules.SetMode;
-        _dupes.IsChecked = rules.DupesClause;
-        _shiny.IsChecked = rules.ShinyClause;
-        _nicknames.IsChecked = rules.Nicknames;
-        _gifts.IsChecked = rules.NoGifts;
-        _rewind.IsChecked = rules.RewindWithStates;
+        _notes.Text = rules.Notes;
+        Change(rules);
+    }
+
+    private void Change(NuzlockeRules rules)
+    {
+        if (_refreshing)
+            return; // The controls report being set as if the player had done it.
+        _rules = rules;
+        _refreshing = true;
+        foreach (Action refresh in _refreshers)
+            refresh();
+        _refreshing = false;
     }
 
     private void AddHeading(string text) => Children.Add(Ui.Label(text, 14, Ui.Good, bold: true).With(l => l.Margin = new Thickness(0, 8, 0, 0)));
 
-    private CheckBox AddCheck(string text)
+    private void AddChoice(RuleChoice choice)
     {
-        CheckBox check = Ui.Check(text, false);
-        Children.Add(check);
-        return check;
+        if (choice.Options.Count == 0)
+        {
+            CheckBox check = Ui.Check(choice.Label, false);
+            check.IsCheckedChanged += (_, _) => Change(choice.With(_rules, check.IsChecked == true ? 1 : 0));
+            Children.Add(check);
+            _refreshers.Add(() => (check.IsChecked, check.IsVisible) = (choice.Read(_rules) == 1, choice.IsShown(_rules)));
+            return;
+        }
+        var picker = new ComboBox { ItemsSource = choice.Options, Width = 200 };
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex >= 0)
+                Change(choice.With(_rules, picker.SelectedIndex));
+        };
+        Control row = AddRow(choice.Label, picker);
+        _refreshers.Add(() => (picker.SelectedIndex, row.IsVisible) = (choice.Read(_rules), choice.IsShown(_rules)));
+    }
+
+    private DockPanel AddRow(string label, Control control)
+    {
+        DockPanel row = MakeRow(label, control);
+        Children.Add(row);
+        return row;
+    }
+
+    private static DockPanel MakeRow(string label, Control control)
+    {
+        DockPanel.SetDock(control, Dock.Right);
+        TextBlock text = Ui.Label(label);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.Margin = new Thickness(0, 0, 10, 0);
+        return new DockPanel { Children = { control, text } };
+    }
+
+    /// <summary>The names of the bosses are only known while the game is open.</summary>
+    private void AddBossLevels()
+    {
+        if (_bosses is null)
+        {
+            TextBlock note = Ui.Label("You chose your own level for some bosses. Open the game to change them.", colour: Ui.Muted);
+            Children.Add(note);
+            _refreshers.Add(() => note.IsVisible = _rules is { LevelCap: true, OwnCaps: not null });
+            return;
+        }
+        var text = new TextBlock { FontSize = 13, Foreground = Ui.Text };
+        Control row = AddRow("Your own level for each boss", Ui.ButtonAround(text, ChooseBossLevels).With(b => b.Width = 200));
+        _refreshers.Add(() => (text.Text, row.IsVisible) = (_rules.OwnCaps is null ? "None set" : "Change", _rules.LevelCap));
+    }
+
+    private void ChooseBossLevels()
+    {
+        NuzlockeRules usual = _rules with { OwnCaps = null };
+        TextBox[] levels = [.. _bosses!.Select((boss, i) => new TextBox
+        {
+            Text = _rules.OwnCapFor(i)?.ToString(),
+            PlaceholderText = usual.CapFor(i, boss.TopLevel).ToString(),
+            MaxLength = 3,
+            Width = 80,
+        })];
+        StackPanel list = Ui.Column(6, Ui.Label("Leave one empty to use the level shown in grey.", colour: Ui.Muted));
+        list.Children.AddRange(levels.Select((level, i) => MakeRow($"{i + 1}. {_bosses![i].Name}", level)));
+        _dialogs.Show("Level cap for each boss", list,
+        [
+            DialogButton.Do("Done", () => Change(_rules with
+            {
+                OwnCaps = NuzlockeRules.JoinCaps(levels.Select(l => int.TryParse(l.Text, out int level) && level > 0 ? Math.Min(level, 100) : (int?)null)),
+            })), DialogButton.Cancel,
+        ]);
+    }
+
+    // Presets
+
+    private void ChoosePreset()
+    {
+        Action close = () => { };
+        IReadOnlyList<RulePreset> own = _settings.Presets;
+        StackPanel list = Ui.Column(6);
+        foreach (RulePreset preset in RulePreset.BuiltIn.Concat(own))
+        {
+            Button use = Ui.Button(preset.Name, () =>
+            {
+                close();
+                Show(preset.Rules with { OwnCaps = _rules.OwnCaps });
+            });
+            if (!own.Contains(preset))
+            {
+                list.Children.Add(use);
+                continue;
+            }
+            Button delete = Ui.Button("Delete", () =>
+            {
+                close();
+                _settings.Presets = [.. own.Where(p => p != preset)];
+            }, Ui.Bad);
+            delete.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(delete, Dock.Right);
+            list.Children.Add(new DockPanel { Children = { delete, use } });
+        }
+        close = _dialogs.Show("Use a preset", list, [DialogButton.Cancel]);
+    }
+
+    private void SavePreset()
+    {
+        var name = new TextBox { PlaceholderText = "Name" };
+        _dialogs.Show("Save as a preset", name,
+        [
+            new DialogButton("Save", () =>
+            {
+                if (name.Text?.Trim() is not { Length: > 0 } text)
+                    return false;
+                _settings.Presets = RulePreset.Add(_settings.Presets, text, Rules);
+                return true;
+            }, IsMain: true), DialogButton.Cancel,
+        ]);
     }
 }
 

@@ -1,5 +1,5 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Tracking;
 
@@ -80,58 +80,6 @@ public sealed class Encounter
 
 public sealed record RunEvent(DateTimeOffset Time, RunEventKind Kind, string Text);
 
-/// <summary>The rules for one run. Those the game can be made to enforce are, and breaking the others is recorded.</summary>
-public sealed record NuzlockeRules
-{
-    // Not init-only: the JSON reader would then turn rules missing from older records off instead of using these defaults.
-
-    /// <summary>A Pokemon that died stays at 0 HP, whatever heals it.</summary>
-    public bool DeadStayDead { get; set; } = true;
-
-    /// <summary>Poke Balls cannot be used once an area's encounter is gone.</summary>
-    public bool OneCatchPerArea { get; set; } = true;
-
-    /// <summary>Wild Pokemon from a line you already own do not use up an area's encounter.</summary>
-    public bool DupesClause { get; set; } = true;
-
-    /// <summary>Shiny Pokemon can always be caught.</summary>
-    public bool ShinyClause { get; set; } = true;
-
-    /// <summary>Everything caught needs a nickname. Recorded when broken.</summary>
-    public bool Nicknames { get; set; }
-
-    /// <summary>No gifts, trades or eggs after the starter. Recorded when broken.</summary>
-    public bool NoGifts { get; set; }
-
-    /// <summary>Pokemon stop gaining experience at the next boss's top level.</summary>
-    public bool LevelCap { get; set; }
-
-    /// <summary>Only Poke Balls can be used from the bag in battle.</summary>
-    public bool NoBattleItems { get; set; }
-
-    /// <summary>Keeps the game's battle style on Set.</summary>
-    public bool SetMode { get; set; }
-
-    /// <summary>Loading a save state also takes this record back to when the state was made.</summary>
-    public bool RewindWithStates { get; set; } = true;
-
-    /// <summary>As text, for the app's settings.</summary>
-    public string ToText() => JsonSerializer.Serialize(this, RunJson.Default.NuzlockeRules);
-
-    /// <summary>Returns the usual rules if the text is missing or damaged.</summary>
-    public static NuzlockeRules Parse(string? text)
-    {
-        try
-        {
-            return text is null ? new NuzlockeRules() : JsonSerializer.Deserialize(text, RunJson.Default.NuzlockeRules) ?? new NuzlockeRules();
-        }
-        catch (JsonException)
-        {
-            return new NuzlockeRules();
-        }
-    }
-}
-
 /// <summary>Everything recorded about one playthrough.</summary>
 public sealed class NuzlockeRun
 {
@@ -153,5 +101,14 @@ public sealed class NuzlockeRun
 
     public TrackedPokemon? Find(string key) => Pokemon.Find(p => p.Key == key);
 
-    public Encounter? EncounterIn(int area) => Encounters.Find(e => e.Area == area);
+    /// <summary>The latest encounter in an area.</summary>
+    public Encounter? EncounterIn(int area) => Encounters.FindLast(e => e.Area == area);
+
+    /// <summary>How many more wild Pokemon count in an area. Zero when the rules set no limit.</summary>
+    public int EncountersLeftIn(int area) =>
+        Rules.OneCatchPerArea ? Math.Max(0, Rules.EncountersPerArea - Encounters.Count(e => e.Area == area)) : 0;
+
+    /// <summary>Whether something from a species' line is already owned, as far as the duplicates clause is concerned.</summary>
+    public bool Owns(int species, GameData data) =>
+        Pokemon.Exists(p => Rules.DupesAreExact ? p.Species == species : data.SameEvolutionLine(p.Species, species));
 }

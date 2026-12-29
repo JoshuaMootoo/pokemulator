@@ -1,5 +1,17 @@
 namespace Pokemulator.Core.Games;
 
+/// <summary>What can be used from the bag in battle, other than Poke Balls.</summary>
+public enum ItemKinds
+{
+    All,
+
+    /// <summary>Everything but <see cref="Boosters"/>. That is mostly healing.</summary>
+    Healing,
+
+    /// <summary>X Attack and the like, Guard Spec. and Dire Hit.</summary>
+    Boosters,
+}
+
 /// <summary>What the game should currently stop the player doing.</summary>
 public sealed record Restrictions
 {
@@ -7,9 +19,12 @@ public sealed record Restrictions
     public int LevelCap { get; init; } = 100;
     public bool BlockPokeBalls { get; init; }
     public bool BlockBattleItems { get; init; }
+
+    /// <summary>Which items <see cref="BlockBattleItems"/> is about.</summary>
+    public ItemKinds BlockedItems { get; init; }
     public bool ForceSetMode { get; init; }
 
-    /// <summary>Party members to keep at 0 HP.</summary>
+    /// <summary>Party members to keep at 0 HP. In a battle too, or a Revive would bring them back until it ends.</summary>
     public IReadOnlyCollection<string> KeepFainted { get; init; } = [];
 }
 

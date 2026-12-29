@@ -11,10 +11,10 @@ namespace Pokemulator.Desktop;
 internal sealed class Settings
 {
     // These are shared with the phone app, whose settings are otherwise its own.
-    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts", OrderKey = "gameOrder", RulesKey = "defaultRules";
+    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts", OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets";
     private const string ControlsKey = "pcControls", MutedKey = "pcMuted", TrackerKey = "pcTracker", WindowKey = "pcWindow";
 
-    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, OrderKey, RulesKey, ControlsKey, MutedKey, TrackerKey];
+    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, OrderKey, RulesKey, PresetsKey, ControlsKey, MutedKey, TrackerKey];
 
     private readonly string _path;
     private readonly Dictionary<string, string> _values;
@@ -53,6 +53,9 @@ internal sealed class Settings
 
     /// <summary>What a new run's rules are, unless others are picked for it.</summary>
     public NuzlockeRules DefaultRules { get => NuzlockeRules.Parse(_values.GetValueOrDefault(RulesKey)); set => Set(RulesKey, value.ToText()); }
+
+    /// <summary>Rules the player has saved to use again.</summary>
+    public IReadOnlyList<RulePreset> Presets { get => RulePreset.Parse(_values.GetValueOrDefault(PresetsKey)); set => Set(PresetsKey, RulePreset.ToText(value)); }
 
     public bool Muted { get => GetBool(MutedKey, false); set => Set(MutedKey, value.ToString()); }
 

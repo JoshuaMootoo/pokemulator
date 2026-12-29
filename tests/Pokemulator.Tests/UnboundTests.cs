@@ -93,7 +93,7 @@ public class UnboundTests
         game.Write(ItemSetting, [1]);
         byte[] original = game.Code();
         var enforcer = new RuleEnforcer(game, GameReader.TryCreate(game)!);
-        Assert.Equal(["no items in wild battles"], enforcer.Unavailable);
+        Assert.Equal(["no items in wild battles", "refusing only some items"], enforcer.Unavailable);
 
         enforcer.Apply(new Restrictions { LevelCap = 16, BlockPokeBalls = true, BlockBattleItems = true }, Moments.Free);
 

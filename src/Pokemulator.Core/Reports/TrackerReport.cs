@@ -57,7 +57,8 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         {
             TrackerTab.Pokemon => [.. run.Pokemon.OrderBy(p => p.IsDead).Select(p => DescribePokemon(p, data))],
             TrackerTab.Encounters => DescribeAreas(run, game?.Area, data, list, showSpecial, hideGifts),
-            _ => [.. Enumerable.Reverse(run.Events).Select(e => new ReportRow(new ReportLine(e.Text, ToneOf(e.Kind)),
+            _ => [.. run.Rules.Notes is { } notes ? new[] { new ReportRow(new ReportLine("Your own rules"), notes) } : [],
+                .. Enumerable.Reverse(run.Events).Select(e => new ReportRow(new ReportLine(e.Text, ToneOf(e.Kind)),
                 e.Time.ToLocalTime().ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)))],
         };
         string? note = tab != TrackerTab.Encounters || rows.Count > 0 ? null
@@ -116,12 +117,15 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
     internal static ReportRow DescribeArea(int area, AreaEncounters? guide, NuzlockeRun run, GameData data, bool isHere, bool showSpecial, bool hideGifts)
     {
         Encounter? used = run.EncounterIn(area);
-        (string status, Tone tone) = used?.Status switch
+        string status = used is null ? guide!.Wild.Count > 0 ? "No encounter yet" : "Gifts and one-offs only"
+            : string.Join('\n', run.Encounters.Where(e => e.Area == area).Select(Describe));
+        if (used is not null && run.EncountersLeftIn(area) is > 0 and int left)
+            status += $"\n{left} more to meet here";
+        Tone tone = used?.Status switch
         {
-            EncounterStatus.Caught => ($"Caught: {Describe(used)}", Tone.Good),
-            EncounterStatus.Missed => ($"Missed: {Describe(used)}", Tone.Warning),
-            EncounterStatus.InProgress => ($"In battle: {Describe(used)}", Tone.Normal),
-            _ => (guide!.Wild.Count > 0 ? "No encounter yet" : "Gifts and one-offs only", Tone.Normal),
+            EncounterStatus.Caught => Tone.Good,
+            EncounterStatus.Missed => Tone.Warning,
+            _ => Tone.Normal,
         };
 
         List<ReportLine> lines = [];
@@ -166,11 +170,16 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         return new ReportRow(new ReportLine($"{name}{(isHere ? "  ·  you are here" : "")}", tone), status, Area: area, AreaName: name,
             HasEncounter: used is not null) { Lines = lines };
 
-        string Describe(Encounter encounter) => $"{data.SpeciesName(encounter.Species)}, level {encounter.Level}";
+        string Describe(Encounter encounter) => $"{encounter.Status switch
+        {
+            EncounterStatus.Caught => "Caught",
+            EncounterStatus.Missed => "Missed",
+            _ => "In battle",
+        }}: {data.SpeciesName(encounter.Species)}, level {encounter.Level}";
 
         void AddSpecies(int species, string detail, string? note)
         {
-            bool owned = run.Pokemon.Exists(p => data.SameEvolutionLine(p.Species, species));
+            bool owned = run.Owns(species, data);
             lines.Add(new ReportLine($"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Tone.Muted : Tone.Normal));
             AddNote(note);
         }

@@ -45,6 +45,13 @@ internal sealed class Preferences(Context context)
         set => _store.Edit()!.PutString(RulesKey, value.ToText())!.Apply();
     }
 
+    /// <summary>Rules the player has saved to use again.</summary>
+    public IReadOnlyList<RulePreset> Presets
+    {
+        get => RulePreset.Parse(_store.GetString(PresetsKey, null));
+        set => _store.Edit()!.PutString(PresetsKey, RulePreset.ToText(value))!.Apply();
+    }
+
     public ControllerBindings Controller
     {
         get => _store.GetString("controller", null) is { } text ? ControllerBindings.Parse(text) : ControllerButtons.Defaults;
@@ -77,6 +84,7 @@ internal sealed class Preferences(Context context)
             ["hideGifts"] = HideGifts.ToString(),
             [OrderKey] = Order.ToString(),
             [RulesKey] = DefaultRules.ToText(),
+            [PresetsKey] = RulePreset.ToText(Presets),
             ["hideButtons"] = HideButtonsForController.ToString(),
         };
         foreach (string key in TextKeys)
@@ -100,6 +108,8 @@ internal sealed class Preferences(Context context)
             Order = order;
         if (settings.GetValueOrDefault(RulesKey) is { } rules)
             DefaultRules = NuzlockeRules.Parse(rules);
+        if (settings.GetValueOrDefault(PresetsKey) is { } presets)
+            Presets = RulePreset.Parse(presets);
         if (!bool.TryParse(settings.GetValueOrDefault("hideButtons"), out bool hide))
             return; // Made on a PC, which knows nothing of the settings below.
         HideButtonsForController = hide;
@@ -109,7 +119,7 @@ internal sealed class Preferences(Context context)
         edit.Apply();
     }
 
-    private const string OrderKey = "gameOrder", RulesKey = "defaultRules";
+    private const string OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets";
 
     private static readonly string[] TextKeys =
     [

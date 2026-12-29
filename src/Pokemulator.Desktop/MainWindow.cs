@@ -802,14 +802,14 @@ internal sealed class MainWindow : Window
         {
             session.Synchronized(() => session.Tracker!.SetRules(changed));
             _tracker?.Refresh();
-        }, unavailable: session.UnavailableRules, canCancel: canCancel);
+        }, unavailable: session.UnavailableRules, bosses: session.Data?.BossesOn(session.Latest?.Difficulty ?? 0), canCancel: canCancel);
     }
 
     /// <param name="about">Says what the rules are for.</param>
     private void EditRules(string title, NuzlockeRules rules, Action<NuzlockeRules> save, string? about = null,
-        IReadOnlyList<string>? unavailable = null, bool canCancel = true)
+        IReadOnlyList<string>? unavailable = null, IReadOnlyList<Boss>? bosses = null, bool canCancel = true)
     {
-        var form = new RulesForm(rules, unavailable ?? []);
+        var form = new RulesForm(rules, _settings, _dialogs, unavailable ?? [], bosses);
         if (about is not null)
             form.Children.Insert(0, Ui.Label(about, colour: Ui.Muted));
         DialogButton done = DialogButton.Do(canCancel ? "Save" : "Start", () => save(form.Rules));

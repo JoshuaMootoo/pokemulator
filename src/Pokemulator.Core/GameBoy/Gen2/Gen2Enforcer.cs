@@ -32,10 +32,10 @@ internal sealed class Gen2Enforcer : IRuleEnforcer
     public void Apply(Restrictions wanted, GameSnapshot game)
     {
         _cap?.Set(wanted.LevelCap);
-        _items?.Set(blockBalls: game.InBattle && wanted.BlockPokeBalls, blockOthers: game.InBattle && wanted.BlockBattleItems);
+        _items?.Set(blockBalls: game.InBattle && wanted.BlockPokeBalls, blockOthers: game.InBattle && wanted.BlockBattleItems, wanted.BlockedItems);
         if (wanted.ForceSetMode)
             _reader.UseSetMode();
-        if (game.PlayerIsFree)
+        if (game.PlayerIsFree || game.InBattle)
             _reader.KeepFainted(wanted.KeepFainted);
     }
 
@@ -140,7 +140,7 @@ internal sealed class Gen2Enforcer : IRuleEnforcer
             return looksRight ? new ItemTable(memory, layout, table, room, memory.ReadU16(w + 3)) : null;
         }
 
-        public void Set(bool blockBalls, bool blockOthers)
+        public void Set(bool blockBalls, bool blockOthers, ItemKinds others)
         {
             if (!blockBalls && !blockOthers)
             {
@@ -151,7 +151,7 @@ internal sealed class Gen2Enforcer : IRuleEnforcer
             byte[] table = [.. _original];
             for (int item = 1; item <= Items; item++)
             {
-                if (IsBall(item) ? blockBalls : blockOthers)
+                if (IsBall(item) ? blockBalls : blockOthers && IsOneOf(others, item))
                     (_needsMessage[item - 1] ? _refuseAloud : _refuse).CopyTo(table, (item - 1) * 2);
             }
             _routine.Set(_refusal);
@@ -159,5 +159,8 @@ internal sealed class Gen2Enforcer : IRuleEnforcer
         }
 
         private static bool IsBall(int item) => item is 0x01 or 0x02 or 0x04 or 0x05 or 0x9D or 0x9F or 0xA0 or 0xA1 or 0xA4 or 0xA5 or 0xA6 or 0xB1;
+
+        private static bool IsOneOf(ItemKinds kinds, int item) =>
+            kinds == ItemKinds.All || (item is 0x21 or 0x29 or 0x2C or 0x31 or (>= 0x33 and <= 0x35)) == (kinds == ItemKinds.Boosters);
     }
 }

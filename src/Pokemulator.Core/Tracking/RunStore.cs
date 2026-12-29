@@ -100,5 +100,6 @@ public sealed class RunStore(string directory, NuzlockeRules? defaults = null)
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(NuzlockeRun))]
 [JsonSerializable(typeof(NuzlockeRules))]
+[JsonSerializable(typeof(RulePreset[]))]
 [JsonSerializable(typeof(SaveStateInfo))]
 internal sealed partial class RunJson : JsonSerializerContext;

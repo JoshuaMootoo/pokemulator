@@ -81,7 +81,7 @@ internal sealed record GameLayout
     public CodeRange UsePokeBall { get; init; }
     public uint IsStorageFull { get; init; }
 
-    /// <summary>One for each kind of item that can be used in battle, other than Poke Balls.</summary>
+    /// <summary>One for each kind of item that can be used in battle, other than Poke Balls. X Attack and the like come first.</summary>
     public CodeRange[] UseBattleItem { get; init; } = [];
     public uint BoxFullMessage { get; init; }
 
