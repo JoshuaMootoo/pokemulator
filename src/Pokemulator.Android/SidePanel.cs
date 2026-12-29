@@ -2,7 +2,7 @@ using Android.Content;
 using Android.Graphics;
 using Android.Views;
 using Pokemulator.Core.Emulation;
-using Pokemulator.Core.Tracking;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
 
@@ -37,27 +37,11 @@ internal sealed class SidePanel : LinearLayout
 
     public void Show(GameSession session)
     {
-        (string area, string encounter, Color color, string run) = ("Not started yet", "", Ui.Muted, "");
-        session.Synchronized(() =>
-        {
-            if (session.Tracker is not { Run: { } record } tracker || session.Data is not { } data || session.Latest is not { } game)
-                return;
-            area = data.AreaName(game.Area);
-            (encounter, color) = record.EncounterIn(game.Area) switch
-            {
-                { Status: EncounterStatus.Caught } used => ($"Caught {data.SpeciesName(used.Species)}", Ui.Good),
-                { Status: EncounterStatus.Missed } used => ($"Missed {data.SpeciesName(used.Species)}", Ui.Warning),
-                { } used => ($"In battle: {data.SpeciesName(used.Species)}", Ui.Text),
-                null => ("No encounter yet", Ui.Muted),
-            };
-            run = $"{record.Badges} {(record.Badges == 1 ? "badge" : "badges")}  ·  {record.DeathCount} dead";
-            if (tracker.CurrentCap(game) is { } cap)
-                run += $"  ·  cap {cap.TopLevel}";
-        });
-        Set(_area, area);
-        Set(_encounter, encounter);
-        Set(_run, run);
-        _encounter.SetTextColor(color);
+        RunStatus status = RunStatus.Read(session);
+        Set(_area, status.Area);
+        Set(_encounter, status.Encounter.Text);
+        Set(_run, status.Run);
+        _encounter.SetTextColor(Ui.ColorOf(status.Encounter.Tone));
 
         static void Set(TextView view, string text)
         {

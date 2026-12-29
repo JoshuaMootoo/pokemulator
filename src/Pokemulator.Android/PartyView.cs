@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Views;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
 

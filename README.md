@@ -78,6 +78,16 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - A backup is a zip. Each game's `battery.sav` inside is an ordinary save that other emulators can open. Export save in the
   menu still gives you just that.
 
+### On a PC
+
+- The tracker stays open beside the game. **F2** hides it, and **F11** fills the screen.
+- Keys to begin with: arrows to move, **X** and **Z** for A and B, **D** and **C** for X and Y, **A** and **S** for L and R, Enter for
+  Start, Backspace for Select, Tab for speed, Escape for the menu and F5 for save states. Menu > Controls changes any of them.
+- Controllers work as they do on a phone. The mouse is the pen for DS games.
+- **To move a run between your phone and PC:** back it up on one, restore it on the other, and add the same game there.
+- Games and saves are kept in `%LocalAppData%\Pokemulator`. Set `POKEMULATOR_DATA` to a folder to use that instead. If the window
+  stays blank, set `POKEMULATOR_SOFTWARE_RENDERING` to 1.
+
 ### DS games
 
 - Both screens show at once: one above the other upright, side by side sideways and unfolded. Touch the lower one to use the pen.
@@ -99,8 +109,9 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 
 | Folder | What it is |
 |---|---|
-| `src/Pokemulator.Core` | The emulator wrapper, memory readers for each generation and Nuzlocke tracker. Plain .NET, no Android. |
-| `src/Pokemulator.Android` | The app. `libs/` holds the prebuilt native core. |
+| `src/Pokemulator.Core` | The emulator wrapper, memory readers for each generation and Nuzlocke tracker. Plain .NET, shared by both apps. |
+| `src/Pokemulator.Android` | The phone app. `libs/` holds the prebuilt native cores. |
+| `src/Pokemulator.Desktop` | The PC app, made with [Avalonia](https://avaloniaui.net). `libs/` holds the prebuilt native cores. |
 | `native` | A small C API over [mGBA](https://mgba.io), the same API over [melonDS](https://melonds.kuribo64.net) in `native/ds`, and scripts to rebuild them. |
 | `tests` | Tests, a homemade GBA program that imitates each game's memory, and a small DS program. |
 
@@ -109,6 +120,19 @@ generation, what sister games share is in `Gen3/GameFamily.cs`, and Unbound has 
 from another generation needs its own `IGameReader`, which produces a `GameSnapshot`, and `IRuleEnforcer`.
 
 ## Building
+
+### PC
+
+Needs only the .NET 10 SDK, on any system. This makes one file, `Pokemulator.exe`, that runs on 64-bit Windows 10 and 11 with nothing
+to install:
+
+```
+dotnet publish src/Pokemulator.Desktop -c Release -r win-x64 -o publish
+```
+
+To run it while working on it, use `dotnet run --project src/Pokemulator.Desktop`. On Linux, build the cores first, as under Tests.
+
+### Android
 
 Needs the .NET 10 SDK, a JDK (17 or 21) and the Android SDK. Visual Studio's .NET mobile workload installs all of them.
 

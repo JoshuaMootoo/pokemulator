@@ -40,3 +40,7 @@ target_link_options(nuzcore PRIVATE -Wl,--exclude-libs,ALL)
 if(ANDROID)
 	target_link_options(nuzcore PRIVATE -Wl,-z,max-page-size=16384)
 endif()
+if(MINGW)
+	# Include the compiler's own libraries, so the DLL works by itself.
+	target_link_options(nuzcore PRIVATE -static)
+endif()

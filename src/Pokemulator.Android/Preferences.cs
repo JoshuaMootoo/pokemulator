@@ -1,19 +1,8 @@
 using Android.Content;
 using Pokemulator.Core.Input;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
-
-internal enum EncounterList
-{
-    /// <summary>Every area in the game.</summary>
-    All,
-
-    /// <summary>Areas appear once the player has been there.</summary>
-    Visited,
-
-    /// <summary>Only what the player has already met.</summary>
-    Hidden,
-}
 
 /// <summary>Choices that apply to every game.</summary>
 internal sealed class Preferences(Context context)
@@ -79,8 +68,9 @@ internal sealed class Preferences(Context context)
             Encounters = encounters;
         if (bool.TryParse(settings.GetValueOrDefault("special"), out bool special))
             ShowSpecial = special;
-        if (bool.TryParse(settings.GetValueOrDefault("hideButtons"), out bool hide))
-            HideButtonsForController = hide;
+        if (!bool.TryParse(settings.GetValueOrDefault("hideButtons"), out bool hide))
+            return; // Made on a PC, which knows nothing of the settings below.
+        HideButtonsForController = hide;
         ISharedPreferencesEditor edit = _store.Edit()!;
         foreach (string key in TextKeys)
             edit.PutString(key, settings.GetValueOrDefault(key)); // Null removes it, which means the app's own choice.

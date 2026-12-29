@@ -4,6 +4,7 @@ obj/
 .idea/
 *.user
 native/build/
+publish/
 # Never commit games or saves.
 *.gba
 *.gb

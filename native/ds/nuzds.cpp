@@ -29,9 +29,18 @@ constexpr uint32_t AllKeys = 0xFFF;
 /* A game writes its save in many small pieces. Waiting for a pause avoids rewriting the file for each. */
 constexpr int FramesBeforeSaving = 30;
 
+/* Windows would otherwise not read paths as UTF-8, and fail on names such as "Pokémon". */
+FILE* open_file(const std::string& path, const char* mode) {
+#ifdef _WIN32
+	return _wfopen(std::filesystem::u8path(path).c_str(), std::filesystem::u8path(mode).c_str());
+#else
+	return fopen(path.c_str(), mode);
+#endif
+}
+
 std::vector<uint8_t> read_file(const char* path) {
 	std::vector<uint8_t> bytes;
-	if (FILE* file = fopen(path, "rb")) {
+	if (FILE* file = open_file(path, "rb")) {
 		fseek(file, 0, SEEK_END);
 		long length = ftell(file);
 		rewind(file);
@@ -47,7 +56,7 @@ std::vector<uint8_t> read_file(const char* path) {
 /* Swaps the file in with one rename, so being closed part way cannot leave half a save. */
 bool write_file(const std::string& path, const void* data, size_t length) {
 	std::string temporary = path + ".tmp";
-	FILE* file = fopen(temporary.c_str(), "wb");
+	FILE* file = open_file(temporary, "wb");
 	if (!file) {
 		return false;
 	}
@@ -55,7 +64,7 @@ bool write_file(const std::string& path, const void* data, size_t length) {
 	ok = fclose(file) == 0 && ok;
 	std::error_code error;
 	if (ok) {
-		std::filesystem::rename(temporary, path, error);
+		std::filesystem::rename(std::filesystem::u8path(temporary), std::filesystem::u8path(path), error);
 	}
 	return ok && !error;
 }
@@ -97,7 +106,7 @@ struct nz_emu final : SaveListener {
 extern "C" {
 
 nz_emu* nz_open(const char* rom_path, const char* save_path) {
-	FILE* file = fopen(rom_path, "rb");
+	FILE* file = open_file(rom_path, "rb");
 	if (!file) {
 		return nullptr;
 	}

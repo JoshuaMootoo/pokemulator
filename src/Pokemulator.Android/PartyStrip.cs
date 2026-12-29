@@ -1,10 +1,9 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
-
-internal sealed record PartyMember(string Key, string Name, int Level, int Hp, int MaxHp, bool IsDead, bool IsEgg, bool AtLevelCap);
 
 /// <summary>Your party at a glance, in a row or a column. Tap one for its details, or drag it onto another to swap them.</summary>
 internal sealed class PartyStrip(Context context, bool vertical) : View(context)

@@ -3,6 +3,7 @@ using Pokemulator.Core.Backups;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 using static Pokemulator.Tests.FakeRom;
 
@@ -37,6 +38,27 @@ public sealed class GameSessionTests : IDisposable
         TrackedPokemon dead = Assert.Single(run.Pokemon, p => p.IsDead);
         Assert.Equal(("Biter", Route102, Zigzagoon), (dead.Nickname, dead.DeathArea, dead.KilledBySpecies));
         Assert.True(File.Exists(Path.Combine(_directory, "runs", "run-1234ABCD.json")));
+    }
+
+    [SkippableFact]
+    public void Describes_a_playthrough()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(randomised: false).Save(_directory), _directory, new NoAudio());
+        Assert.Equal("Waiting for your first Pokemon", Read(TrackerTab.Pokemon).Summary.Text);
+        RunFrames(session, 1100);
+
+        Assert.Equal("JOSH  ·  1 badge  ·  1 dead", Read(TrackerTab.Pokemon).Summary.Text);
+        ReportRow dead = Read(TrackerTab.Pokemon).Rows[^1];
+        Assert.Equal((new ReportLine("Biter (Poochyena), level 3", Tone.Bad), "Died at Route 102 against Zigzagoon"), (dead.Title, dead.Detail));
+        ReportRow here = Read(TrackerTab.Encounters).Rows[0];
+        Assert.Equal(("Route 102  ·  you are here", Tone.Warning, "Missed: Wurmple, level 5", true),
+            (here.Title.Text, here.Title.Tone, here.Detail, here.HasEncounter));
+        Assert.Equal("Earned badge 1 of 8.", Read(TrackerTab.History).Rows[0].Title.Text);
+        Assert.Equal(["Muddy", "Biter"], PartyMember.ReadAll(session).Select(p => p.Name));
+        Assert.Equal(new ReportLine("Missed Wurmple", Tone.Warning), RunStatus.Read(session).Encounter);
+
+        TrackerReport Read(TrackerTab tab) => TrackerReport.Read(session, tab, EncounterList.All, showSpecial: true);
     }
 
     [SkippableFact]

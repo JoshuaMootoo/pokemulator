@@ -2,12 +2,16 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.Content.Res;
+using Android.Database;
 using Android.OS;
+using Android.Provider;
 using Android.Views;
 using Pokemulator.Core.Backups;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Input;
+using Pokemulator.Core.Library;
+using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 using Orientation = Android.Widget.Orientation;
 using Uri = Android.Net.Uri;
@@ -50,7 +54,7 @@ public sealed class MainActivity : Activity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
-        _library = new GameLibrary(this);
+        _library = new GameLibrary(Path.Combine(FilesDir!.AbsolutePath, "games"), CacheDir!.AbsolutePath);
         Attempt(_library.FinishInterruptedRestore);
         _preferences = new Preferences(this);
         _bindings = _preferences.Controller;
@@ -251,7 +255,8 @@ public sealed class MainActivity : Activity
                 Attempt(() =>
                 {
                     CloseGame();
-                    _library.ImportSave(game, uri);
+                    using Stream save = OpenInput(uri);
+                    _library.ImportSave(game, save);
                     Toast("Save imported. The old one was kept as a backup.");
                 });
                 Play(game);
@@ -259,20 +264,20 @@ public sealed class MainActivity : Activity
             case CreateSave when _game is { } game:
                 Attempt(() =>
                 {
-                    _library.ExportSave(game, uri);
+                    _library.ExportSave(game, () => OpenOutput(uri));
                     Toast("Save exported.");
                 });
                 break;
             case CreateGameBackup when _game is { } game:
                 CloseGame(); // So that everything is on disk.
-                RunWithMessage("Backing up...", () => _library.BackUp([game], settings: null, uri), () =>
+                RunWithMessage("Backing up...", () => _library.BackUp([game], settings: null, () => OpenOutput(uri)), () =>
                 {
                     Play(game);
                     Toast("Backup saved.");
                 }, () => Play(game));
                 break;
             case CreateFullBackup:
-                RunWithMessage("Backing up...", () => _library.BackUp([.. _library.Games, .. _library.Waiting], _preferences.Export(), uri),
+                RunWithMessage("Backing up...", () => _library.BackUp([.. _library.Games, .. _library.Waiting], _preferences.Export(), () => OpenOutput(uri)),
                     () => Toast("Backup saved."));
                 break;
             case PickBackup:
@@ -350,7 +355,21 @@ public sealed class MainActivity : Activity
     private void ImportRom(Uri uri)
     {
         Game? game = null;
-        RunWithMessage("Adding game...", () => game = _library.Import(uri), () => Play(game!));
+        RunWithMessage("Adding game...", () =>
+        {
+            using Stream rom = OpenInput(uri);
+            game = _library.Import(rom, Path.GetFileNameWithoutExtension(DisplayName(uri)));
+        }, () => Play(game!));
+    }
+
+    private Stream OpenInput(Uri uri) => ContentResolver!.OpenInputStream(uri) ?? throw new IOException("Could not open that file.");
+
+    private Stream OpenOutput(Uri uri) => ContentResolver!.OpenOutputStream(uri, "wt") ?? throw new IOException("Could not write to that location.");
+
+    private string DisplayName(Uri uri)
+    {
+        using ICursor? cursor = ContentResolver!.Query(uri, [IOpenableColumns.DisplayName], null, null, null);
+        return cursor is not null && cursor.MoveToFirst() && cursor.GetString(0) is { } name ? name : "Game";
     }
 
     /// <summary>Does slow work in the background behind a message, then carries on here.</summary>
@@ -380,7 +399,11 @@ public sealed class MainActivity : Activity
     {
         FileStream? file = null;
         BackupContents? contents = null;
-        RunWithMessage("Reading backup...", () => (file, contents) = _library.OpenBackup(uri), () => ConfirmRestore(file!, contents!));
+        RunWithMessage("Reading backup...", () =>
+        {
+            using Stream input = OpenInput(uri);
+            (file, contents) = _library.OpenBackup(input);
+        }, () => ConfirmRestore(file!, contents!));
     }
 
     private void ConfirmRestore(FileStream file, BackupContents contents)
@@ -569,7 +592,7 @@ public sealed class MainActivity : Activity
     {
         if (_session is not { } session)
             return;
-        _party?.Show(ReadParty(session));
+        _party?.Show(PartyMember.ReadAll(session));
         _side?.Show(session);
         if (session.Latest?.Area != _area)
         {
@@ -577,21 +600,6 @@ public sealed class MainActivity : Activity
             _tracker?.Refresh();
         }
         _handler.PostDelayed(RefreshParty, RefreshMilliseconds);
-    }
-
-    private static List<PartyMember> ReadParty(GameSession session)
-    {
-        List<PartyMember> party = [];
-        session.Synchronized(() =>
-        {
-            int cap = session.Latest is { } game ? session.Tracker?.CurrentCap(game)?.TopLevel ?? int.MaxValue : int.MaxValue;
-            foreach (Pokemon pokemon in session.Latest?.Party ?? [])
-            {
-                bool dead = session.Tracker?.Run?.Find(pokemon.Key)?.IsDead ?? false;
-                party.Add(new PartyMember(pokemon.Key, pokemon.IsEgg ? "Egg" : pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp, dead, pokemon.IsEgg, pokemon.Level >= cap));
-            }
-        });
-        return party;
     }
 
     // Party
@@ -612,9 +620,9 @@ public sealed class MainActivity : Activity
         view.Swapped += (first, second) =>
         {
             if (SwapParty(first, second))
-                view.Show(ReadParty(session));
+                view.Show(PartyMember.ReadAll(session));
         };
-        view.Show(ReadParty(session));
+        view.Show(PartyMember.ReadAll(session));
         ShowPaused(new AlertDialog.Builder(this).SetTitle("Party")!.SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
     }
 
@@ -640,7 +648,7 @@ public sealed class MainActivity : Activity
         if (sheet is null)
             dialog.SetTitle(tracked!.Nickname)!.SetMessage("Not in your party or PC, so there are no details to show.");
         else
-            dialog.SetTitle(PokemonView.Title(sheet))!.SetView(new PokemonView(this, sheet))!
+            dialog.SetTitle(SheetReport.Title(sheet))!.SetView(new PokemonView(this, sheet))!
                 .SetNegativeButton("Rename", (_, _) => ShowRename(sheet));
         if (tracked is not null)
         {

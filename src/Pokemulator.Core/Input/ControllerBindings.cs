@@ -5,6 +5,18 @@ namespace Pokemulator.Core.Input;
 /// <summary>Something a controller button can do.</summary>
 public enum InputAction { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select, Speed, Menu, States, Tracker }
 
+public static class InputActionExtensions
+{
+    public static string Describe(this InputAction action) => action switch
+    {
+        InputAction.Speed => "Change speed",
+        InputAction.Menu => "Open menu",
+        InputAction.States => "Open save states",
+        InputAction.Tracker => "Open or close tracker",
+        _ => action.ToString(),
+    };
+}
+
 /// <summary>Which controller buttons do what. Buttons are numbered however the device numbers them.</summary>
 public sealed class ControllerBindings(IEnumerable<KeyValuePair<int, InputAction>> bindings)
 {

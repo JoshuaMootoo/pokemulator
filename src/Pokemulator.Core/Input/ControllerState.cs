@@ -14,6 +14,8 @@ public sealed class ControllerState(ControllerBindings bindings)
 
     public GameKeys Keys { get; private set; }
 
+    public InputAction? Find(int code) => bindings.Find(code);
+
     /// <summary>Returns the actions that have just started.</summary>
     public IReadOnlyList<InputAction> SetButton(int code, bool down)
     {

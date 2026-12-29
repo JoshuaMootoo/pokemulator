@@ -41,7 +41,7 @@ public sealed class SaveStates(string directory)
             Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);
         if (!writeState(Path.Combine(folder, "game.state")))
-            throw new IOException("The save state could not be written. The phone may be out of space.");
+            throw new IOException("The save state could not be written. This device may be out of space.");
         File.WriteAllBytes(Path.Combine(folder, "picture.rgba"), picture);
         File.WriteAllBytes(Path.Combine(folder, "info.json"), JsonSerializer.SerializeToUtf8Bytes(info, RunJson.Default.SaveStateInfo));
     }

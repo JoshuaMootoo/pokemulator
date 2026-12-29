@@ -45,7 +45,7 @@ internal sealed class ControllerView : ScrollView
         foreach (InputAction action in Enum.GetValues<InputAction>())
         {
             string buttons = string.Join(", ", Bindings.CodesFor(action).Select(ControllerButtons.NameOf));
-            Button row = Ui.Button(Context!, $"{ControllerButtons.NameOf(action)}:  {(buttons.Length == 0 ? "not set" : buttons)}", () => Change(action));
+            Button row = Ui.Button(Context!, $"{action.Describe()}:  {(buttons.Length == 0 ? "not set" : buttons)}", () => Change(action));
             row.Gravity = GravityFlags.CenterVertical | GravityFlags.Start;
             _rows.AddView(row, Ui.Linear(Ui.Fill, Context!.Dp(42), 0, Context!.Dp(2)));
         }
@@ -72,7 +72,7 @@ internal sealed class ControllerView : ScrollView
             var content = new LinearLayout(context) { Orientation = Orientation.Vertical, Background = Ui.Rounded(context, Ui.Panel) };
             int pad = context.Dp(20);
             content.SetPadding(pad, pad, pad, pad);
-            content.AddView(Ui.Label(context, $"Press a controller button for: {ControllerButtons.NameOf(action)}", 16));
+            content.AddView(Ui.Label(context, $"Press a controller button for: {action.Describe()}", 16));
             var buttons = new LinearLayout(context);
             buttons.AddView(Ui.Button(context, "Leave unset", () => Choose(null)), Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
             buttons.AddView(Ui.Button(context, "Cancel", Dismiss), Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));

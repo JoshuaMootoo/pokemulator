@@ -39,7 +39,7 @@ public sealed class Emulator : IGameMemory, IDisposable
         }
         catch (DllNotFoundException) when (Console == GameConsole.Ds)
         {
-            throw new InvalidDataException("DS games need a phone with a 64-bit ARM processor.");
+            throw new InvalidDataException("DS games do not work on this device. On a phone, they need a 64-bit ARM processor.");
         }
         if (_handle == 0)
             throw new InvalidDataException($"Could not start '{Path.GetFileName(romPath)}'. The file may be damaged, or its save file could not be opened.");

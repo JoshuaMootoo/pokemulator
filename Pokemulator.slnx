@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Pokemulator.Android/Pokemulator.Android.csproj" />
+    <Project Path="src/Pokemulator.Desktop/Pokemulator.Desktop.csproj" />
     <Project Path="src/Pokemulator.Core/Pokemulator.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">

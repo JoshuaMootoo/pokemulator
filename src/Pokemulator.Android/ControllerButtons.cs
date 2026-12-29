@@ -75,13 +75,4 @@ internal static class ControllerButtons
             return $"D-pad {name[4..].ToLowerInvariant()}";
         return name.StartsWith("Button") ? $"{name[6..]} button" : $"keyboard {name}";
     }
-
-    public static string NameOf(InputAction action) => action switch
-    {
-        InputAction.Speed => "Change speed",
-        InputAction.Menu => "Open menu",
-        InputAction.States => "Open save states",
-        InputAction.Tracker => "Open or close tracker",
-        _ => action.ToString(),
-    };
 }

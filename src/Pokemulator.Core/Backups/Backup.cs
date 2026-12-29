@@ -7,7 +7,7 @@ using Pokemulator.Core.Emulation;
 
 namespace Pokemulator.Core.Backups;
 
-/// <param name="Id">Identifies the exact ROM, so a backup finds the same game on another phone.</param>
+/// <param name="Id">Identifies the exact ROM, so a backup finds the same game on another device.</param>
 public sealed record GameFolder(string Id, string Name, string Directory);
 
 /// <param name="Files">Each file's path within the game's folder, and its SHA-256.</param>

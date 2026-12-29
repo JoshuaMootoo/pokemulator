@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Views;
 using Pokemulator.Core.Input;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
 
@@ -17,6 +18,15 @@ internal static class Ui
     public static readonly Color Good = Color.ParseColor("#3FBF8F");
     public static readonly Color Warning = Color.ParseColor("#E5B454");
     public static readonly Color Bad = Color.ParseColor("#E5686B");
+
+    public static Color ColorOf(Tone tone) => tone switch
+    {
+        Tone.Muted => Muted,
+        Tone.Good => Good,
+        Tone.Warning => Warning,
+        Tone.Bad => Bad,
+        _ => Text,
+    };
 
     /// <summary>How much bigger text and controls are than on an ordinary phone. A large screen is held further away.</summary>
     private static float Scale(Context context) =>
