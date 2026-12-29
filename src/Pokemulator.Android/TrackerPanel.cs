@@ -11,6 +11,7 @@ namespace Pokemulator.Android;
 internal sealed class TrackerPanel : LinearLayout
 {
     private readonly GameSession _session;
+    private AlertDialog? _question;
     private readonly LinearLayout _tabs;
     private readonly LinearLayout _rows;
     private readonly TextView _summary;
@@ -102,7 +103,13 @@ internal sealed class TrackerPanel : LinearLayout
         row.AddView(Ui.Label(Context!, text, 13, color), layout);
     }
 
-    private void Confirm(string question, string action, Action confirmed) => new AlertDialog.Builder(Context!)
+    protected override void OnDetachedFromWindow()
+    {
+        base.OnDetachedFromWindow();
+        _question?.Dismiss(); // The game it is about may have been closed.
+    }
+
+    private void Confirm(string question, string action, Action confirmed) => _question = new AlertDialog.Builder(Context!)
         .SetMessage(question)!
         .SetPositiveButton(action, (_, _) => { confirmed(); Refresh(); })!
         .SetNegativeButton("Cancel", (_, _) => { })!
