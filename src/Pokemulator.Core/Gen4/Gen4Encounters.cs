@@ -191,7 +191,7 @@ internal static class Gen4Encounters
     /// </summary>
     internal static List<(int Species, int Level)> FindInScript(ReadOnlySpan<byte> script, ScriptCommands commands, ScriptedPokemon wanted)
     {
-        const int firstVariable = 0x4000, noLevel = 0, mostItems = 468;
+        const int firstVariable = 0x4000, itemVariable = 0x8004, noLevel = 0, mostItems = 468;
         var found = new List<(int, int)>();
         var values = new Dictionary<int, List<int>>(); // What the script has put in each variable so far.
         for (int i = 0; i + 8 <= script.Length; i++)
@@ -202,6 +202,10 @@ internal static class Gen4Encounters
             int item = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 6)..]);
             if (commands.SetVariable.Contains(command) && species >= firstVariable && level is > 0 and < Gen4Pokemon.SpeciesCount)
             {
+                // Handing over an item sets this and then how many. The number is an item, not a species.
+                if (species == itemVariable && commands.SetVariable.Contains(item) && i + 10 <= script.Length
+                    && BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 8)..]) == itemVariable + 1)
+                    continue;
                 if (!values.TryGetValue(species, out List<int>? list))
                     values[species] = list = [];
                 list.Add(level);
