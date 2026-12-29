@@ -420,6 +420,54 @@ public sealed class GameSessionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => new GameSession(path, _directory, new NoAudio()));
     }
 
+    [SkippableTheory]
+    [InlineData(GameSpeed.Half, 2)]
+    [InlineData(GameSpeed.Normal, 1)]
+    [InlineData(GameSpeed.Double, 0.5)]
+    [InlineData(GameSpeed.Triple, 1 / 3.0)]
+    [InlineData(GameSpeed.Quadruple, 0.25)]
+    public void Sound_lasts_as_long_as_the_speed_needs(GameSpeed speed, double secondsPerSecond)
+    {
+        RequireCore();
+        // Sound is what paces the game, so how much there is of it for each frame is how fast the game runs.
+        const int pictures = 120;
+        const double samplesPerFrame = 2 * Emulator.SampleRate / 59.7275;
+        var sound = new CountedAudio();
+        using var session = new GameSession(new FakeRom().Save(_directory), _directory, sound) { Speed = speed };
+        RunFrames(session, pictures);
+        session.Pause();
+        int framesPerPicture = speed is GameSpeed.Half or GameSpeed.Normal ? 1 : (int)Math.Round(1 / secondsPerSecond);
+
+        Assert.InRange(sound.Samples / (samplesPerFrame * sound.Writes * framesPerPicture), secondsPerSecond * 0.97, secondsPerSecond * 1.03);
+    }
+
+    [SkippableFact]
+    public void Speed_button_goes_back_to_the_speed_picked_last()
+    {
+        RequireCore();
+        using var session = new GameSession(new FakeRom().Save(_directory), _directory, new NoAudio());
+
+        session.ToggleSpeed();
+        Assert.Equal(GameSpeed.Quadruple, session.Speed);
+        session.Speed = GameSpeed.Double;
+        session.ToggleSpeed();
+        Assert.Equal(GameSpeed.Normal, session.Speed);
+        session.ToggleSpeed();
+        Assert.Equal(GameSpeed.Double, session.Speed);
+    }
+
+    private sealed class CountedAudio : IAudioSink
+    {
+        public int Writes { get; private set; }
+        public long Samples { get; private set; }
+
+        public void Write(ReadOnlySpan<short> stereoSamples)
+        {
+            Writes++;
+            Samples += stereoSamples.Length;
+        }
+    }
+
     internal static void RunFrames(GameSession session, int count)
     {
         using var done = new ManualResetEventSlim();

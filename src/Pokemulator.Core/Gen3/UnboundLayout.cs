@@ -17,6 +17,10 @@ internal static class UnboundLayout
     private const uint ExtraVariables = 0x0203B374;
     private const int FirstExtraVariable = 0x5000;
 
+    // The names of the boxes that the engine adds come before the original fourteen, in reverse.
+    private const uint FirstBoxName = 0x02031658;
+    private const int OriginalBoxes = 14;
+
     private const uint NightEncountersPointer = 0x08A15668;
 
     private static readonly GameFamily Family = new()
@@ -101,6 +105,11 @@ internal static class UnboundLayout
             [
                 .. Enumerable.Range(0, 19).Select(box => 0x02029318 + (uint)(box * 30 * Gen3Pokemon.PackedSize)),
                 0x0203CB44, 0x0203D210, 0x0203D8DC, 0x02027434, 0x02027B00, 0x02024638,
+            ],
+            PackedBoxNames =
+            [
+                .. Enumerable.Range(0, OriginalBoxes).Select(box => FirstBoxName + (uint)(box * Tables.BoxNameLength)),
+                .. Enumerable.Range(1, 11).Select(box => FirstBoxName - (uint)(box * Tables.BoxNameLength)),
             ],
             QuestLogState = 0,
             Gifts = [],

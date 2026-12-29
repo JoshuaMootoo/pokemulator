@@ -14,7 +14,6 @@ public sealed class GameSession : IDisposable
 {
     private const int FramesPerSnapshot = 5; // Odd, to be off the beat of games that use the party on every second frame.
     private const int MostBusyFrames = 4;
-    private const int FastForwardSpeed = 4;
 
     private readonly Emulator _emulator;
     private readonly IAudioSink _audio;
@@ -25,7 +24,9 @@ public sealed class GameSession : IDisposable
     private readonly Lock _gate = new();
     private readonly ManualResetEventSlim _paused = new(false);
     private readonly ManualResetEventSlim _wake = new(true);
-    private readonly short[] _samples = new short[4096];
+    private readonly short[] _samples = new short[4096], _slowSamples = new short[8192];
+    private volatile GameSpeed _speed = GameSpeed.Normal, _otherSpeed = GameSpeed.Quadruple;
+    private short _lastLeft, _lastRight;
     private volatile bool _stopping;
     private volatile uint _keys;
     private volatile object? _pen; // A boxed ScreenPoint, so that both numbers change at once.
@@ -79,7 +80,19 @@ public sealed class GameSession : IDisposable
     /// <summary>The most recent readable game state.</summary>
     public GameSnapshot? Latest { get; private set; }
 
-    public bool FastForward { get; set; }
+    public GameSpeed Speed
+    {
+        get => _speed;
+        set
+        {
+            _speed = value;
+            if (value != GameSpeed.Normal)
+                _otherSpeed = value;
+        }
+    }
+
+    /// <summary>Goes between normal and the other speed picked last, for a button or key.</summary>
+    public void ToggleSpeed() => Speed = Speed == GameSpeed.Normal ? _otherSpeed : GameSpeed.Normal;
 
     public GameKeys Keys
     {
@@ -347,7 +360,8 @@ public sealed class GameSession : IDisposable
     {
         // Playing one frame's audio for every few frames run is what makes fast forward fast.
         int written = 0;
-        int frames = FastForward ? FastForwardSpeed : 1;
+        GameSpeed speed = Speed;
+        int frames = speed.FramesPerSound();
         for (int i = 0; i < frames; i++)
         {
             LetOthersIn();
@@ -357,7 +371,22 @@ public sealed class GameSession : IDisposable
             }
         }
         FrameReady?.Invoke(_emulator.VideoBuffer);
-        _audio.Write(_samples.AsSpan(0, written));
+        _audio.Write(speed == GameSpeed.Half ? SlowDown(_samples.AsSpan(0, written)) : _samples.AsSpan(0, written));
+    }
+
+    /// <summary>Makes sound last twice as long, by adding a sample halfway between every two. The tone drops with it.</summary>
+    private ReadOnlySpan<short> SlowDown(ReadOnlySpan<short> stereoSamples)
+    {
+        for (int i = 0; i < stereoSamples.Length; i += 2)
+        {
+            short left = stereoSamples[i], right = stereoSamples[i + 1];
+            _slowSamples[i * 2] = (short)((_lastLeft + left) / 2);
+            _slowSamples[i * 2 + 1] = (short)((_lastRight + right) / 2);
+            _slowSamples[i * 2 + 2] = left;
+            _slowSamples[i * 2 + 3] = right;
+            (_lastLeft, _lastRight) = (left, right);
+        }
+        return _slowSamples.AsSpan(0, stereoSamples.Length * 2);
     }
 
     /// <summary>Runs one frame and returns how many audio samples it made.</summary>

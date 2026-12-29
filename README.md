@@ -91,11 +91,13 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 ## Playing
 
 - **Your games:** sort them by name, last played, game or generation.
+- **Speed:** tap it to pick 0.5x, 1x, 2x, 3x or 4x. A controller button or key for speed goes between 1x and the one you picked
+  last.
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.
 - **Boxes:** Menu > Boxes moves Pokemon between your party and the PC while you are free to walk. A Pokemon keeps the HP it had.
-  It works in every game but Unbound. In generations 1 and 2 only the game's current box can be changed. Save in the game to
+  In generations 1 and 2 only the game's current box can be changed. Save in the game to
   keep the change in its save file.
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.

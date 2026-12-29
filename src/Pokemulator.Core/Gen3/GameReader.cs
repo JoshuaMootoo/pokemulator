@@ -150,7 +150,7 @@ public sealed class GameReader : IGameReader
                 if (ReadBoxSlot(slots[i], data) is { } found && Gen3Pokemon.TryReadBlocks(data, Family.PokemonFormat, blocks))
                     pokemon[i] = found with { Level = SheetReader.LevelOf(_memory, _layout, found.Species, BinaryPrimitives.ReadUInt32LittleEndian(blocks[4..])) };
             }
-            _memory.Read(storage + Tables.BoxNames + (uint)(boxes.Count * Tables.BoxNameLength), name);
+            _memory.Read(IsPacked ? _layout.PackedBoxNames[boxes.Count] : storage + Tables.BoxNames + (uint)(boxes.Count * Tables.BoxNameLength), name);
             boxes.Add(new PcBox(Gen3Text.Decode(name), pokemon));
         }
         return boxes;
@@ -198,7 +198,7 @@ public sealed class GameReader : IGameReader
         }
 
         // An empty place is all zeros, so this also clears the one a Pokemon is withdrawn from.
-        _memory.Write(boxPlace, leaving[..Gen3Pokemon.BoxSize]);
+        WriteBoxSlot(boxPlace, leaving[..Gen3Pokemon.BoxSize]);
         if (move.BoxedKey is not null)
         {
             _memory.Write(partyPlace, joining);
@@ -222,7 +222,7 @@ public sealed class GameReader : IGameReader
     private bool IsFree(uint boxSlot)
     {
         Span<byte> data = stackalloc byte[Gen3Pokemon.BoxSize];
-        _memory.Read(boxSlot, data);
+        ReadRawBoxSlot(boxSlot, data);
         return IsClearedSlot(data);
     }
 
@@ -258,15 +258,23 @@ public sealed class GameReader : IGameReader
     /// <summary>The address of every place in the PC.</summary>
     private IEnumerable<uint> BoxSlots()
     {
-        if (_layout.PackedBoxes.Length > 0)
+        if (IsPacked)
             return _layout.PackedBoxes.SelectMany(box => Enumerable.Range(0, Tables.SlotsPerBox).Select(slot => box + (uint)(slot * Gen3Pokemon.PackedSize)));
         return Locate(_layout.PokemonStorage) is { } storage
             ? Enumerable.Range(0, Tables.BoxCount * Tables.SlotsPerBox).Select(slot => storage + Tables.Boxes + (uint)(slot * Gen3Pokemon.BoxSize)) : [];
     }
 
+    private bool IsPacked => _layout.PackedBoxes.Length > 0;
+
     private Gen3Pokemon? ReadBoxSlot(uint address, Span<byte> data)
     {
-        if (_layout.PackedBoxes.Length > 0)
+        ReadRawBoxSlot(address, data);
+        return !Gen3Pokemon.IsEmpty(data) && TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
+    }
+
+    private void ReadRawBoxSlot(uint address, Span<byte> data)
+    {
+        if (IsPacked)
         {
             Span<byte> packed = stackalloc byte[Gen3Pokemon.PackedSize];
             _memory.Read(address, packed);
@@ -276,7 +284,18 @@ public sealed class GameReader : IGameReader
         {
             _memory.Read(address, data);
         }
-        return !Gen3Pokemon.IsEmpty(data) && TryDecode(data, out Gen3Pokemon? pokemon) ? pokemon : null;
+    }
+
+    private void WriteBoxSlot(uint address, ReadOnlySpan<byte> data)
+    {
+        if (!IsPacked)
+        {
+            _memory.Write(address, data);
+            return;
+        }
+        Span<byte> packed = stackalloc byte[Gen3Pokemon.PackedSize];
+        Gen3Pokemon.Pack(data, packed);
+        _memory.Write(address, packed);
     }
 
     private bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon) =>

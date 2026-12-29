@@ -23,6 +23,9 @@ public sealed record Gen3Pokemon : Pokemon
     internal const int EffortBlock = BlockSize * 2;
     internal const int MiscBlock = BlockSize * 3;
     private const int Shedinja = 303;
+
+    // Where the 58-byte form has things.
+    private const int PackedHeader = 28, PackedGrowthSize = 11, PackedMoves = 39, PackedEffort = 44, PackedEffortSize = 6, PackedMisc = 50, PackedMiscSize = 8;
     private static readonly PokemonFormat Original = new();
 
     // The four data blocks are shuffled by personality % 24. Each entry gives, for that ordering,
@@ -102,18 +105,33 @@ public sealed record Gen3Pokemon : Pokemon
     /// </summary>
     internal static void Expand(ReadOnlySpan<byte> packed, Span<byte> data)
     {
-        const int headerSize = 28, growthSize = 11, moves = 39, effort = 44, effortSize = 6, misc = 50, miscSize = 8;
         data.Clear();
         Span<byte> blocks = data.Slice(DataOffset, BlocksSize);
-        packed[..headerSize].CopyTo(data);
-        packed.Slice(headerSize, growthSize).CopyTo(blocks);
-        packed.Slice(effort, effortSize).CopyTo(blocks[EffortBlock..]);
-        packed.Slice(misc, miscSize).CopyTo(blocks[MiscBlock..]);
+        packed[..PackedHeader].CopyTo(data);
+        packed.Slice(PackedHeader, PackedGrowthSize).CopyTo(blocks);
+        packed.Slice(PackedEffort, PackedEffortSize).CopyTo(blocks[EffortBlock..]);
+        packed.Slice(PackedMisc, PackedMiscSize).CopyTo(blocks[MiscBlock..]);
 
         // Four moves of ten bits each, one straight after the other.
-        ulong all = BinaryPrimitives.ReadUInt32LittleEndian(packed[moves..]) | ((ulong)packed[moves + 4] << 32);
+        ulong all = BinaryPrimitives.ReadUInt32LittleEndian(packed[PackedMoves..]) | ((ulong)packed[PackedMoves + 4] << 32);
         for (int i = 0; i < 4; i++)
             BinaryPrimitives.WriteUInt16LittleEndian(blocks[(AttacksBlock + i * 2)..], (ushort)((all >> (i * 10)) & 0x3FF));
+    }
+
+    /// <summary>The opposite of <see cref="Expand"/>. What does not fit is left out, as the game itself does.</summary>
+    internal static void Pack(ReadOnlySpan<byte> data, Span<byte> packed)
+    {
+        ReadOnlySpan<byte> blocks = data.Slice(DataOffset, BlocksSize);
+        data[..PackedHeader].CopyTo(packed);
+        blocks[..PackedGrowthSize].CopyTo(packed[PackedHeader..]);
+        blocks.Slice(EffortBlock, PackedEffortSize).CopyTo(packed[PackedEffort..]);
+        blocks.Slice(MiscBlock, PackedMiscSize).CopyTo(packed[PackedMisc..]);
+
+        ulong all = 0;
+        for (int i = 0; i < 4; i++)
+            all |= (ulong)(BinaryPrimitives.ReadUInt16LittleEndian(blocks[(AttacksBlock + i * 2)..]) & 0x3FF) << (i * 10);
+        BinaryPrimitives.WriteUInt32LittleEndian(packed[PackedMoves..], (uint)all);
+        packed[PackedMoves + 4] = (byte)(all >> 32);
     }
 
     private static bool TryDecrypt(ReadOnlySpan<byte> data, Span<byte> blocks)

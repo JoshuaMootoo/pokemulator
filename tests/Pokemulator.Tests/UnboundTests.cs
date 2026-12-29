@@ -53,6 +53,35 @@ public class UnboundTests
     }
 
     [Fact]
+    public void Moves_pokemon_in_and_out_of_packed_boxes()
+    {
+        const uint count = 0x02024029, lastBox = 0x02024638, lastBoxName = 0x02031658 - 11 * 9;
+        var game = new FakeUnbound();
+        byte[] packed = Convert.FromHexString(PackedVanillite);
+        game.Write(FirstBox + Gen3Pokemon.PackedSize, packed);
+        game.Write(FirstBox + 2 * Gen3Pokemon.PackedSize, packed.Select(b => (byte)(b ^ 1)).ToArray()); // A neighbour, to see that it is left alone.
+        byte[] neighbour = game.Bytes(FirstBox + 2 * Gen3Pokemon.PackedSize, Gen3Pokemon.PackedSize);
+        game.Write(Party, FakeUnbound.Make(Snorunt, "Frosty", level: 9, hp: 12, maxHp: 30));
+        game.Write(count, [1]);
+        game.Write(lastBoxName, Encode("Last", 9));
+        GameReader reader = GameReader.TryCreate(game)!;
+        string frosty = reader.Read()!.Party[0].Key, vanillite = reader.ReadStorage()[0].Slots[1]!.Key;
+
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(null, vanillite)));
+
+        Assert.Equal([frosty, vanillite], reader.Read()!.Party.Select(p => p.Key));
+        Assert.Equal(new byte[Gen3Pokemon.PackedSize], game.Bytes(FirstBox + Gen3Pokemon.PackedSize, Gen3Pokemon.PackedSize));
+        Assert.Equal(neighbour, game.Bytes(FirstBox + 2 * Gen3Pokemon.PackedSize, Gen3Pokemon.PackedSize));
+
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(vanillite, null, Box: 24)));
+
+        Assert.Equal(packed, game.Bytes(lastBox, packed.Length));
+        Assert.Equal(("Last", vanillite), (reader.ReadStorage()[24].Name, reader.ReadStorage()[24].Slots[0]!.Key));
+        Assert.Equal([frosty], reader.Read()!.Party.Select(p => p.Key));
+        Assert.Equal(1, game.ReadU8(count));
+    }
+
+    [Fact]
     public void Lists_night_encounters_apart()
     {
         var game = new FakeUnbound();
@@ -146,6 +175,7 @@ public class UnboundTests
 
             Write(_fireRed.SaveBlock1, BitConverter.GetBytes(0x02025A00));
             Write(_fireRed.SaveBlock2, BitConverter.GetBytes(0x02024A54));
+            Write(_fireRed.PokemonStorage, BitConverter.GetBytes(0x02029314));
             Write(0x02024A54, Encode("JOSH", 8));
             Write(0x02024A54 + 0x0A, BitConverter.GetBytes(0x1234ABCD));
             Write(_fireRed.Main + 4, BitConverter.GetBytes(_fireRed.Overworld | 1));
