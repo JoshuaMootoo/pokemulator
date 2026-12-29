@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
 using Pokemulator.Core.Reports;
@@ -118,6 +119,6 @@ internal sealed class PartyList : Control
         context.FillRectangle(health > 0.5 ? Ui.Good : health > 0.2 ? Ui.Warning : Ui.Bad, new Rect(pad, top + 31, widest * health, 5));
     }
 
-    private static FormattedText Text(string text, double size, IBrush colour) =>
-        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(FontFamily.Default), size, colour);
+    private FormattedText Text(string text, double size, IBrush colour) =>
+        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(TextElement.GetFontFamily(this)), size, colour);
 }
