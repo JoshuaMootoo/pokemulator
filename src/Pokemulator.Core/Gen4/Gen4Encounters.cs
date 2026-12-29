@@ -36,14 +36,14 @@ internal static class Gen4Encounters
     private const int DayOffset = 0x6C;
 
     public static IReadOnlyList<AreaEncounters> Load(NdsRom rom, Gen4Layout layout, byte[] program,
-        Func<int, int?> areaOf, Func<int, int?> wildEncountersOf, Func<int, int?> scriptsOf)
+        Func<int, int?> areaOf, Func<int, int?> wildEncountersOf, Func<int, int?> scriptsOf, Func<int, bool> isOutdoors)
     {
         var areas = new EncounterBuilder(Gen4Pokemon.SpeciesCount);
         Archive wild = rom.ReadArchive(layout.WildEncounters);
         for (int map = 0; map < layout.MapCount; map++)
         {
             if (areaOf(map) is { } area && wildEncountersOf(map) is { } id && wild[id] is { Length: >= RecordSize } record)
-                AddMap(areas, area, record);
+                AddMap(areas, area, record, hasSwarms: layout.SwarmMaps.Contains(map), allowsRadar: isOutdoors(map));
         }
         AddSpecialPlaces(rom.ReadArchive(layout.SpecialEncounters), layout, wild, areas, areaOf, wildEncountersOf);
         AddStartersAndFossils(rom, layout, program, areas, areaOf);
@@ -68,7 +68,7 @@ internal static class Gen4Encounters
         return areas.Build();
     }
 
-    private static void AddMap(EncounterBuilder areas, int area, ReadOnlySpan<byte> record)
+    private static void AddMap(EncounterBuilder areas, int area, ReadOnlySpan<byte> record, bool hasSwarms, bool allowsRadar)
     {
         if (Word(record, 0) != 0)
         {
@@ -87,6 +87,9 @@ internal static class Gen4Encounters
             // The rest list only what cannot be found in the usual way.
             foreach ((EncounterMethod method, int offset, int[] places) in Changes)
             {
+                // Some caves have entries for these that the game never uses.
+                if ((method == EncounterMethod.WalkingInSwarm && !hasSwarms) || (method == EncounterMethod.PokeRadar && !allowsRadar))
+                    continue;
                 var added = new List<WildSlot>();
                 for (int i = 0; i < places.Length; i++)
                 {

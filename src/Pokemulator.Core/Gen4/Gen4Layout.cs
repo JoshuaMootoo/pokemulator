@@ -66,6 +66,7 @@ internal sealed record Gen4Layout
     public required IReadOnlyList<int> TradeMaps { get; init; }
     public required IReadOnlyList<(int Species, int Level, string Note)> Roaming { get; init; }
     public required IReadOnlyList<int> HoneyTreeMaps { get; init; }
+    public required IReadOnlyList<int> SwarmMaps { get; init; }
     public required int FeebasMap { get; init; }
     public required int TrophyGardenMap { get; init; }
     public required IReadOnlyList<int> GreatMarshMaps { get; init; }
@@ -154,6 +155,7 @@ internal sealed record Gen4Layout
             (146, 60, "After the Champion"),
         ],
         HoneyTreeMaps = [347, 349, 350, 353, 354, 356, 362, 363, 366, 367, 371, 373, 380, 382, 388, 392, 395, 200, 202, 204, 256],
+        SwarmMaps = [342, 343, 344, 350, 353, 354, 356, 380, 382, 385, 388, 392, 395, 399, 400, 469, 403, 406, 407, 471, 200, 203],
         FeebasMap = 219,
         TrophyGardenMap = 287,
         GreatMarshMaps = [504, 505, 506, 507, 508, 509],

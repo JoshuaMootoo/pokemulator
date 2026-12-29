@@ -37,7 +37,7 @@ internal sealed class Gen4Tables
         {
             Title = layout.Title,
             RegionName = layout.RegionName,
-            Encounters = Gen4Encounters.Load(rom, layout, program, AreaOf, WildEncountersOf, ScriptsOf),
+            Encounters = Gen4Encounters.Load(rom, layout, program, AreaOf, WildEncountersOf, ScriptsOf, IsOutdoors),
             BossesByDifficulty = [ReadBosses(rom, layout, Names(layout.Files.TrainerNames))],
         };
 
@@ -70,6 +70,12 @@ internal sealed class Gen4Tables
         HeaderOf(map) is { Length: > 0 } header && BinaryPrimitives.ReadUInt16LittleEndian(header[0x0E..]) is var id and not 0xFFFF ? id : null;
 
     private int? ScriptsOf(int map) => HeaderOf(map) is { Length: > 0 } header ? BinaryPrimitives.ReadUInt16LittleEndian(header[4..]) : null;
+
+    private bool IsOutdoors(int map)
+    {
+        const int town = 1, route = 2;
+        return HeaderOf(map) is { Length: > 0 } header && (header[0x16] & 0x7F) is town or route;
+    }
 
     private ReadOnlySpan<byte> HeaderOf(int map) =>
         map >= 0 && (map + 1) * MapHeaderSize <= _mapHeaders.Length ? _mapHeaders.AsSpan(map * MapHeaderSize, MapHeaderSize) : [];
