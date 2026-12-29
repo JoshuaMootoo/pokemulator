@@ -98,8 +98,7 @@ internal static class UnboundLayout
             OwnRules = new OwnRules(
                 LevelCap: new(0x08A10474, [0xB5F7, 0x20B7]),
                 CapIsOff: [new(0x089E15CC, [0xD00C]), new(0x08A0461E, [0xD003])], // Experience, then Rare Candies
-                CatchingIsBlocked: new(0x089C9494, [0xB510, 0x4807]),
-                ItemsInTrainerBattles: Variable(0x50E6)),
+                CatchingIsBlocked: new(0x089C9494, [0xB510, 0x4807])),
             PokeBalls = 0x0203C354,
             PackedBoxes =
             [
@@ -114,11 +113,9 @@ internal static class UnboundLayout
             QuestLogState = 0,
             Gifts = [],
 
-            // The engine replaces the functions that the enforcer knows how to change.
+            // The engine replaces these, and the functions for using items in battle are still FireRed's.
             GainExperience = default,
             UseItem = [],
-            UsePokeBall = default,
-            UseBattleItem = [],
         };
         return Tables.IsRom(layout.SpeciesNames) && layout.HasSpeciesNames(memory) && IsBorrius(memory, layout) ? layout : null;
     }

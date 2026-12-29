@@ -10,7 +10,7 @@ namespace Pokemulator.Tests;
 public class UnboundTests
 {
     private const int FrozenHeights = 88, Route1 = 101, Vanillite = 0x27B, Snorunt = 361;
-    private const uint Difficulty = 0x0203B532, ItemSetting = 0x0203B540, Party = 0x02024284, FirstBox = 0x02029318;
+    private const uint Difficulty = 0x0203B532, Party = 0x02024284, FirstBox = 0x02029318;
 
     // A real level 7 Vanillite caught with a Master Ball and sent to the PC, with the trainer's details replaced.
     private const string PackedVanillite =
@@ -119,21 +119,18 @@ public class UnboundTests
     public void Rules_use_the_games_own_switches_and_put_them_back()
     {
         var game = new FakeUnbound();
-        game.Write(ItemSetting, [1]);
         byte[] original = game.Code();
         var enforcer = new RuleEnforcer(game, GameReader.TryCreate(game)!);
-        Assert.Equal(["no items in wild battles", "refusing only some items"], enforcer.Unavailable);
+        Assert.Equal(["no items in battle"], enforcer.Unavailable); // This stand-in has no code for items.
 
         enforcer.Apply(new Restrictions { LevelCap = 16, BlockPokeBalls = true, BlockBattleItems = true }, Moments.Free);
 
         Assert.Equal([0x10, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.LevelCap, 4));         // Return 16
         Assert.Equal([0x01, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.CatchingIsBlocked, 4)); // Return true
-        Assert.Equal(2, game.ReadU8(ItemSetting));
 
         enforcer.Apply(new Restrictions(), Moments.Free);
 
         Assert.Equal(original, game.Code());
-        Assert.Equal(1, game.ReadU8(ItemSetting));
     }
 
     private sealed class FakeUnbound : IGameMemory
