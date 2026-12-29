@@ -91,6 +91,12 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 
+### Opening a game from another app
+
+On a phone, a file manager can open a game in Pokemulator, and so can
+[UPR ZX for Android](https://github.com/JoshuaMootoo/universal-pokemon-randomizer-zx-APK) once it has randomised one. The game
+is copied in like one you add yourself, and starts. The one you were playing is kept where you left it.
+
 ### Backups
 
 - **Back up this game** (in the menu) puts a game's save, save states, Nuzlocke records and rules in one file, wherever you

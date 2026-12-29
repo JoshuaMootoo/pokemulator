@@ -10,6 +10,7 @@ namespace Pokemulator.Android;
 /// <summary>Lists what each controller button does, and lets the player change it.</summary>
 internal sealed class ControllerView : ScrollView
 {
+    private PressDialog? _press;
     private readonly LinearLayout _rows;
     private readonly CheckBox _hide;
 
@@ -51,14 +52,24 @@ internal sealed class ControllerView : ScrollView
         }
     }
 
-    private void Change(InputAction action) => new PressDialog(Context!, action, code =>
+    protected override void OnDetachedFromWindow()
     {
-        if (code is { } pressed)
-            Bindings.Bind(pressed, action);
-        else
-            Bindings.Clear(action);
-        Refresh();
-    }).Show();
+        base.OnDetachedFromWindow();
+        _press?.Dismiss();
+    }
+
+    private void Change(InputAction action)
+    {
+        _press = new PressDialog(Context!, action, code =>
+        {
+            if (code is { } pressed)
+                Bindings.Bind(pressed, action);
+            else
+                Bindings.Clear(action);
+            Refresh();
+        });
+        _press.Show();
+    }
 
     /// <summary>Waits for the player to press something. Gives null if they choose to leave the action without a button.</summary>
     private sealed class PressDialog : Dialog
