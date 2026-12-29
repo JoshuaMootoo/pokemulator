@@ -40,7 +40,7 @@ public sealed class GameSession : IDisposable
         _suspendPath = Path.Combine(directory, SuspendFileName);
         _emulator = new Emulator(romPath, Path.Combine(directory, SaveFileName));
         ResumeSuspendedGame();
-        if (_emulator.Console != GameConsole.Ds && SupportedGames.Recognise(_emulator) is { } game)
+        if ((_emulator.Console == GameConsole.Ds ? SupportedGames.RecogniseDs(_emulator, romPath) : SupportedGames.Recognise(_emulator)) is { } game)
         {
             (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;

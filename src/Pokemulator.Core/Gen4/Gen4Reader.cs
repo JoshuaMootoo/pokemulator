@@ -1,0 +1,323 @@
+using System.Buffers.Binary;
+using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
+using Pokemulator.Core.Nds;
+
+namespace Pokemulator.Core.Gen4;
+
+/// <summary>Reads game state out of a running Gen 4 game.</summary>
+internal sealed class Gen4Reader : IGameReader
+{
+    private const int PartySlots = 6, SlotsPerBox = 30;
+    private const uint PartyStart = 8;
+
+    // Within the save.
+    private const uint FullSaveNeeded = 0x0C, SaveBody = 0x14, SaveParts = 0x20024;
+    private const int SaveBodySize = 0x20000;
+
+    // Within the player's part of the save.
+    private const uint PlayerName = 4, PlayerTrainerId = 0x14, PlayerBadges = 0x1E;
+    private const int PlayerNameSize = 16;
+    private const ushort SetModeOption = 1 << 6;
+
+    private readonly IGameMemory _memory;
+    private readonly Gen4Layout _layout;
+    private readonly Gen4Tables _tables;
+    private BattleOutcome _outcome;
+
+    private Gen4Reader(IGameMemory memory, Gen4Layout layout, NdsRom rom)
+    {
+        _memory = memory;
+        _layout = layout;
+        Program = rom.ReadProgram();
+        _tables = new Gen4Tables(rom, layout, Program);
+    }
+
+    public GameData Data => _tables.Data;
+
+    /// <summary>The main program as the game loads it.</summary>
+    internal byte[] Program { get; }
+
+    /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
+    public static Gen4Reader? TryCreate(IGameMemory memory, NdsRom rom) =>
+        Gen4Layout.For(rom.GameCode) is { } layout ? new Gen4Reader(memory, layout, rom) : null;
+
+    internal Gen4Layout Layout => _layout;
+
+    /// <summary>Returns null while no save is loaded, a battle is starting or ending, or the game is part way through updating its data.</summary>
+    public GameSnapshot? Read()
+    {
+        if (Follow(_layout.SaveData) is not { } save || Follow(_layout.FieldSystem) is not { } field
+            || FindPart(save, _layout.PlayerPart) is not { } player || FindPart(save, _layout.FlagsPart) is not { } flags)
+            return null;
+
+        uint trainerId = _memory.ReadU32(player + PlayerTrainerId);
+        const uint location = 0x1C;
+        if (trainerId == 0 || Follow(field + location) is not { } here || _tables.AreaOf(_memory.ReadU16(here)) is not { } area)
+            return null;
+
+        const uint processes = 0, mapProcess = 0, openApplication = 4, currentTask = 0x10, runningMap = 0x68;
+        if (Follow(field + processes) is not { } manager)
+            return null;
+        uint? application = Follow(manager + openApplication);
+        bool inBattle = application is { } app && _memory.ReadU32(app) == _memory.ReadU32(_layout.BattleApplication);
+        bool inOverworld = application is null && Follow(manager + mapProcess) is not null && Follow(field + runningMap) is not null;
+
+        Battle? battle = null;
+        if (inBattle)
+        {
+            battle = ReadBattle(application!.Value);
+            if (battle is null)
+                return null;
+            _outcome = battle.Outcome;
+        }
+
+        // Battles that lend Pokemon, or put them back as they were, keep the player's own in the save.
+        bool isExhibition = battle is not null && (battle.Types & BattleTypes.Exhibition) != 0;
+        uint? partyAddress = battle is not null && !isExhibition ? battle.Party : FindPart(save, _layout.PartyPart);
+        if (partyAddress is not { } party || ReadParty(party) is not { } members)
+            return null;
+
+        Span<byte> name = stackalloc byte[PlayerNameSize];
+        _memory.Read(player + PlayerName, name);
+        byte badges = _memory.ReadU8(player + PlayerBadges);
+        return new GameSnapshot
+        {
+            TrainerId = trainerId,
+            PlayerName = Gen4Text.Decode(name),
+            Area = area,
+            InOverworld = inOverworld,
+            PlayerIsFree = inOverworld && _memory.ReadU32(field + currentTask) == 0,
+            InBattle = inBattle,
+            BattleTypes = battle?.Types ?? BattleTypes.None,
+            BattleOutcome = _outcome,
+            Party = members,
+            Enemy = battle?.Enemy,
+            OtherEnemy = battle?.OtherEnemy,
+            Badges = _layout.Gyms.Count(g => (badges >> g.BadgeBit!.Value & 1) != 0),
+            NextBoss = NextBoss(badges, ReadFlag(flags, _layout.LeagueStartedFlag), ReadFlag(flags, _layout.GameCompletedFlag)),
+            HasPokeBalls = FindPart(save, _layout.BagPart) is { } bag && HasPokeBalls(bag),
+        };
+    }
+
+    public IReadOnlyList<Pokemon> ReadBoxes()
+    {
+        var boxed = new List<Pokemon>();
+        Span<byte> data = stackalloc byte[Gen4Pokemon.BoxSize];
+        foreach (uint address in BoxSlots())
+        {
+            _memory.Read(address, data);
+            if (Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon))
+                boxed.Add(pokemon!);
+        }
+        return boxed;
+    }
+
+    public PokemonSheet? ReadSheet(string key)
+    {
+        if (Find(key) is not { } found)
+            return null;
+        var data = new byte[found.InParty ? Gen4Pokemon.PartySize : Gen4Pokemon.BoxSize];
+        _memory.Read(found.Address, data);
+        return Gen4Sheet.Read(_tables, data);
+    }
+
+    public bool CanEncode(string name) => Gen4Text.CanEncode(name);
+
+    public bool TryRename(string key, string name)
+    {
+        if (name.Length > Pokemon.NicknameLength || !CanEncode(name) || Read() is not { PlayerIsFree: true } || Find(key) is not { } found)
+            return false;
+        Span<byte> data = stackalloc byte[Gen4Pokemon.BoxSize];
+        _memory.Read(found.Address, data);
+        if (!Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon) || pokemon!.IsEgg)
+            return false;
+
+        bool nicknamed = !string.IsNullOrWhiteSpace(name);
+        if (!Gen4Pokemon.TryRename(data, Gen4Text.Encode(nicknamed ? name : _tables.RawSpeciesNames[pokemon.Species]), nicknamed))
+            return false;
+        _memory.Write(found.Address, data);
+        if (!found.InParty && Follow(_layout.SaveData) is { } save)
+            _memory.Write(save + FullSaveNeeded, [1, 0, 0, 0]); // Otherwise the game's next save would leave the PC out.
+        return true;
+    }
+
+    public bool TrySwapParty(string firstKey, string secondKey)
+    {
+        if (Read() is not { PlayerIsFree: true } || Find(firstKey) is not { InParty: true } first || Find(secondKey) is not { InParty: true } second)
+            return false;
+        Span<byte> firstData = stackalloc byte[Gen4Pokemon.PartySize], secondData = stackalloc byte[Gen4Pokemon.PartySize];
+        _memory.Read(first.Address, firstData);
+        _memory.Read(second.Address, secondData);
+        _memory.Write(first.Address, secondData);
+        _memory.Write(second.Address, firstData);
+        return true;
+    }
+
+    /// <summary>Turns off the offer to switch Pokemon after beating one of a trainer's.</summary>
+    internal void UseSetMode()
+    {
+        if (Follow(_layout.SaveData) is not { } save || FindPart(save, _layout.PlayerPart) is not { } player)
+            return;
+        ushort options = _memory.ReadU16(player);
+        if ((options & SetModeOption) != 0)
+            return;
+        options |= SetModeOption;
+        _memory.Write(player, [(byte)options, (byte)(options >> 8)]);
+    }
+
+    /// <summary>Takes away any HP the given party members have been healed.</summary>
+    internal void KeepFainted(IReadOnlyCollection<string> keys)
+    {
+        Span<byte> data = stackalloc byte[Gen4Pokemon.PartySize];
+        foreach (string key in keys)
+        {
+            if (Find(key) is not { InParty: true } found)
+                continue;
+            _memory.Read(found.Address, data);
+            if (Gen4Pokemon.FaintedHp(data) is { } fainted)
+                _memory.Write(found.Address + Gen4Pokemon.HpOffset, [(byte)fainted, (byte)(fainted >> 8)]);
+        }
+    }
+
+    private sealed record Battle(BattleTypes Types, BattleOutcome Outcome, uint Party, Pokemon? Enemy, Pokemon? OtherEnemy);
+
+    /// <summary>Returns null unless the battle itself is running, because the game sets it up and clears it away in steps.</summary>
+    private Battle? ReadBattle(uint application)
+    {
+        const uint runState = 0x10, step = 0x14, request = 0x18, system = 0x1C;
+        const uint running = 2, fighting = 9;
+        if (_memory.ReadU32(application + runState) != running || _memory.ReadU32(application + step) != fighting
+            || Follow(application + request) is not { } asked || Follow(application + system) is not { } battle)
+            return null;
+
+        const uint types = 0x2C, context = 0x30, fighters = 0x44, parties = 0x68, status = 0x240C, result = 0x2420;
+        uint kind = _memory.ReadU32(battle + types);
+        if (kind != _memory.ReadU32(asked) || _memory.ReadU32(battle + fighters) is not (2 or 4)
+            || Follow(battle + parties) is not { } party || Follow(battle + parties + 4) is not { } enemies)
+            return null;
+
+        const uint selectedSlots = 0x2190;
+        int slot = Follow(battle + context) is { } details ? _memory.ReadU8(details + selectedSlots + 1) : 0;
+        Pokemon? enemy = ReadPartyMember(enemies, slot) ?? ReadPartyMember(enemies, 0);
+
+        const uint twoTeams = 8, partner = 0x40, trainer = 1;
+        bool hasSecondTeam = (kind & (twoTeams | partner)) != 0 && (kind & trainer) == 0;
+        Pokemon? other = hasSecondTeam && Follow(battle + parties + 12) is { } more ? ReadPartyMember(more, 0) : null;
+
+        bool isFirst = (_memory.ReadU32(battle + status) & 1) != 0;
+        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + result)), party, enemy, other);
+    }
+
+    private static BattleTypes TypesOf(uint kind, bool isFirst) =>
+        ((kind & 0x001) != 0 ? BattleTypes.Trainer : 0)
+        | ((kind & 0x004) != 0 ? BattleTypes.Link : 0)
+        | ((kind & 0x020) != 0 ? BattleTypes.Safari : 0)
+        | ((kind & 0x080) != 0 ? BattleTypes.BattleTower : 0)
+        | ((kind & 0x200) != 0 ? BattleTypes.OtherExhibition : 0) // Pal Park.
+        | ((kind & 0x400) != 0 ? BattleTypes.WallyTutorial : 0) // The lesson in catching.
+        | (isFirst ? BattleTypes.FirstBattle : 0);
+
+    private static BattleOutcome OutcomeOf(byte result) => (result & 0x3F) switch
+    {
+        1 => BattleOutcome.Won,
+        2 => BattleOutcome.Lost,
+        3 => BattleOutcome.Drew,
+        4 => BattleOutcome.Caught,
+        5 => BattleOutcome.Ran,
+        6 => BattleOutcome.PokemonFled,
+        _ => BattleOutcome.None,
+    };
+
+    private int? NextBoss(byte badges, bool leagueStarted, bool gameCompleted)
+    {
+        for (int gym = 0; gym < _layout.Gyms.Count; gym++)
+        {
+            if ((badges >> _layout.Gyms[gym].BadgeBit!.Value & 1) == 0)
+                return gym;
+        }
+        return gameCompleted ? null : _layout.Gyms.Count + (leagueStarted ? 1 : 0);
+    }
+
+    private List<Pokemon>? ReadParty(uint party)
+    {
+        int count = _memory.ReadU8(party + 4);
+        if (count > PartySlots)
+            return null;
+        var members = new List<Pokemon>(count);
+        for (int slot = 0; slot < count; slot++)
+        {
+            if (ReadPartyMember(party, slot) is not { } member)
+                return null;
+            members.Add(member);
+        }
+        return members;
+    }
+
+    private Gen4Pokemon? ReadPartyMember(uint party, int slot)
+    {
+        if (slot >= Math.Min((int)_memory.ReadU8(party + 4), PartySlots))
+            return null;
+        Span<byte> data = stackalloc byte[Gen4Pokemon.PartySize];
+        _memory.Read(party + PartyStart + (uint)(slot * Gen4Pokemon.PartySize), data);
+        return Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon) ? pokemon : null;
+    }
+
+    private (uint Address, bool InParty)? Find(string key)
+    {
+        if (Follow(_layout.SaveData) is not { } save || FindPart(save, _layout.PartyPart) is not { } party)
+            return null;
+        for (int slot = 0; slot < PartySlots; slot++)
+        {
+            if (ReadPartyMember(party, slot)?.Key == key)
+                return (party + PartyStart + (uint)(slot * Gen4Pokemon.PartySize), true);
+        }
+        Span<byte> data = stackalloc byte[Gen4Pokemon.BoxSize];
+        foreach (uint address in BoxSlots())
+        {
+            _memory.Read(address, data);
+            if (Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon) && pokemon!.Key == key)
+                return (address, false);
+        }
+        return null;
+    }
+
+    /// <summary>The address of every place in the PC.</summary>
+    private IEnumerable<uint> BoxSlots()
+    {
+        const uint firstBox = 4;
+        return Follow(_layout.SaveData) is { } save && FindPart(save, _layout.BoxesPart) is { } boxes
+            ? Enumerable.Range(0, _layout.BoxCount * SlotsPerBox).Select(i => boxes + firstBox + (uint)(i * Gen4Pokemon.BoxSize)) : [];
+    }
+
+    private bool HasPokeBalls(uint bag)
+    {
+        for (int slot = 0; slot < _layout.PokeBallsPocketSlots; slot++)
+        {
+            uint address = bag + (uint)(_layout.PokeBallsPocket + slot * 4);
+            if (_memory.ReadU16(address) != 0 && _memory.ReadU16(address + 2) != 0)
+                return true;
+        }
+        return false;
+    }
+
+    private bool ReadFlag(uint flags, int flag) =>
+        (_memory.ReadU8(flags + (uint)(_layout.VariableCount * 2 + flag / 8)) >> (flag % 8) & 1) != 0;
+
+    /// <summary>The save starts with a list of its parts and where each one is.</summary>
+    private uint? FindPart(uint save, int part)
+    {
+        Span<byte> entry = stackalloc byte[16];
+        _memory.Read(save + SaveParts + (uint)(part * entry.Length), entry);
+        uint size = BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]), offset = BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
+        return BinaryPrimitives.ReadInt32LittleEndian(entry) == part && size is > 0 and < SaveBodySize && offset < SaveBodySize
+            ? save + SaveBody + offset : null;
+    }
+
+    /// <summary>Follows a pointer, or returns null while it points at nothing.</summary>
+    private uint? Follow(uint pointer)
+    {
+        uint address = _memory.ReadU32(pointer);
+        return address is >= NdsRom.ProgramStart and < 0x02400000 ? address : null;
+    }
+}

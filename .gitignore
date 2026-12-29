@@ -16,3 +16,5 @@ publish/
 # Never commit signing keys.
 *.keystore
 *.jks
+# Games copied here for testing.
+/Roms/

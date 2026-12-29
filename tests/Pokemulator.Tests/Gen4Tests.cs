@@ -1,0 +1,142 @@
+using System.Buffers.Binary;
+using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
+using Pokemulator.Core.Gen4;
+using Pokemulator.Core.Nds;
+
+namespace Pokemulator.Tests;
+
+public class Gen4Tests
+{
+    private static readonly string[] Layouts =
+    [
+        "ABCD", "ABDC", "ACBD", "ACDB", "ADBC", "ADCB", "BACD", "BADC", "BCAD", "BCDA", "BDAC", "BDCA",
+        "CABD", "CADB", "CBAD", "CBDA", "CDAB", "CDBA", "DABC", "DACB", "DBAC", "DBCA", "DCAB", "DCBA",
+    ];
+
+    /// <summary>Writes a Pokemon in the game's encrypted form, separately from the decoder it tests.</summary>
+    private static byte[] Make(uint personality, int species, string nickname, int level, int hp)
+    {
+        var data = new byte[236];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, personality);
+        var blocks = new Dictionary<char, byte[]> { ['A'] = new byte[32], ['B'] = new byte[32], ['C'] = new byte[32], ['D'] = new byte[32] };
+        BinaryPrimitives.WriteUInt16LittleEndian(blocks['A'], (ushort)species);
+        BinaryPrimitives.WriteUInt32LittleEndian(blocks['A'].AsSpan(4), 77);
+        blocks['C'].AsSpan(0, 22).Fill(0xFF);
+        Gen4Text.Encode(nickname).CopyTo(blocks['C'], 0);
+        byte[] shuffled = [.. Layouts[(personality >> 13 & 31) % 24].SelectMany(c => blocks[c])];
+        ushort sum = 0;
+        for (int i = 0; i < 128; i += 2)
+            sum += BinaryPrimitives.ReadUInt16LittleEndian(shuffled.AsSpan(i));
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(6), sum);
+        Scramble(shuffled, sum);
+        shuffled.CopyTo(data, 8);
+        data[0x8C] = (byte)level;
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0x8E), (ushort)hp);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0x90), 40);
+        Scramble(data.AsSpan(136), personality);
+        return data;
+    }
+
+    private static void Scramble(Span<byte> data, uint seed)
+    {
+        for (int i = 0; i < data.Length; i += 2)
+        {
+            seed = seed * 0x41C64E6D + 0x6073;
+            data[i] ^= (byte)(seed >> 16);
+            data[i + 1] ^= (byte)(seed >> 24);
+        }
+    }
+
+    [Fact]
+    public void Reads_renames_and_faints_a_pokemon_in_every_block_order()
+    {
+        for (uint order = 0; order < 32; order++)
+        {
+            byte[] data = Make(order << 13 | 5, 387, "TURTWIG", 12, 33);
+            Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon));
+            Assert.Equal((387, "TURTWIG", 12, 33, 40), (pokemon!.Species, pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp));
+
+            Assert.True(Gen4Pokemon.TryRename(data, Gen4Text.Encode("Moss é"), nicknamed: true));
+            Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? renamed));
+            Assert.Equal(("Moss é", pokemon.Key, 33), (renamed!.Nickname, renamed.Key, renamed.Hp));
+
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0x8E), Gen4Pokemon.FaintedHp(data)!.Value);
+            Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? fainted));
+            Assert.Equal((0, 40, 12), (fainted!.Hp, fainted.MaxHp, fainted.Level));
+            Assert.Null(Gen4Pokemon.FaintedHp(data));
+        }
+    }
+
+    [Fact]
+    public void A_half_written_pokemon_is_not_read()
+    {
+        byte[] data = Make(9, 387, "TURTWIG", 12, 33);
+        data[40] ^= 1;
+        Assert.False(Gen4Pokemon.TryDecode(data, out _));
+        Assert.False(Gen4Pokemon.TryDecode(new byte[236], out _));
+    }
+
+    [Fact]
+    public void Expands_the_games_compression()
+    {
+        // Read from the end: a flag byte, three plain bytes, then a copy of 12 bytes from 3 further on.
+        byte[] packed = [1, 2, /* copy */ 0x00, 0x90, 30, 20, 10, 0b0001_0000, 0, 0, 0, 0, 0, 0, 0, 0];
+        BinaryPrimitives.WriteUInt32LittleEndian(packed.AsSpan(8), 8u << 24 | 14);
+        BinaryPrimitives.WriteInt32LittleEndian(packed.AsSpan(12), 1);
+        byte[] result = BackwardsCompression.Expand(packed);
+        Assert.Equal(17, result.Length);
+        Assert.Equal([1, 2], result[..2]);
+        Assert.Equal([30, 20, 10], result[^3..]);
+        Assert.Equal([20, 10, 30, 20, 10], result[^8..^3]);
+    }
+
+    [Fact]
+    public void Finds_script_commands_whatever_comes_before_them()
+    {
+        byte[] script = [7, 0x96, 0, 133, 0, 20, 0, 0, 0, 0x0C, 0x80, 0x97, 0, 175, 0, 9, 0, 0x24, 1, 0xE7, 1, 25, 0, 0, 0];
+        Assert.Equal((133, 20), Gen4Encounters.FindInScript(script, SpecialKind.Gift));
+        Assert.Equal((175, 0), Gen4Encounters.FindInScript(script, SpecialKind.Egg));
+        Assert.Equal((487, 25), Gen4Encounters.FindInScript(script, SpecialKind.OneOff));
+    }
+
+    /// <summary>
+    /// Plays the start of a real copy, for checking addresses. Set POKEMULATOR_PLATINUM to its path. Nothing in it is
+    /// written to, and its battery save goes in a temporary folder.
+    /// </summary>
+    [SkippableFact]
+    public void Reads_a_real_copy()
+    {
+        string? path = Environment.GetEnvironmentVariable("POKEMULATOR_PLATINUM");
+        Skip.If(path is null, "No copy of Platinum to check.");
+        using var rom = new NdsRom(File.OpenRead(path!));
+        var reader = Gen4Reader.TryCreate(new NoMemory(), rom)!;
+        var enforcer = new Gen4Enforcer(new NoMemory(), reader, rom);
+        Assert.Empty(enforcer.Unavailable);
+
+        GameData data = reader.Data;
+        Assert.Equal("Bulbasaur", data.SpeciesName(1));
+        Assert.Equal("Arceus", data.SpeciesName(493));
+        Assert.Equal(10, data.Bosses.Count);
+        Assert.All(data.Bosses, b => Assert.InRange(b.TopLevel, 5, 99));
+        Assert.True(data.Encounters.Count > 60);
+
+        if (Environment.GetEnvironmentVariable("POKEMULATOR_REPORT") is { } report)
+        {
+            var lines = new List<string>(data.Bosses.Select(b => $"{b.Name} {b.TopLevel}"));
+            foreach (AreaEncounters area in data.Encounters)
+            {
+                lines.Add($"== {data.AreaName(area.Area)}");
+                lines.AddRange(area.Wild.Select(w => $"  {w.Method} {data.SpeciesName(w.Species)} {w.MinLevel}-{w.MaxLevel} {w.Chance}% {w.Note}"));
+                lines.AddRange(area.Special.Select(s => $"  {s.Kind} {data.SpeciesName(s.Species)} {s.Level} {s.Note} {(s.WantedSpecies != 0 ? "for " + data.SpeciesName(s.WantedSpecies) : "")}"));
+            }
+            File.WriteAllLines(report, lines);
+        }
+    }
+
+    private sealed class NoMemory : IGameMemory
+    {
+        public void Read(uint address, Span<byte> destination) => destination.Clear();
+        public void Write(uint address, ReadOnlySpan<byte> data) { }
+    }
+}

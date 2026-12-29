@@ -20,6 +20,13 @@ public enum EncounterMethod
     SuperRod,
     AnyRod,
     BugContest,
+
+    /// <summary>Only when the Poke Radar has made the grass shake.</summary>
+    PokeRadar,
+    HoneyTree,
+
+    /// <summary>In the grass, picked from a longer list that the game goes through day by day.</summary>
+    WalkingOnSomeDays,
 }
 
 public enum SpecialKind

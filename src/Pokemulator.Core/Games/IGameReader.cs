@@ -46,4 +46,18 @@ internal static class SupportedGames
             return (gen2, new GameBoy.Gen2.Gen2Enforcer(memory, gen2));
         return null;
     }
+
+    /// <summary>The same, for DS games. Their names and tables are only in the ROM file, never in memory.</summary>
+    public static (IGameReader Reader, IRuleEnforcer Enforcer)? RecogniseDs(IGameMemory memory, string romPath)
+    {
+        try
+        {
+            using var rom = new Nds.NdsRom(File.OpenRead(romPath));
+            return Gen4.Gen4Reader.TryCreate(memory, rom) is { } gen4 ? (gen4, new Gen4.Gen4Enforcer(memory, gen4, rom)) : null;
+        }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException or ArgumentException or IndexOutOfRangeException)
+        {
+            return null; // A hack that has moved things too far to follow. It can still be played.
+        }
+    }
 }

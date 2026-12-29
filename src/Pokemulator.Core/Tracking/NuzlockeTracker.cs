@@ -235,6 +235,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             }
             if (_battle.IsWild && _battle.Wild is null && game.Enemy is { } enemy)
                 StartWildEncounter(_battle, enemy, game);
+            _battle.OtherWild ??= game.OtherEnemy;
             _battle.OpposingSpecies = game.Enemy?.Species ?? _battle.OpposingSpecies;
             return;
         }
@@ -259,7 +260,13 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
 
         _battle = null;
         if (finished.Wild is not null)
+        {
+            // Of two wild Pokemon at once, either can be the one that was caught.
+            if (game.BattleOutcome == BattleOutcome.Caught && finished.OtherWild is { } other
+                && Run!.Find(other.Key) is null && game.Party.Concat(readBoxes()).Any(p => p.Key == other.Key))
+                CountInstead(finished, other);
             FinishWildEncounter(finished, game);
+        }
         if (game.BattleOutcome == BattleOutcome.Lost
             && (finished.Types & (BattleTypes.Exhibition | BattleTypes.FirstBattle)) == 0
             && !game.PartyIsBorrowed && !Run!.HasFailed)
@@ -310,6 +317,15 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         battle.Verdict = Verdict.Counts;
         AddEncounter(battle, EncounterStatus.InProgress);
         Log(RunEventKind.Encounter, $"First encounter at {area}: {name}, level {enemy.Level}.");
+    }
+
+    private void CountInstead(Battle battle, Pokemon caught)
+    {
+        battle.Wild = caught;
+        if (battle.Verdict != Verdict.Counts || Run!.EncounterIn(battle.Area) is not { } encounter)
+            return;
+        Run.Encounters.Remove(encounter);
+        AddEncounter(battle, EncounterStatus.InProgress);
     }
 
     private void FinishWildEncounter(Battle battle, GameSnapshot game)
@@ -528,6 +544,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         public BattleTypes Types => types;
         public bool IsWild => (types & BattleTypes.NotWild) == 0;
         public Pokemon? Wild { get; set; }
+        public Pokemon? OtherWild { get; set; }
         public Verdict Verdict { get; set; }
         public int Area { get; set; }
         public int? OpposingSpecies { get; set; }

@@ -72,6 +72,9 @@ public sealed record GameSnapshot
     public bool PartyIsBorrowed { get; init; }
     public IReadOnlyList<Pokemon> Party { get; init; } = [];
     public Pokemon? Enemy { get; init; }
+
+    /// <summary>The second wild Pokemon, when two appear at once.</summary>
+    public Pokemon? OtherEnemy { get; init; }
     public int Badges { get; init; }
 
     /// <summary>Position in <see cref="GameData.BossesOn"/>, or null once the Champion is beaten.</summary>
