@@ -29,6 +29,9 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
     /// <summary>Every box, with the current one first.</summary>
     protected abstract IEnumerable<PokemonList> Boxes { get; }
 
+    /// <summary>Which box is the current one, counting from zero.</summary>
+    protected abstract int CurrentBoxNumber { get; }
+
     protected abstract bool CanBeShiny { get; }
 
     public abstract GameSnapshot? Read();
@@ -83,6 +86,130 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
         SwapExtras(first, second);
         return true;
     }
+
+    public IReadOnlyList<PcBox> ReadStorage()
+    {
+        int current = CurrentBoxNumber;
+        List<PokemonList> boxes = [.. Boxes];
+        boxes.RemoveAt(0);
+        boxes.Insert(Math.Min(current, boxes.Count), CurrentBox);
+        return [.. boxes.Select(box =>
+        {
+            var slots = new Pokemon?[box.Capacity];
+            (ReadList(box) ?? []).ToArray().CopyTo(slots, 0);
+            bool isCurrent = box == CurrentBox;
+            return new PcBox($"Box {(isCurrent ? current : boxes.IndexOf(box)) + 1}", slots, isCurrent);
+        })];
+    }
+
+    public BoxMoveResult TryMove(BoxMove move)
+    {
+        if (Read() is not { PlayerIsFree: true, PartyIsBorrowed: false } || ReadList(Party) is not { } party || ReadList(CurrentBox) is not { } box)
+            return BoxMoveResult.Busy;
+
+        PokemonList current = CurrentBox;
+        int from = party.FindIndex(p => p.Key == move.PartyKey), to = box.FindIndex(p => p.Key == move.BoxedKey);
+        if (move.PartyKey is not null && from < 0)
+            return BoxMoveResult.Gone;
+        if (move.BoxedKey is not null && to < 0)
+            return Find(move.BoxedKey) is null ? BoxMoveResult.Gone : BoxMoveResult.OtherBox;
+        if (move.PartyKey is null && party.Count >= PartySlots)
+            return BoxMoveResult.PartyFull;
+        if (move.BoxedKey is null && move.Box != CurrentBoxNumber)
+            return BoxMoveResult.OtherBox;
+        if (move.BoxedKey is null && box.Count >= current.Capacity)
+            return BoxMoveResult.BoxFull;
+        if (move.PartyKey is not null && HoldsMail(Party.PokemonAt(from)))
+            return BoxMoveResult.HoldsMail;
+
+        Entry? leaving = move.PartyKey is null ? null : ReadEntry(Party, from), joining = move.BoxedKey is null ? null : ReadEntry(current, to);
+        if (joining is not null)
+        {
+            joining = joining with { Raw = ForParty(joining.Raw, box[to]) };
+            Span<byte> hp = joining.Raw.AsSpan(Shape.Hp);
+            if (move.Hp is { } wanted && wanted < BinaryPrimitives.ReadUInt16BigEndian(hp))
+                BinaryPrimitives.WriteUInt16BigEndian(hp, (ushort)wanted);
+        }
+        if (leaving is not null)
+            leaving = leaving with { Raw = ForBox(leaving.Raw) };
+
+        if (joining is not null)
+            WriteEntry(Party, leaving is null ? party.Count : from, joining);
+        else
+            Remove(Party, from, party.Count);
+        if (leaving is not null)
+            WriteEntry(current, joining is null ? box.Count : to, leaving);
+        else
+            Remove(current, to, box.Count);
+        SetCount(Party, party.Count + (joining is null ? 0 : 1) - (leaving is null ? 0 : 1));
+        SetCount(current, box.Count + (leaving is null ? 0 : 1) - (joining is null ? 0 : 1));
+        return BoxMoveResult.Done;
+    }
+
+    public virtual bool IsFaintedInPc(string key) => false;
+
+    /// <summary>Everything a list has about one Pokemon.</summary>
+    private sealed record Entry(byte Species, byte[] Raw, byte[] TrainerName, byte[] Nickname);
+
+    private Entry ReadEntry(PokemonList list, int slot) => new(Memory.ReadU8(list.SpeciesOf(slot)), ReadBytes(list.PokemonAt(slot), list.PokemonSize),
+        ReadBytes(list.TrainerNameOf(slot), PokemonList.NameSize), ReadBytes(list.NicknameOf(slot), PokemonList.NameSize));
+
+    private void WriteEntry(PokemonList list, int slot, Entry entry)
+    {
+        Memory.Write(list.SpeciesOf(slot), [entry.Species]);
+        Memory.Write(list.PokemonAt(slot), entry.Raw);
+        Memory.Write(list.TrainerNameOf(slot), entry.TrainerName);
+        Memory.Write(list.NicknameOf(slot), entry.Nickname);
+    }
+
+    /// <summary>Moves everyone after a Pokemon up one place.</summary>
+    private void Remove(PokemonList list, int slot, int count)
+    {
+        for (; slot < count - 1; slot++)
+        {
+            WriteEntry(list, slot, ReadEntry(list, slot + 1));
+            if (list == Party)
+                SwapExtras(slot, slot + 1);
+        }
+    }
+
+    private void SetCount(PokemonList list, int count)
+    {
+        const byte end = 0xFF;
+        Memory.Write(list.Address, [(byte)count]);
+        Memory.Write(list.SpeciesOf(count), [end]);
+    }
+
+    private byte[] ReadBytes(uint address, int length)
+    {
+        var data = new byte[length];
+        Memory.Read(address, data);
+        return data;
+    }
+
+    /// <summary>The PC keeps the same data without the stats, and the level somewhere else.</summary>
+    private byte[] ForBox(byte[] raw)
+    {
+        byte[] boxed = raw[..Shape.BoxSize];
+        boxed[Shape.BoxLevel] = raw[Shape.Level];
+        return boxed;
+    }
+
+    /// <summary>Adds what the game works out when a Pokemon leaves the PC.</summary>
+    private byte[] ForParty(byte[] boxed, GameBoyPokemon pokemon)
+    {
+        var raw = new byte[Shape.PartySize];
+        boxed.CopyTo(raw, 0);
+        raw[Shape.Level] = (byte)pokemon.Level;
+        AddStats(pokemon, raw);
+        return raw;
+    }
+
+    /// <summary>Works out a Pokemon's stats from the rest, and its HP if the PC does not keep that.</summary>
+    protected abstract void AddStats(GameBoyPokemon pokemon, Span<byte> raw);
+
+    /// <summary>The PC does not take Pokemon that hold mail.</summary>
+    protected virtual bool HoldsMail(uint pokemon) => false;
 
     /// <summary>Takes away any HP the given party members have been healed.</summary>
     public void KeepFainted(IReadOnlyCollection<string> keys)

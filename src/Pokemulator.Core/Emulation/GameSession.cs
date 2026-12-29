@@ -187,17 +187,23 @@ public sealed class GameSession : IDisposable
             return BoxMoveResult.NobodyLeft;
         var result = BoxMoveResult.Busy;
         string[] keys = [.. new[] { move.PartyKey, move.BoxedKey }.OfType<string>()];
-        bool done = TryChange(reader => (result = reader.TryMove(move)) == BoxMoveResult.Done, () => result != BoxMoveResult.Busy, keys);
-        return !done && result == BoxMoveResult.Done ? BoxMoveResult.Busy : result;
+        int? hp = Latest?.Party.FirstOrDefault(p => p.Key == move.PartyKey)?.Hp;
+        Synchronized(() => move = move with { Hp = move.BoxedKey is { } key ? Tracker?.Run?.Find(key)?.BoxedHp : null });
+        if (!TryChange(reader => (result = reader.TryMove(move)) == BoxMoveResult.Done, () => result != BoxMoveResult.Busy, keys))
+            return result == BoxMoveResult.Done ? BoxMoveResult.Busy : result;
+        if (move.PartyKey is not null && hp is not null)
+            Synchronized(() => Tracker?.OnBoxed(move.PartyKey, hp.Value));
+        return BoxMoveResult.Done;
     }
 
     private bool LeavesSomeoneToFight(BoxMove move)
     {
         if (move.PartyKey is null || Latest is not { } game || game.Party.Any(p => p.Key != move.PartyKey && !p.IsEgg && p.Hp > 0))
             return true;
-        // The game heals whoever leaves the PC, but the rules may take that away again.
-        return move.BoxedKey is not null && ReadSheet(move.BoxedKey) is { Pokemon.IsEgg: false }
-            && !(Tracker?.Run is { } run && run.Rules.Enforces(WatchedRules.DeadStayDead) && run.Find(move.BoxedKey) is { IsDead: true });
+        // Most games heal whoever leaves the PC, but the rules may take that away again.
+        return move.BoxedKey is not null && ReadSheet(move.BoxedKey) is { Pokemon.IsEgg: false } && !_reader!.IsFaintedInPc(move.BoxedKey)
+            && !(Tracker?.Run is { } run && run.Find(move.BoxedKey) is { } joining
+                && (joining.BoxedHp == 0 || (joining.IsDead && run.Rules.Enforces(WatchedRules.DeadStayDead))));
     }
 
     /// <summary>Whether the game has all the characters in a name.</summary>

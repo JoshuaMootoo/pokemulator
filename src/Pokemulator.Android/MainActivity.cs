@@ -710,6 +710,27 @@ public sealed class MainActivity : Activity
         ShowPaused(new AlertDialog.Builder(this).SetTitle("Party")!.SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
     }
 
+    private void ShowBoxes(BoxScreen screen)
+    {
+        var view = new BoxesView(this, screen);
+        view.Tapped += entry =>
+        {
+            IReadOnlyList<BoxScreen.Choice> choices = screen.ChoicesFor(entry);
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetTitle(entry.Text)!
+                .SetItems([.. choices.Select(c => c.Label)], (_, picked) =>
+                {
+                    if (screen.Do(choices[picked.Which]) is { } problem)
+                        Toast(problem);
+                    view.Show();
+                })!
+                .SetPositiveButton("Close", (_, _) => { })!;
+            if (!entry.IsEgg)
+                dialog.SetNegativeButton("Details", (_, _) => ShowPokemon(entry.Key));
+            ShowPaused(dialog);
+        };
+        ShowPaused(new AlertDialog.Builder(this).SetTitle("Boxes")!.SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
+    }
+
     private void ShowPokemon(PartyMember member)
     {
         if (member.IsEgg)
@@ -834,7 +855,11 @@ public sealed class MainActivity : Activity
         if (session.Tracker is not null)
             items.Insert(0, ("Nuzlocke rules", () => ShowRules("Nuzlocke rules")));
         if (session.Latest?.Party.Count > 0)
+        {
+            if (new BoxScreen(session) is { IsAvailable: true } boxes)
+                items.Insert(0, ("Boxes", () => ShowBoxes(boxes)));
             items.Insert(0, ("Party", ShowParty));
+        }
 
         ShowPaused(new AlertDialog.Builder(this)
             .SetTitle(_game!.Name)!

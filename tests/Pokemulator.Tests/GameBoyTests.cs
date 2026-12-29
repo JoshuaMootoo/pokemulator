@@ -118,6 +118,31 @@ public class GameBoyTests
     }
 
     [Fact]
+    public void Moves_pokemon_to_and_from_the_current_box()
+    {
+        (FakeGameBoy game, Gen2Layout layout) = Gen2Game("Pokemon Crystal");
+        game.SetParty(layout.Party, PokemonShape.Gen2, ("Scout", Sentret, 14, 9, 40), ("Tall", Furret, 15, 30, 45));
+        game.SetParty(layout.CurrentBox, PokemonShape.Gen2);
+        IGameReader reader = Gen2Reader.TryCreate(game)!;
+        string scout = reader.Read()!.Party[0].Key, tall = reader.Read()!.Party[1].Key;
+        int current = reader.ReadStorage().ToList().FindIndex(b => b.CanMove);
+
+        Assert.Equal(BoxMoveResult.OtherBox, reader.TryMove(new BoxMove(scout, null, current + 1)));
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(scout, null, current)));
+        Assert.Equal(["Tall"], reader.Read()!.Party.Select(p => p.Nickname));
+        Assert.Equal(("Scout", 14), reader.ReadStorage()[current].Slots[0] is { } boxed ? (boxed.Nickname, boxed.Level) : default);
+
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(tall, scout)));
+        Assert.Equal(["Scout"], reader.Read()!.Party.Select(p => p.Nickname));
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(null, tall)));
+        Assert.Equal(["Scout", "Tall"], reader.Read()!.Party.Select(p => p.Nickname));
+        Assert.Empty(reader.ReadBoxes());
+
+        game.Write(layout.Party.PokemonAt(0) + 1, [0x9E]);
+        Assert.Equal(BoxMoveResult.HoldsMail, reader.TryMove(new BoxMove(scout, null, current)));
+    }
+
+    [Fact]
     public void Notices_whether_a_wild_pokemon_was_caught()
     {
         (FakeGameBoy game, Gen2Layout layout) = Gen2Game("Pokemon Gold");

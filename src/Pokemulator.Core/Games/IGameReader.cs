@@ -41,6 +41,9 @@ public interface IGameReader
     /// </summary>
     BoxMoveResult TryMove(BoxMove move) => BoxMoveResult.Busy;
 
+    /// <summary>Whether a Pokemon in the PC has no HP. Only Gen 1 keeps that. The others heal whoever leaves the PC.</summary>
+    bool IsFaintedInPc(string key) => false;
+
     /// <summary>
     /// Everything the game stores of a Pokemon, or null while it is using it. This is for checking that a change went
     /// well, and empty for games where nothing can go wrong.

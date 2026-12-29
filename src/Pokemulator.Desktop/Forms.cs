@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -185,6 +187,59 @@ internal sealed class RulesForm : StackPanel
                 return true;
             }, IsMain: true), DialogButton.Cancel,
         ]);
+    }
+}
+
+/// <summary>The party and one PC box, to move Pokemon between them.</summary>
+internal sealed class BoxesForm : StackPanel
+{
+    private readonly BoxScreen _screen;
+
+    public BoxesForm(BoxScreen screen)
+    {
+        _screen = screen;
+        Spacing = 6;
+        Show();
+    }
+
+    public event Action<BoxScreen.Entry>? Clicked;
+
+    public void Show()
+    {
+        Children.Clear();
+        Children.Add(Ui.Label("Your party", 14, Ui.Good, bold: true));
+        Children.Add(Entries(_screen.Party));
+
+        Button previous = Turn("◀", "Previous box", -1), next = Turn("▶", "Next box", 1);
+        DockPanel.SetDock(previous, Dock.Left);
+        DockPanel.SetDock(next, Dock.Right);
+        TextBlock title = Ui.Label(_screen.Title, 14, Ui.Good, bold: true);
+        (title.HorizontalAlignment, title.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+        Children.Add(new DockPanel { Margin = new Thickness(0, 8, 0, 0), Children = { previous, next, title } });
+        if (_screen.Note is { } note)
+            Children.Add(Ui.Label(note, colour: Ui.Muted));
+        if (_screen.Boxed.Count == 0)
+            Children.Add(Ui.Label("This box is empty.", colour: Ui.Muted));
+        Children.Add(Entries(_screen.Boxed));
+    }
+
+    private Button Turn(string arrow, string description, int by)
+    {
+        Button button = Ui.Button(arrow, () =>
+        {
+            _screen.Turn(by);
+            Show();
+        });
+        ToolTip.SetTip(button, description);
+        AutomationProperties.SetName(button, description);
+        return button;
+    }
+
+    private UniformGrid Entries(IReadOnlyList<BoxScreen.Entry> entries)
+    {
+        var grid = new UniformGrid { Columns = 2, ColumnSpacing = 6, RowSpacing = 6 };
+        grid.Children.AddRange(entries.Select(e => Ui.Button(e.Text, () => Clicked?.Invoke(e), e.IsDead ? Ui.Bad : null)));
+        return grid;
     }
 }
 

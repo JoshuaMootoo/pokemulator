@@ -64,6 +64,9 @@ public sealed class TrackedPokemon
     /// <summary>Set when the player overrules a death, so the same 0 HP is not counted again.</summary>
     public bool DeathForgiven { get; set; }
 
+    /// <summary>The HP it had when the app put it in the PC, until it is back in the party. The games forget it.</summary>
+    public int? BoxedHp { get; set; }
+
     /// <summary>A missing nickname has already been pointed out.</summary>
     public bool NicknameReminded { get; set; }
 }

@@ -23,6 +23,8 @@ internal sealed class Gen1Reader : GameBoyReader
 
     protected override PokemonList CurrentBox => Layout.CurrentBox;
 
+    protected override int CurrentBoxNumber => Memory.ReadU8(Layout.BoxNumber) & 0x7F;
+
     protected override bool CanBeShiny => false;
 
     /// <summary>The current box is kept with the party. The rest are in the save, once the player has first changed box.</summary>
@@ -124,6 +126,26 @@ internal sealed class Gen1Reader : GameBoyReader
             Moves = ReadMoves(raw),
             NextMove = _tables.NextMove(pokemon.Species, pokemon.Level),
         };
+    }
+
+    public override bool IsFaintedInPc(string key)
+    {
+        List<GameBoyPokemon> box = ReadList(CurrentBox) ?? [];
+        int slot = box.FindIndex(p => p.Key == key);
+        return slot >= 0 && Memory.ReadU16(CurrentBox.PokemonAt(slot) + (uint)Shape.Hp) == 0;
+    }
+
+    /// <remarks>These games also keep HP and status in the PC, so nobody is healed there.</remarks>
+    protected override void AddStats(GameBoyPokemon pokemon, Span<byte> raw)
+    {
+        Span<byte> info = stackalloc byte[28];
+        Memory.Read(_tables.BaseStatsOf(pokemon.Species), info);
+        for (int stat = 0; stat < 5; stat++)
+        {
+            int trained = BinaryPrimitives.ReadUInt16BigEndian(raw[(Shape.StatExperience + stat * 2)..]);
+            BinaryPrimitives.WriteUInt16BigEndian(raw[(Shape.MaxHp + stat * 2)..],
+                (ushort)Formulas.Stat(stat == 0, info[1 + stat], Formulas.Dv(pokemon.Dvs, stat), trained, pokemon.Level));
+        }
     }
 
     private List<StatLine> ReadStats(GameBoyPokemon pokemon, ReadOnlySpan<byte> raw, ReadOnlySpan<byte> info, bool inParty)

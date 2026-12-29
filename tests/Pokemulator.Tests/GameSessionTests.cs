@@ -283,6 +283,23 @@ public sealed class GameSessionTests : IDisposable
     }
 
     [SkippableFact]
+    public void Does_not_heal_through_the_pc()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).SetHp(1000, 0, 7).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        string muddy = session.Latest!.Party[0].Key, biter = session.Latest.Party[1].Key;
+        RunFrames(session, 680);
+        Assert.Equal(7, session.Latest!.Party[0].Hp);
+        session.Tracker!.SetDead(biter, false);
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(biter, null)));
+        Assert.Equal(BoxMoveResult.NobodyLeft, session.TryMove(new BoxMove(muddy, biter)));
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(muddy, session.ReadStorage()[0].Slots[0]!.Key)));
+        Assert.Equal(BoxMoveResult.Done, session.TryMove(new BoxMove(null, muddy)));
+        Assert.Equal(7, session.Latest!.Party.Single(p => p.Key == muddy).Hp);
+    }
+
+    [SkippableFact]
     public void Does_not_leave_only_dead_pokemon_in_the_party()
     {
         RequireCore();

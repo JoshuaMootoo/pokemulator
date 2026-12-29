@@ -617,6 +617,27 @@ internal sealed class MainWindow : Window
         _tracker?.Update();
     }
 
+    private void ShowBoxes(BoxScreen screen)
+    {
+        var form = new BoxesForm(screen);
+        form.Clicked += entry =>
+        {
+            Action close = () => { };
+            StackPanel choices = Ui.Column(6, screen.ChoicesFor(entry).Select(choice => Ui.Button(choice.Label, () =>
+            {
+                close();
+                if (screen.Do(choice) is { } problem)
+                    Toast(problem);
+                form.Show();
+                _tracker?.Update();
+            })));
+            DialogButton[] buttons = entry.IsEgg ? [DialogButton.Close]
+                : [new DialogButton("Details", () => { ShowPokemon(entry.Key); return true; }), DialogButton.Close];
+            close = _dialogs.Show(entry.Text, choices, buttons, width: 380);
+        };
+        _dialogs.Show("Boxes", form, [DialogButton.Close], width: 560);
+    }
+
     private void ShowPokemon(string key)
     {
         if (_session is not { } session)
@@ -721,6 +742,8 @@ internal sealed class MainWindow : Window
             return;
         Action close = () => { };
         StackPanel items = Ui.Column(6);
+        if (session.Latest?.Party.Count > 0 && new BoxScreen(session) is { IsAvailable: true } boxes)
+            Add("Boxes", () => ShowBoxes(boxes));
         if (session.Tracker is not null)
         {
             Add("Nuzlocke rules", () => ShowRules("Nuzlocke rules", canCancel: true));

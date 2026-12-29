@@ -41,12 +41,15 @@ beside a game does the same without opening it, and the cog at the top sets the 
 
 | Rule | What the app does |
 |---|---|
-| Fainted Pokemon stay fainted | Healing one puts it back to 0 HP, unless it is the only Pokemon you have |
-| One catch per area | Poke Balls are refused after an area's first encounter. The duplicates and shiny clauses allow exceptions |
-| Level cap | No experience or Rare Candies at the level of the next gym leader's strongest Pokemon, read from your ROM |
-| No items in battle | Everything except Poke Balls is refused |
+| Fainted Pokemon stay fainted | Healing one puts it back to 0 HP, unless it is the only Pokemon you have. Up to generation 3 this also undoes a Revive during a battle |
+| Limit catches in each area | Poke Balls are refused once an area's encounters are used up. You choose how many count, and whether duplicates and shinies do |
+| Level cap | No experience or Rare Candies at the level of the next gym leader's strongest Pokemon, read from your ROM. You can move it up or down, or set your own level for each boss |
+| No items in battle | Everything except Poke Balls is refused, or only healing, or only X items, in every battle or just against trainers |
 | Set mode | The game's battle style option is kept on Set |
 | Nickname everything, no gifts | Recorded as rule breaks, not blocked |
+
+The first three can also just warn you: the app then records a break instead of preventing it. You can save a set of rules as a
+preset to use again, and write down rules of your own that the app cannot check. They are shown in the tracker's history.
 
 After the eighth badge the cap is the last Elite Four member's strongest Pokemon, then the Champion's once the League has
 begun. The rules work by changing a few instructions in the running game. The ROM file is never changed. If a copy of a
@@ -90,6 +93,9 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.
+- **Boxes:** Menu > Boxes moves Pokemon between your party and the PC while you are free to walk. A Pokemon keeps the HP it had.
+  It works in the games up to generation 3, but not in Unbound. In generations 1 and 2 only the game's current box can be
+  changed. Save in the game to keep the change in its save file.
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 

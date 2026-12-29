@@ -24,6 +24,8 @@ internal sealed class Gen2Reader : GameBoyReader
     /// <summary>Kept in the save memory, but always up to date.</summary>
     protected override PokemonList CurrentBox => Layout.CurrentBox;
 
+    protected override int CurrentBoxNumber => Memory.ReadU8(Layout.BoxNumber) & 0xF;
+
     protected override bool CanBeShiny => true;
 
     protected override IEnumerable<PokemonList> Boxes
@@ -33,7 +35,7 @@ internal sealed class Gen2Reader : GameBoyReader
             const int perBank = 7, boxes = 14;
             const uint firstBank = 2, saveMemory = 0xA000, boxSize = 0x450;
             yield return CurrentBox;
-            int current = Memory.ReadU8(Layout.BoxNumber) & 0xF;
+            int current = CurrentBoxNumber;
             for (int box = 0; box < boxes; box++)
             {
                 // The current box has an out of date copy among the others.
@@ -166,6 +168,23 @@ internal sealed class Gen2Reader : GameBoyReader
             return null;
         return level == hatched ? $"Hatched at {Data.AreaName(place)}" : $"Met at {Data.AreaName(place)}, level {level}";
     }
+
+    protected override void AddStats(GameBoyPokemon pokemon, Span<byte> raw)
+    {
+        const int special = 4;
+        Span<byte> info = stackalloc byte[24];
+        Memory.Read(_tables.BaseStatsOf(pokemon.Species), info);
+        for (int stat = 0; stat < 6; stat++)
+        {
+            int shared = Math.Min(stat, special), trained = BinaryPrimitives.ReadUInt16BigEndian(raw[(Shape.StatExperience + shared * 2)..]);
+            BinaryPrimitives.WriteUInt16BigEndian(raw[(Shape.MaxHp + stat * 2)..],
+                (ushort)Formulas.Stat(stat == 0, info[1 + stat], Formulas.Dv(pokemon.Dvs, shared), trained, pokemon.Level));
+        }
+        if (!pokemon.IsEgg)
+            raw.Slice(Shape.MaxHp, 2).CopyTo(raw[Shape.Hp..]);
+    }
+
+    protected override bool HoldsMail(uint pokemon) => Memory.ReadU8(pokemon + 1) is 0x9E or 0xB5 or (>= 0xB8 and <= 0xBD);
 
     private List<StatLine> ReadStats(GameBoyPokemon pokemon, ReadOnlySpan<byte> raw, ReadOnlySpan<byte> info, bool inParty)
     {

@@ -70,6 +70,16 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         SaveIfChanged();
     }
 
+    /// <summary>Call after the app puts a Pokemon in the PC, so that taking it out again does not heal it.</summary>
+    public void OnBoxed(string key, int hp)
+    {
+        if (Run?.Find(key) is not { } pokemon)
+            return;
+        pokemon.BoxedHp = hp;
+        _changed = true;
+        SaveIfChanged();
+    }
+
     /// <summary>Frees an area so its next wild Pokemon counts as the first encounter.</summary>
     public void ClearEncounter(int area)
     {
@@ -454,6 +464,11 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             if (Run!.Find(member.Key) is { } known)
             {
+                if (known.BoxedHp is not null)
+                {
+                    known.BoxedHp = null;
+                    _changed = true;
+                }
                 if (game.PlayerIsFree) // Gifts are named in the conversation that hands them over.
                     RemindAboutNickname(known, member);
                 if ((known.Species, known.Level, known.Nickname) == (member.Species, member.Level, member.Nickname))

@@ -9,6 +9,7 @@ namespace Pokemulator.Core.Gen3;
 public sealed class GameReader : IGameReader
 {
     private const int PartySlots = 6;
+    private const uint HpOffset = 86;
 
     private readonly IGameMemory _memory;
     private readonly GameLayout _layout;
@@ -184,6 +185,8 @@ public sealed class GameReader : IGameReader
             if (FindInBoxes(move.BoxedKey, boxed) is not { } found || !SheetReader.TryAddPartyData(_memory, _layout, Data, boxed, joining))
                 return BoxMoveResult.Gone;
             boxPlace = found;
+            if (move.Hp is { } hp && hp < BinaryPrimitives.ReadUInt16LittleEndian(joining[(int)HpOffset..]))
+                BinaryPrimitives.WriteUInt16LittleEndian(joining[(int)HpOffset..], (ushort)hp);
         }
         else if (BoxSlots().Skip(move.Box * Tables.SlotsPerBox).Take(Tables.SlotsPerBox).FirstOrDefault(IsFree) is not 0 and var free)
         {
@@ -332,12 +335,11 @@ public sealed class GameReader : IGameReader
     /// <summary>Takes away any HP the given party members have been healed.</summary>
     internal void KeepFainted(IReadOnlyCollection<string> keys)
     {
-        const uint hpOffset = 86;
         Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
         foreach (string key in keys)
         {
-            if (FindInParty(key, data) is { } address && BinaryPrimitives.ReadUInt16LittleEndian(data[(int)hpOffset..]) != 0)
-                _memory.Write(address + hpOffset, [0, 0]);
+            if (FindInParty(key, data) is { } address && BinaryPrimitives.ReadUInt16LittleEndian(data[(int)HpOffset..]) != 0)
+                _memory.Write(address + HpOffset, [0, 0]);
         }
     }
 

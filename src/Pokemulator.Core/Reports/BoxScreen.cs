@@ -1,0 +1,101 @@
+using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
+
+namespace Pokemulator.Core.Reports;
+
+/// <summary>What the boxes screen shows, and what can be done with each Pokemon on it.</summary>
+public sealed class BoxScreen
+{
+    private const int PartySlots = 6;
+
+    private readonly GameSession _session;
+    private IReadOnlyList<PcBox> _boxes = [];
+
+    public BoxScreen(GameSession session)
+    {
+        _session = session;
+        Refresh();
+        Selected = Math.Max(0, _boxes.ToList().FindIndex(b => b.CanMove));
+    }
+
+    /// <summary>One Pokemon, in the party or a box.</summary>
+    public sealed record Entry(string Key, string Name, int Level, bool IsDead, bool IsEgg, bool InParty)
+    {
+        public string Text => IsEgg ? Name : $"{Name}  ·  {(IsDead ? "dead" : $"level {Level}")}";
+    }
+
+    /// <summary>Something the player can choose to do.</summary>
+    public sealed record Choice(string Label, BoxMove Move);
+
+    /// <summary>False in games where the app cannot move Pokemon to and from the PC.</summary>
+    public bool IsAvailable => _boxes.Count > 0;
+
+    public int Selected { get; private set; }
+
+    public IReadOnlyList<Entry> Party { get; private set; } = [];
+
+    public IReadOnlyList<Entry> Boxed { get; private set; } = [];
+
+    public string Title => $"{_boxes[Selected].Name}  ·  {Boxed.Count} of {_boxes[Selected].Slots.Count}";
+
+    /// <summary>Why nothing can be moved in or out of this box, or null.</summary>
+    public string? Note => _boxes[Selected].CanMove ? null
+        : "You can only look in this box. This game needs a box to be the current one before Pokemon can move, and changing that saves the game, so do it at a PC.";
+
+    /// <summary>Shows the next box, or the one before it, going round at the ends.</summary>
+    public void Turn(int by)
+    {
+        Selected = (Selected + by + _boxes.Count) % _boxes.Count;
+        Refresh();
+    }
+
+    public void Refresh()
+    {
+        _boxes = _session.ReadStorage();
+        Selected = Math.Clamp(Selected, 0, Math.Max(0, _boxes.Count - 1));
+        Party = [.. PartyMember.ReadAll(_session).Select(p => new Entry(p.Key, p.Name, p.Level, p.IsDead, p.IsEgg, InParty: true))];
+        List<Entry> boxed = [];
+        if (IsAvailable)
+        {
+            _session.Synchronized(() => boxed.AddRange(_boxes[Selected].Slots.OfType<Pokemon>().Select(p =>
+                new Entry(p.Key, p.IsEgg ? "Egg" : p.Nickname, p.Level, _session.Tracker?.Run?.Find(p.Key)?.IsDead ?? false, p.IsEgg, InParty: false))));
+        }
+        Boxed = boxed;
+    }
+
+    public IReadOnlyList<Choice> ChoicesFor(Entry entry)
+    {
+        PcBox box = _boxes[Selected];
+        if (!box.CanMove)
+            return [];
+        var choices = new List<Choice>();
+        if (entry.InParty)
+        {
+            if (Boxed.Count < box.Slots.Count)
+                choices.Add(new Choice($"Put in {box.Name}", new BoxMove(entry.Key, null, Selected)));
+            return choices;
+        }
+        if (Party.Count < PartySlots)
+            choices.Add(new Choice("Take into your party", new BoxMove(null, entry.Key)));
+        choices.AddRange(Party.Select(p => new Choice($"Swap with {p.Text}", new BoxMove(p.Key, entry.Key))));
+        return choices;
+    }
+
+    /// <summary>Returns what went wrong, or null.</summary>
+    public string? Do(Choice choice)
+    {
+        BoxMoveResult result = _session.TryMove(choice.Move);
+        Refresh();
+        return result switch
+        {
+            BoxMoveResult.Done => null,
+            BoxMoveResult.NobodyLeft => "That would leave nobody in your party who can fight.",
+            BoxMoveResult.HoldsMail => "Take its mail off first. The PC does not take Pokemon that hold mail.",
+            BoxMoveResult.PartyFull => "Your party is full.",
+            BoxMoveResult.BoxFull => "That box is full.",
+            BoxMoveResult.OtherBox => "Pokemon can only move in and out of the game's current box.",
+            BoxMoveResult.Gone => "That Pokemon has moved.",
+            _ => "You can only move Pokemon while you are free to walk around.",
+        };
+    }
+}
