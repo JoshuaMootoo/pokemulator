@@ -132,7 +132,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         NuzlockeRules rules = run.Rules;
         bool isWild = game.InBattle && (game.BattleTypes & BattleTypes.NotWild) == 0;
         // With nobody left alive the game needs someone to stand up, or it cannot carry on.
-        bool someoneIsAlive = game.Party.Any(p => !p.IsEgg && run.Find(p.Key) is not { IsDead: true });
+        bool IsDead(Pokemon member) => run.Find(member.Key) is { IsDead: true };
+        bool keepDead = rules.DeadStayDead && rules.Enforces(WatchedRules.DeadStayDead) && game.Party.Any(p => !p.IsEgg && !IsDead(p));
         return new Restrictions
         {
             LevelCap = rules.Enforces(WatchedRules.LevelCap) && CurrentCap(game) is { } cap ? cap.TopLevel : 100,
@@ -140,8 +141,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             BlockBattleItems = rules.NoBattleItems && !(rules.ItemsInWildBattles && isWild),
             BlockedItems = rules.RefusedItems,
             ForceSetMode = rules.SetMode,
-            KeepFainted = rules.DeadStayDead && rules.Enforces(WatchedRules.DeadStayDead) && someoneIsAlive
-                ? [.. game.Party.Where(p => p.Hp > 0 && run.Find(p.Key) is { IsDead: true }).Select(p => p.Key)] : [],
+            KeepFainted = keepDead ? [.. game.Party.Where(p => p.Hp > 0 && IsDead(p)).Select(p => p.Key)] : [],
+            RefuseRevival = keepDead && game.Party.Any(IsDead) && game.Party.All(p => p.Hp > 0 || p.IsEgg || IsDead(p)),
         };
     }
 

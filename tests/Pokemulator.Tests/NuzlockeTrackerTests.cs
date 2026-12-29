@@ -361,6 +361,25 @@ public sealed class NuzlockeTrackerTests : IDisposable
     }
 
     [Fact]
+    public void Revives_are_refused_only_while_everyone_who_fainted_is_dead()
+    {
+        Begin();
+        Gen3Pokemon other = Pokemon(400, Pikachu, "Sparky");
+        Gen3Pokemon third = Pokemon(401, Zigzagoon, "ZIGZAGOON");
+        Assert.False(Refused(_starter, other));
+        _tracker.SetDead(_starter.Key, true);
+        Assert.True(Refused(_starter with { Hp = 0 }, other));
+        Assert.True(Refused(_starter, other));
+        Assert.False(Refused(_starter with { Hp = 0 }, other with { Hp = 0 }, third));
+        Assert.False(Refused(_starter with { Hp = 0 }));
+        Assert.False(Refused(other, third));
+        _tracker.SetRules(new NuzlockeRules { OnlyWarn = WatchedRules.DeadStayDead });
+        Assert.False(Refused(_starter with { Hp = 0 }, other));
+
+        bool Refused(params Gen3Pokemon[] party) => _tracker.RestrictionsFor(Walking(Route101, party)).RefuseRevival;
+    }
+
+    [Fact]
     public void Rules_picked_beforehand_apply_to_the_next_run_only()
     {
         Assert.True(_tracker.NeedsRules);

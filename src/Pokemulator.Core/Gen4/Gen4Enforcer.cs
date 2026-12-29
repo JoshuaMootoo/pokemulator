@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Nds;
@@ -18,8 +19,23 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
     private const int MaxLevel = 100;
     private const ushort DoNothing = 0x46C0; // mov r8, r8
 
+    private const int IfEqual = 0, IfNotEqual = 1;
+
+    // Where the function that fills the battle bag asks which kinds an item is, after checking that there is one.
+    private static readonly CodePattern AskPockets = new(0x8828 /* ldrh r0, [r5] */, 0x2800, CodePattern.Branch(IfEqual),
+        0x8869 /* ldrh r1, [r5, #2] */, 0x2900, CodePattern.Branch(IfEqual), 0x6822, 0x210D /* movs r1, #pockets */, 0x68D2,
+        CodePattern.Call, CodePattern.CallEnd, 0x1C07 /* adds r7, r0, #0 */);
+
+    // An item that revives, but not by raising the level, only works on a Pokemon with no HP.
+    private static readonly CodePattern CheckFainted = new(0x2119 /* movs r1, #raises level */, CodePattern.Call, CodePattern.CallEnd,
+        0x2800, CodePattern.Branch(IfNotEqual), 0x2D00 /* cmp r5, #0 */, CodePattern.Branch(IfNotEqual));
+
+    // Battles have their own copy of that rule. The number for HP differs by one between the games.
+    private static readonly CodePattern CheckFaintedInBattle = new(new(0x21A2 /* movs r1, #hp */, 0xFFFE), 0x2200, CodePattern.Call, CodePattern.CallEnd,
+        0x2800, CodePattern.Branch(IfNotEqual), 0x2001, 0x9008 /* str r0, [sp, #0x20] */);
+
     private readonly Gen4Reader _reader;
-    private readonly LoadedCode? _gainExperience, _shouldLevelUp, _useBattleItem, _fillBattleBag;
+    private readonly LoadedCode? _gainExperience, _shouldLevelUp, _useBattleItem, _fillBattleBag, _revive, _reviveInBattle;
     private readonly LoadedCode[] _useItem;
 
     public Gen4Enforcer(IGameMemory memory, Gen4Reader reader, NdsRom rom)
@@ -33,7 +49,13 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         CanCapLevels = _gainExperience is not null && _shouldLevelUp is not null && _useItem.Length == items.Length;
 
         _useBattleItem = Find(layout.UseBattleItem, FindStorageChecks);
-        _fillBattleBag = Find(layout.FillBattleBag, FindPocketCount);
+        _fillBattleBag = Find(layout.FillBattleBag, code => AskPockets.FindOnce(code) is { } at ? [at + 1, at + AskPockets.Length - 1] : null);
+        _revive = Find(layout.UseItem[0], code => CheckFainted.FindOnce(code) is { } at ? [at + CheckFainted.Length - 1] : null);
+        if (layout.GainExperience.Overlay is { } battleOverlay)
+        {
+            (uint address, byte[] code) = rom.ReadOverlay(battleOverlay);
+            _reviveInBattle = CheckFaintedInBattle.Load(memory, address, MemoryMarshal.Cast<byte, ushort>(code), 5);
+        }
 
         LoadedCode? Find(GameFunction function, Func<ushort[], List<int>?> search)
         {
@@ -57,7 +79,6 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
         .. CanBlockPokeBalls ? Array.Empty<string>() : ["one catch per area"],
         .. CanBlockBattleItems ? Array.Empty<string>() : ["no items in battle"],
-        "refusing only some items",
     ];
 
     public void Apply(Restrictions wanted, GameSnapshot game)
@@ -75,16 +96,22 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         // The checks for a full party and full PC no longer get skipped over, so the game says there is no room.
         _useBattleItem?.Set(wanted.BlockPokeBalls, (_, _) => DoNothing);
 
-        // Only the first of the bag's five kinds of battle item goes in, which is the Poke Balls.
-        bool noItems = CanBlockBattleItems && wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All;
-        _fillBattleBag?.Set(noItems, (_, code) => WithNumber(code, 1));
-        if (noItems && game.InBattle)
-            _reader.ForgetLastItem();
+        // An empty place in the bag has no item and none of it. Checking for one of the two leaves room to narrow down the kinds.
+        BattlePockets allowed = CanBlockBattleItems ? wanted.AllowedPockets() : BattlePockets.All;
+        _fillBattleBag?.Set(allowed != BattlePockets.All, (place, _) => place == 0
+            ? (ushort)(0x2700 | (int)allowed)  // movs r7, #allowed
+            : (ushort)0x4007);                 // ands r7, r0
+        if (allowed != BattlePockets.All && game.InBattle)
+            _reader.ForgetLastItem(allowed);
+
+        // The game says it will not have any effect, and the item is not used up.
+        _revive?.Set(wanted.RefuseRevival, (_, code) => CodePattern.Always(code));
+        _reviveInBattle?.Set(wanted.RefuseRevival, (_, code) => CodePattern.Always(code));
 
         if (wanted.ForceSetMode)
             _reader.UseSetMode();
-        if (game.PlayerIsFree)
-            _reader.KeepFainted(wanted.KeepFainted);
+        if (game.PlayerIsFree || game.InBattle)
+            _reader.KeepFainted(wanted.KeepFainted, game.InBattle);
     }
 
     private static ushort WithNumber(ushort instruction, byte number) => (ushort)((instruction & 0xFF00) | number);
@@ -126,12 +153,5 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
             return null;
         int party = Array.FindLastIndex(code, full[0], Math.Min(reach, full[0]), c => Compares(c, partySize));
         return party >= 0 && code[party + 1] >> 8 == 0xD1 ? [party + 1, full[0] + 1] : null;
-    }
-
-    private static List<int>? FindPocketCount(ushort[] code)
-    {
-        const int pockets = 5;
-        int check = Array.FindIndex(code, c => Compares(c, pockets));
-        return check >= 0 && check + 1 < code.Length && code[check + 1] >> 12 == 0xD ? [check] : null;
     }
 }

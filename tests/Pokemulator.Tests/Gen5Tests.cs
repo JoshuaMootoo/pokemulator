@@ -162,6 +162,41 @@ public class Gen5Tests
         Assert.Equal(-1, pattern.FindIn(code, 2));
     }
 
+    [Fact]
+    public void Finds_code_only_when_it_is_there_once()
+    {
+        var pattern = new CodePattern(0x2800, CodePattern.Branch(1));
+        Assert.Equal(1, pattern.FindOnce([0x2100, 0x2800, 0xD105]));
+        Assert.Null(pattern.FindOnce([0x2800, 0xD105, 0x2800, 0xD106]));
+        Assert.Null(pattern.FindOnce([0x2800, 0xD005]));
+    }
+
+    [Fact]
+    public void Changes_code_only_while_it_is_loaded_and_puts_it_back()
+    {
+        const int start = 0x100;
+        var memory = new Memory();
+        var pattern = new CodePattern(0x2800, CodePattern.Branch(1), 0x2001);
+        LoadedCode code = pattern.Load(memory, start, [0x2100, 0x2800, 0xD105, 0x2001], 1)!;
+
+        code.Set(true, (_, was) => CodePattern.Always(was));
+        Assert.Equal(0, memory.ReadU16(start + 4));
+
+        memory.Write(start + 2, [0x00, 0x28, 0x05, 0xD1, 0x01, 0x20]);
+        code.Set(true, (_, was) => CodePattern.Always(was));
+        Assert.Equal(0xE005, memory.ReadU16(start + 4));
+        code.Set(false, (_, was) => CodePattern.Always(was));
+        Assert.Equal(0xD105, memory.ReadU16(start + 4));
+    }
+
+    [Theory]
+    [InlineData(false, ItemKinds.All, BattlePockets.All)]
+    [InlineData(true, ItemKinds.All, BattlePockets.PokeBalls)]
+    [InlineData(true, ItemKinds.Healing, BattlePockets.PokeBalls | BattlePockets.Boosters)]
+    [InlineData(true, ItemKinds.Boosters, BattlePockets.PokeBalls | BattlePockets.Healing)]
+    internal void Poke_balls_always_stay_in_the_battle_bag(bool block, ItemKinds kinds, BattlePockets allowed) =>
+        Assert.Equal(allowed, new Restrictions { BlockBattleItems = block, BlockedItems = kinds }.AllowedPockets());
+
     /// <summary>Reads a real copy, for checking addresses. Uses the same settings as the Gen 4 one.</summary>
     [SkippableFact]
     public void Reads_a_real_copy()
@@ -181,6 +216,14 @@ public class Gen5Tests
         Assert.All(data.BossesByDifficulty, bosses => Assert.Equal(9, bosses.Count));
         Assert.All(data.BossesByDifficulty.SelectMany(b => b), b => Assert.InRange(b.TopLevel, 5, 99));
         Assert.True(data.Encounters.Count > 40);
+    }
+
+    private sealed class Memory : IGameMemory
+    {
+        private readonly byte[] _bytes = new byte[0x200];
+
+        public void Read(uint address, Span<byte> destination) => _bytes.AsSpan((int)address, destination.Length).CopyTo(destination);
+        public void Write(uint address, ReadOnlySpan<byte> data) => data.CopyTo(_bytes.AsSpan((int)address));
     }
 
     private sealed class NoMemory : IGameMemory

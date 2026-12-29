@@ -26,6 +26,9 @@ public sealed record Restrictions
 
     /// <summary>Party members to keep at 0 HP. In a battle too, or a Revive would bring them back until it ends.</summary>
     public IReadOnlyCollection<string> KeepFainted { get; init; } = [];
+
+    /// <summary>Whether nobody in the party may be revived, because everyone who fainted is dead.</summary>
+    public bool RefuseRevival { get; init; }
 }
 
 /// <summary>Makes the running game refuse what the rules do not allow.</summary>

@@ -193,33 +193,57 @@ internal sealed class Gen4Reader : IGameReader
     }
 
     /// <summary>Takes away any HP the given party members have been healed.</summary>
-    internal void KeepFainted(IReadOnlyCollection<string> keys)
+    /// <param name="inBattle">A battle has a party of its own, and those who are out are left alone.</param>
+    internal void KeepFainted(IReadOnlyCollection<string> keys, bool inBattle)
     {
-        Span<byte> data = stackalloc byte[Gen4Pokemon.PartySize];
-        foreach (string key in keys)
+        if (keys.Count == 0)
+            return;
+        Battle? battle = inBattle && OpenApplication() is { } application ? ReadBattle(application) : null;
+        if (inBattle && (battle is null || (battle.Types & BattleTypes.Exhibition) != 0))
+            return;
+        if (battle?.Party is not { } party)
         {
-            if (Find(key) is not { InParty: true } found)
+            if (Follow(_layout.SaveData) is not { } save || FindPart(save, _layout.PartyPart) is not { } own)
+                return;
+            party = own;
+        }
+
+        Span<byte> data = stackalloc byte[Gen4Pokemon.PartySize];
+        for (int slot = 0; slot < PartySlots; slot++)
+        {
+            if (battle?.SlotsOut.Contains(slot) == true || ReadPartyMember(party, slot) is not { } member || !keys.Contains(member.Key))
                 continue;
-            _memory.Read(found.Address, data);
+            uint address = party + PartyStart + (uint)(slot * Gen4Pokemon.PartySize);
+            _memory.Read(address, data);
             if (PokemonCipher.FaintedHp(data) is { } fainted)
-                _memory.Write(found.Address + PokemonCipher.HpOffset, [(byte)fainted, (byte)(fainted >> 8)]);
+                _memory.Write(address + PokemonCipher.HpOffset, [(byte)fainted, (byte)(fainted >> 8)]);
         }
     }
 
-    /// <summary>Clears the bag's shortcut to the item used last, unless it is a Poke Ball. It is a way around an empty bag.</summary>
-    internal void ForgetLastItem()
+    /// <summary>Clears the bag's shortcut to the item used last, if that is not allowed. It is a way around the bag.</summary>
+    internal void ForgetLastItem(BattlePockets allowed)
     {
-        const uint applicationOffset = 4, system = 0x1C, bagOffset = 0x5C, lastItem = 0x1E, lastPocket = 0x20;
-        const ushort pokeBalls = 2;
-        if (Follow(_layout.FieldSystem) is not { } field || Follow(field) is not { } manager
-            || Follow(manager + applicationOffset) is not { } application || ReadBattle(application) is null
+        const uint system = 0x1C, bagOffset = 0x5C, lastItem = 0x1E, lastPocket = 0x20;
+        if (OpenApplication() is not { } application || ReadBattle(application) is null
             || Follow(application + system) is not { } battle || Follow(battle + bagOffset) is not { } bag)
             return;
-        if (_memory.ReadU16(bag + lastItem) != 0 && _memory.ReadU16(bag + lastPocket) != pokeBalls)
+        // These are the four buttons of the bag.
+        BattlePockets pocket = _memory.ReadU16(bag + lastPocket) switch
+        {
+            2 => BattlePockets.PokeBalls,
+            3 => BattlePockets.Boosters,
+            _ => BattlePockets.Healing,
+        };
+        if (_memory.ReadU16(bag + lastItem) != 0 && (pocket & allowed) == 0)
             _memory.Write(bag + lastItem, [0, 0, 0, 0]);
     }
 
-    private sealed record Battle(BattleTypes Types, BattleOutcome Outcome, uint Party, Pokemon? Enemy, Pokemon? OtherEnemy);
+    /// <summary>What is open on top of the map, such as a battle.</summary>
+    private uint? OpenApplication() =>
+        Follow(_layout.FieldSystem) is { } field && Follow(field) is { } manager ? Follow(manager + 4) : null;
+
+    /// <param name="SlotsOut">Places in the party of the player's Pokemon that are out.</param>
+    private sealed record Battle(BattleTypes Types, BattleOutcome Outcome, uint Party, IReadOnlyList<int> SlotsOut, Pokemon? Enemy, Pokemon? OtherEnemy);
 
     /// <summary>Returns null unless the battle itself is running, because the game sets it up and clears it away in steps.</summary>
     private Battle? ReadBattle(uint application)
@@ -237,15 +261,19 @@ internal sealed class Gen4Reader : IGameReader
             return null;
 
         const uint selectedSlots = 0x219C;
-        int slot = Follow(battle + context) is { } details ? _memory.ReadU8(details + selectedSlots + 1) : 0;
+        uint? details = Follow(battle + context);
+        int SlotOf(uint fighter) => details is { } found ? _memory.ReadU8(found + selectedSlots + fighter) : 0;
+        int slot = SlotOf(1);
         Pokemon? enemy = ReadPartyMember(enemies, slot) ?? ReadPartyMember(enemies, 0);
 
-        const uint twoTeams = 8, partner = 0x40, trainer = 1;
+        const uint twoOut = 2, twoTeams = 8, partner = 0x40, trainer = 1;
+        bool hasTwoOut = (kind & twoOut) != 0 && (kind & (twoTeams | partner)) == 0;
+        int[] slotsOut = hasTwoOut ? [SlotOf(0), SlotOf(2)] : [SlotOf(0)];
         bool hasSecondTeam = (kind & (twoTeams | partner)) != 0 && (kind & trainer) == 0;
         Pokemon? other = hasSecondTeam && Follow(battle + parties + 12) is { } more ? ReadPartyMember(more, 0) : null;
 
         bool isFirst = (_memory.ReadU32(battle + _layout.BattleStatus) & 1) != 0;
-        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + _layout.BattleResult)), party, enemy, other);
+        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + _layout.BattleResult)), party, slotsOut, enemy, other);
     }
 
     private static BattleTypes TypesOf(uint kind, bool isFirst) =>

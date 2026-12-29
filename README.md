@@ -41,7 +41,7 @@ beside a game does the same without opening it, and the cog at the top sets the 
 
 | Rule | What the app does |
 |---|---|
-| Fainted Pokemon stay fainted | Healing one puts it back to 0 HP, unless it is the only Pokemon you have. Up to generation 3 this also undoes a Revive during a battle |
+| Fainted Pokemon stay fainted | Healing one puts it back to 0 HP, unless it is the only Pokemon you have. This covers Revives during a battle too |
 | Limit catches in each area | Poke Balls are refused once an area's encounters are used up. You choose how many count, and whether duplicates and shinies do |
 | Level cap | No experience or Rare Candies at the level of the next gym leader's strongest Pokemon, read from your ROM. You can move it up or down, or set your own level for each boss |
 | No items in battle | Everything except Poke Balls is refused, or only healing, or only X items, in every battle or just against trainers |
@@ -65,18 +65,19 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 
 - The encounter list separates morning, night, swarms, the Poke Radar and honey trees. "Walking" is what the day has.
   Pokemon that need a Game Boy Advance game in the DS are left out.
-- With no items in battle, everything but Poke Balls is missing from the bag during a battle.
+- Items your rules refuse are missing from the bag during a battle. Poke Dolls and the like count as X items.
 - Safari Balls are not refused, though a second catch in the Great Marsh or Safari Zone is recorded as a rule break.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 - In HeartGold and SoulSilver, Kanto's gym leaders and Red follow the League. The level cap never goes down.
 
 ### Black, White, Black 2 and White 2
 
+- A Revive on a dead Pokemon does nothing in battle and is not used up, but it costs you the turn.
 - The League counts as one boss, because you fight it in one go. The level cap is the highest level in it.
 - In Black 2 and White 2, the level cap follows Easy, Normal and Challenge Mode.
 - The encounter list says when a Pokemon is only there in some seasons. In Black 2 and White 2 it has the hidden grottoes,
   but not the trades with Yancy and Curtis.
-- With no items in battle, everything but Poke Balls is missing from the bag during a battle.
+- Items your rules refuse are missing from the bag during a battle. Poke Dolls and the like count as X items.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 
 ### Pokemon Unbound

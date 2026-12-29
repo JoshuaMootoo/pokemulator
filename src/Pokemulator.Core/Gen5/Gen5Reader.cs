@@ -225,14 +225,14 @@ internal sealed class Gen5Reader : IGameReader
         }
     }
 
-    /// <summary>Clears the bag's shortcut to the item used last, unless it is a Poke Ball. It is a way around an empty bag.</summary>
-    internal void ForgetLastItem()
+    /// <summary>Clears the bag's shortcut to the item used last, if that is not allowed. It is a way around the bag.</summary>
+    internal void ForgetLastItem(Func<int, bool> isRefused)
     {
         if (Follow(_layout.GameSystem) is not { } system || Follow(system + PlayerData) is not { } data || Follow(data + LastItems) is not { } items)
             return;
         uint last = items + _layout.LastItem;
         ushort used = _memory.ReadU16(last);
-        if (used != 0 && !IsPokeBall(used))
+        if (used != 0 && isRefused(used))
             _memory.Write(last, [0, 0, 0, 0]);
     }
 
