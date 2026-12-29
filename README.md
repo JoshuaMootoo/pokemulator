@@ -36,7 +36,8 @@ included, is read from your ROM.
 
 ## Choosing rules
 
-You pick the rules before a run starts, and can change them later from Menu > Nuzlocke rules.
+You pick the rules before a run starts, and can change them later from Menu > Nuzlocke rules. On the first screen, the cog
+beside a game does the same without opening it, and the cog at the top sets the rules new runs start with.
 
 | Rule | What the app does |
 |---|---|
@@ -85,6 +86,7 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 
 ## Playing
 
+- **Your games:** sort them by name, last played, game or generation.
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.

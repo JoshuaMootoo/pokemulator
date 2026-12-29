@@ -328,14 +328,36 @@ public sealed class MainActivity : Activity
         var list = new LinearLayout(this) { Orientation = Orientation.Vertical };
         list.SetPadding(pad, pad, pad, pad);
         list.SetFitsSystemWindows(true);
-        list.AddView(Ui.Label(this, "Pokemulator", 26, bold: true));
+        var header = new LinearLayout(this);
+        header.SetGravity(GravityFlags.CenterVertical);
+        header.AddView(Ui.Label(this, "Pokemulator", 26, bold: true), Ui.Linear(0, Ui.Wrap, 1));
+        header.AddView(Ui.SettingsButton(this, "Default rules", ShowDefaultRules), Ui.Linear(this.Dp(48), this.Dp(48)));
+        list.AddView(header);
 
         IReadOnlyList<Game> games = _library.Games;
         list.AddView(Ui.Label(this, games.Count == 0
-                ? "Add your own copy of a Pokemon game to start: Red, Blue, Yellow, Gold, Silver, Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen, in English. Randomised copies and Pokemon Unbound work too. DS games play, but are not tracked yet."
+                ? "Add your own copy of a Pokemon game to start. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies and Pokemon Unbound work too."
                 : "Choose a game", 15, Ui.Muted), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
-        foreach (Game game in games)
-            list.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
+        if (games.Count > 1)
+            list.AddView(Ui.Button(this, $"Sort by: {GameOrders.All.First(o => o.Order == _preferences.Order).Label}", ChooseOrder),
+                Ui.Linear(Ui.Wrap, this.Dp(40), 0, this.Dp(4)));
+        foreach (GameGroup group in games.Arrange(_preferences.Order))
+        {
+            if (group.Heading is { } heading)
+                list.AddView(Ui.Label(this, heading, 14, Ui.Good, bold: true), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(6)));
+            foreach (Game game in group.Games)
+            {
+                var row = new LinearLayout(this);
+                row.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(0, Ui.Fill, 1));
+                if (game.IsTracked)
+                {
+                    LinearLayout.LayoutParams beside = Ui.Linear(this.Dp(56), Ui.Fill);
+                    beside.LeftMargin = this.Dp(6);
+                    row.AddView(Ui.SettingsButton(this, $"Rules for {game.Name}", () => ShowRulesFor(game)), beside);
+                }
+                list.AddView(row, Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
+            }
+        }
 
         Button add = Ui.Button(this, "Add a game", () => PickFile(PickRom));
         add.SetTextColor(Ui.Good);
@@ -356,6 +378,33 @@ public sealed class MainActivity : Activity
         scroll.AddView(list);
         SetContentView(scroll);
     }
+
+    private void ChooseOrder()
+    {
+        int chosen = GameOrders.All.ToList().FindIndex(o => o.Order == _preferences.Order);
+        ShowPaused(new AlertDialog.Builder(this).SetTitle("Sort games by")!
+            .SetSingleChoiceItems([.. GameOrders.All.Select(o => o.Label)], chosen, (dialog, choice) =>
+            {
+                _preferences.Order = GameOrders.All[choice.Which].Order;
+                ((AlertDialog)dialog!).Dismiss();
+                ShowLibrary();
+            })!
+            .SetNegativeButton("Cancel", (_, _) => { })!);
+    }
+
+    private void ShowDefaultRules() => EditRules("Default rules", _preferences.DefaultRules, rules => _preferences.DefaultRules = rules,
+        "New runs start with these. The settings icon beside a game changes the rules for that one.");
+
+    /// <summary>Shows the rules of a game that is not open.</summary>
+    private void ShowRulesFor(Game game) => Attempt(() =>
+    {
+        RunStore runs = game.OpenRuns(_preferences.DefaultRules);
+        NuzlockeRun? run = runs.Current;
+        string about = run is null
+            ? $"For your next run of {game.Name}."
+            : $"For {run.PlayerName}'s run, started {run.StartedAt.ToLocalTime():d MMMM yyyy}.";
+        EditRules("Nuzlocke rules", run?.Rules ?? runs.ChosenRules ?? runs.Defaults, rules => Attempt(() => runs.SetRules(run, rules)), about);
+    });
 
     private void PickFile(int request)
     {
@@ -488,7 +537,7 @@ public sealed class MainActivity : Activity
         Attempt(() =>
         {
             _audio = new AudioOutput { Muted = _muted };
-            _session = new GameSession(game.RomPath, game.Directory, _audio);
+            _session = new GameSession(game.RomPath, game.Directory, _audio, _preferences.DefaultRules);
             _game = game;
         });
         if (_session is null)
@@ -868,19 +917,28 @@ public sealed class MainActivity : Activity
         GameSession session = _session!;
         NuzlockeRules rules = new();
         session.Synchronized(() => rules = session.Tracker!.Rules);
-        var view = new RulesView(this, rules, session.UnavailableRules);
+        EditRules(title, rules, changed =>
+        {
+            session.Synchronized(() => session.Tracker!.SetRules(changed));
+            _tracker?.Refresh();
+        }, unavailable: session.UnavailableRules, canCancel: canCancel);
+    }
+
+    /// <param name="about">Says what the rules are for.</param>
+    private void EditRules(string title, NuzlockeRules rules, Action<NuzlockeRules> save, string? about = null,
+        IReadOnlyList<string>? unavailable = null, bool canCancel = true)
+    {
+        var view = new RulesView(this, rules, unavailable ?? []);
         int pad = this.Dp(16);
         view.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
+        if (about is not null)
+            view.AddView(Ui.Label(this, about, 14, Ui.Muted), 0);
         var scroll = new ScrollView(this);
         scroll.AddView(view);
 
         AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetTitle(title)!.SetView(scroll)!
             .SetCancelable(canCancel)!
-            .SetPositiveButton(canCancel ? "Save" : "Start", (_, _) =>
-            {
-                session.Synchronized(() => session.Tracker!.SetRules(view.Rules));
-                _tracker?.Refresh();
-            })!;
+            .SetPositiveButton(canCancel ? "Save" : "Start", (_, _) => save(view.Rules))!;
         if (canCancel)
             dialog.SetNegativeButton("Cancel", (_, _) => { });
         ShowPaused(dialog);

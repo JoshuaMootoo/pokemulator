@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Pokemulator.Core.Backups;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Core.Library;
 
@@ -9,6 +10,17 @@ public sealed record Game(string Name, string Directory)
     /// <remarks>Whichever console it is for. Renaming it would lose the games people already have.</remarks>
     public string RomPath => Path.Combine(Directory, "game.gba");
     public string SavePath => Path.Combine(Directory, GameSession.SaveFileName);
+
+    /// <summary>When it was last put down, or added if it has not been played. The app always leaves one of these behind.</summary>
+    public DateTime LastPlayed =>
+        new[] { RomPath, SavePath, Path.Combine(Directory, GameSession.SuspendFileName) }.Max(File.GetLastWriteTimeUtc);
+
+    /// <summary>Whether it looks like a game with Nuzlocke tracking, and so has rules to choose.</summary>
+    public bool IsTracked => GameTitle.Read(RomPath) is not null;
+
+    /// <summary>This game's records. Only for use while it is not being played.</summary>
+    /// <param name="defaults">The rules for a run nobody has picked any for.</param>
+    public RunStore OpenRuns(NuzlockeRules defaults) => new(Path.Combine(Directory, GameSession.RunsFolderName), defaults);
 }
 
 /// <summary>

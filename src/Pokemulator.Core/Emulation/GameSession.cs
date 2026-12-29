@@ -33,11 +33,14 @@ public sealed class GameSession : IDisposable
     private int _waiting;
 
     /// <param name="directory">Holds this game's battery save, suspend state and run records.</param>
-    public GameSession(string romPath, string directory, IAudioSink audio) : this(romPath, directory, audio, Recognise)
+    /// <param name="defaultRules">The rules for a run nobody has picked any for.</param>
+    public GameSession(string romPath, string directory, IAudioSink audio, NuzlockeRules? defaultRules = null)
+        : this(romPath, directory, audio, Recognise, defaultRules)
     {
     }
 
-    internal GameSession(string romPath, string directory, IAudioSink audio, Func<Emulator, string, (IGameReader, IRuleEnforcer)?> recognise)
+    internal GameSession(string romPath, string directory, IAudioSink audio, Func<Emulator, string, (IGameReader, IRuleEnforcer)?> recognise,
+        NuzlockeRules? defaultRules = null)
     {
         Directory.CreateDirectory(directory);
         _audio = audio;
@@ -50,7 +53,7 @@ public sealed class GameSession : IDisposable
         {
             (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;
-            Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, "runs")));
+            Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, RunsFolderName), defaultRules));
             Tracker.EventLogged += entry => EventLogged?.Invoke(entry);
         }
         _thread = new Thread(Loop) { Name = "Emulator", IsBackground = true };
@@ -61,6 +64,7 @@ public sealed class GameSession : IDisposable
 
     public const string SaveFileName = "battery.sav";
     public const string SuspendFileName = "suspend.state";
+    public const string RunsFolderName = "runs";
 
     /// <summary>Null when the game is playable but not one the tracker supports. Use inside <see cref="Synchronized"/>.</summary>
     public NuzlockeTracker? Tracker { get; }

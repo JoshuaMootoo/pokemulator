@@ -79,8 +79,10 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         SaveIfChanged();
     }
 
+    internal const string RulesChangedText = "The rules were changed during the run.";
+
     /// <summary>The current run's rules, or before one starts, those picked for it.</summary>
-    public NuzlockeRules Rules => Run?.Rules ?? store.ChosenRules ?? new NuzlockeRules();
+    public NuzlockeRules Rules => Run?.Rules ?? store.ChosenRules ?? store.Defaults;
 
     /// <summary>True until the player has been asked for the rules of a run that has not started.</summary>
     public bool NeedsRules => Run is null && store.ChosenRules is null && !store.HasRuns;
@@ -103,7 +105,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         Run.Rules = rules;
         _changed = true;
         if (!settingUp)
-            Log(RunEventKind.RulesChanged, "The rules were changed during the run.");
+            Log(RunEventKind.RulesChanged, RulesChangedText);
         SaveIfChanged();
     }
 
@@ -201,7 +203,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             PlayerName = game.PlayerName,
             StartedAt = _clock.GetUtcNow(),
             Badges = game.Badges,
-            Rules = store.ChosenRules ?? new NuzlockeRules(),
+            Rules = store.ChosenRules ?? store.Defaults,
         };
         StartedWithoutRules = store.ChosenRules is null;
         store.ChosenRules = null; // A later playthrough picks its own.

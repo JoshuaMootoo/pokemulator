@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -47,6 +48,16 @@ internal static class Ui
         Foreground = colour ?? Text,
         TextTrimming = TextTrimming.CharacterEllipsis,
     }, clicked);
+
+    /// <summary>A button with a cog.</summary>
+    /// <param name="description">Shown when the mouse rests on it.</param>
+    public static Button SettingsButton(string description, Action clicked)
+    {
+        Button button = ButtonAround(new TextBlock { Text = "\u2699\uFE0E", FontSize = 18, Foreground = Text }, clicked);
+        ToolTip.SetTip(button, description);
+        AutomationProperties.SetName(button, description);
+        return button;
+    }
 
     public static Button ButtonAround(Control content, Action clicked)
     {

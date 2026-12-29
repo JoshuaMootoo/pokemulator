@@ -58,6 +58,17 @@ internal static class Ui
         return button;
     }
 
+    /// <summary>A square button with a cog.</summary>
+    /// <param name="description">Read aloud by screen readers.</param>
+    public static Button SettingsButton(Context context, string description, Action clicked)
+    {
+        Button button = Button(context, "\u2699\uFE0E", clicked); // The second character asks for a plain cog, not an emoji.
+        button.TextSize = 22 * Scale(context);
+        button.ContentDescription = description;
+        button.SetPadding(0, 0, 0, 0);
+        return button;
+    }
+
     public static GradientDrawable Rounded(Context context, Color color, float radius = 8)
     {
         var drawable = new GradientDrawable();

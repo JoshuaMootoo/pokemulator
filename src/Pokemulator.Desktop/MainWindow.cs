@@ -241,12 +241,22 @@ internal sealed class MainWindow : Window
     {
         Title = "Pokemulator";
         IReadOnlyList<Game> games = _library.Games, waiting = _library.Waiting;
-        StackPanel list = Ui.Column(8, Ui.Label("Pokemulator", 28, bold: true));
+        StackPanel list = Ui.Column(8, Beside(Ui.Label("Pokemulator", 28, bold: true), Ui.SettingsButton("Default rules", ShowDefaultRules)));
         list.Children.Add(Ui.Label(games.Count == 0
-            ? "Add your own copy of a Pokemon game to start: Red, Blue, Yellow, Gold, Silver, Crystal, Ruby, Sapphire, Emerald, FireRed or LeafGreen, in English. Randomised copies and Pokemon Unbound work too. DS games play, but are not tracked yet."
+            ? "Add your own copy of a Pokemon game to start. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies and Pokemon Unbound work too."
             : "Choose a game", 14, Ui.Muted));
-        foreach (Game game in games)
-            list.Children.Add(Large(Ui.Button(game.Name, () => Play(game))));
+        if (games.Count > 1)
+            list.Children.Add(OrderPicker());
+        foreach (GameGroup group in games.Arrange(_settings.Order))
+        {
+            if (group.Heading is { } heading)
+                list.Children.Add(Ui.Label(heading, 14, Ui.Good, bold: true).With(l => l.Margin = new Thickness(0, 6, 0, 0)));
+            foreach (Game game in group.Games)
+            {
+                Button play = Large(Ui.Button(game.Name, () => Play(game)));
+                list.Children.Add(game.IsTracked ? Beside(play, Ui.SettingsButton($"Rules for {game.Name}", () => ShowRulesFor(game))) : play);
+            }
+        }
         list.Children.Add(Large(Ui.Button("Add a game", AddGame, Ui.Good)));
         if (waiting.Count > 0)
             list.Children.Add(Ui.Label($"Restored and waiting for you to add the game again: {string.Join(", ", waiting.Select(g => g.Name))}", colour: Ui.Warning));
@@ -262,7 +272,45 @@ internal sealed class MainWindow : Window
         _screen.Content = new ScrollViewer { Content = list };
 
         static Button Large(Button button) => button.With(b => b.Padding = new Thickness(12, 13));
+
+        static Control Beside(Control wide, Button small)
+        {
+            small.Margin = new Thickness(6, 0, 0, 0);
+            small.VerticalAlignment = VerticalAlignment.Stretch;
+            small.VerticalContentAlignment = wide.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(small, Dock.Right);
+            return new DockPanel { Children = { small, wide } };
+        }
     }
+
+    private StackPanel OrderPicker()
+    {
+        var picker = new ComboBox
+        {
+            ItemsSource = GameOrders.All.Select(o => o.Label).ToList(),
+            SelectedIndex = GameOrders.All.ToList().FindIndex(o => o.Order == _settings.Order),
+        };
+        picker.SelectionChanged += (_, _) =>
+        {
+            _settings.Order = GameOrders.All[picker.SelectedIndex].Order;
+            Dispatcher.UIThread.Post(ShowLibrary); // Not from inside the picker it replaces.
+        };
+        return Ui.Row(8, Ui.Label("Sort by", colour: Ui.Muted).With(l => l.VerticalAlignment = VerticalAlignment.Center), picker);
+    }
+
+    private void ShowDefaultRules() => EditRules("Default rules", _settings.DefaultRules, rules => _settings.DefaultRules = rules,
+        "New runs start with these. The settings icon beside a game changes the rules for that one.");
+
+    /// <summary>Shows the rules of a game that is not open.</summary>
+    private void ShowRulesFor(Game game) => Attempt(() =>
+    {
+        RunStore runs = game.OpenRuns(_settings.DefaultRules);
+        NuzlockeRun? run = runs.Current;
+        string about = run is null
+            ? $"For your next run of {game.Name}."
+            : $"For {run.PlayerName}'s run, started {run.StartedAt.ToLocalTime():d MMMM yyyy}.";
+        EditRules("Nuzlocke rules", run?.Rules ?? runs.ChosenRules ?? runs.Defaults, rules => Attempt(() => runs.SetRules(run, rules)), about);
+    });
 
     private async void AddGame()
     {
@@ -405,7 +453,7 @@ internal sealed class MainWindow : Window
         Attempt(() =>
         {
             _audio = new AudioOutput { Muted = _settings.Muted };
-            _session = new GameSession(game.RomPath, game.Directory, _audio);
+            _session = new GameSession(game.RomPath, game.Directory, _audio, _settings.DefaultRules);
             _game = game;
         });
         if (_session is not { } session)
@@ -750,13 +798,22 @@ internal sealed class MainWindow : Window
         GameSession session = _session!;
         NuzlockeRules rules = new();
         session.Synchronized(() => rules = session.Tracker!.Rules);
-        var form = new RulesForm(rules, session.UnavailableRules);
-        DialogButton save = DialogButton.Do(canCancel ? "Save" : "Start", () =>
+        EditRules(title, rules, changed =>
         {
-            session.Synchronized(() => session.Tracker!.SetRules(form.Rules));
+            session.Synchronized(() => session.Tracker!.SetRules(changed));
             _tracker?.Refresh();
-        });
-        _dialogs.Show(title, form, canCancel ? [save, DialogButton.Cancel] : [save], canClose: canCancel, width: 520);
+        }, unavailable: session.UnavailableRules, canCancel: canCancel);
+    }
+
+    /// <param name="about">Says what the rules are for.</param>
+    private void EditRules(string title, NuzlockeRules rules, Action<NuzlockeRules> save, string? about = null,
+        IReadOnlyList<string>? unavailable = null, bool canCancel = true)
+    {
+        var form = new RulesForm(rules, unavailable ?? []);
+        if (about is not null)
+            form.Children.Insert(0, Ui.Label(about, colour: Ui.Muted));
+        DialogButton done = DialogButton.Do(canCancel ? "Save" : "Start", () => save(form.Rules));
+        _dialogs.Show(title, form, canCancel ? [done, DialogButton.Cancel] : [done], canClose: canCancel, width: 520);
     }
 
     private void ShowLicences()

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Pokemulator.Core.Emulation;
@@ -5,7 +6,8 @@ using Pokemulator.Core.Emulation;
 namespace Pokemulator.Core.Tracking;
 
 /// <summary>Keeps each run as a JSON file, one per in-game trainer ID.</summary>
-public sealed class RunStore(string directory)
+/// <param name="defaults">The rules for a run nobody has picked any for.</param>
+public sealed class RunStore(string directory, NuzlockeRules? defaults = null)
 {
     public NuzlockeRun? Load(uint trainerId)
     {
@@ -36,7 +38,29 @@ public sealed class RunStore(string directory)
     }
 
     /// <summary>Whether any playthrough of this game has been recorded.</summary>
-    public bool HasRuns => Directory.Exists(directory) && Directory.EnumerateFiles(directory, "run-*.json").Any();
+    public bool HasRuns => TrainerIds.Any();
+
+    /// <summary>The playthrough something last happened in, unless it has failed. Null when the next one has yet to start.</summary>
+    public NuzlockeRun? Current => TrainerIds.ToList().Select(Load).OfType<NuzlockeRun>()
+        .MaxBy(r => r.Events.Count > 0 ? r.Events[^1].Time : r.StartedAt) is { HasFailed: false } run ? run : null;
+
+    /// <summary>What a run starts with if no rules are picked for it.</summary>
+    public NuzlockeRules Defaults => defaults ?? new NuzlockeRules();
+
+    /// <summary>Changes the rules of a run that is not being played, or picks them for the next if given none.</summary>
+    public void SetRules(NuzlockeRun? run, NuzlockeRules rules)
+    {
+        if (run is null)
+        {
+            ChosenRules = rules;
+            return;
+        }
+        if (run.Rules == rules)
+            return;
+        run.Rules = rules;
+        run.Events.Add(new RunEvent(DateTimeOffset.UtcNow, RunEventKind.RulesChanged, NuzlockeTracker.RulesChangedText));
+        Save(run);
+    }
 
     /// <summary>The rules picked for a run that has not started, or null if none have been.</summary>
     public NuzlockeRules? ChosenRules
@@ -61,6 +85,12 @@ public sealed class RunStore(string directory)
                 File.WriteAllBytes(RulesPath, JsonSerializer.SerializeToUtf8Bytes(value, RunJson.Default.NuzlockeRules));
         }
     }
+
+    private IEnumerable<uint> TrainerIds => Directory.Exists(directory)
+        ? Directory.EnumerateFiles(directory, "run-*.json")
+            .Select(f => uint.TryParse(Path.GetFileNameWithoutExtension(f)[4..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint id) ? id : (uint?)null)
+            .OfType<uint>()
+        : [];
 
     private string RulesPath => Path.Combine(directory, "next-rules.json");
 

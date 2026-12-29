@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Pokemulator.Core.Tracking;
@@ -113,6 +114,22 @@ public sealed record NuzlockeRules
 
     /// <summary>Loading a save state also takes this record back to when the state was made.</summary>
     public bool RewindWithStates { get; set; } = true;
+
+    /// <summary>As text, for the app's settings.</summary>
+    public string ToText() => JsonSerializer.Serialize(this, RunJson.Default.NuzlockeRules);
+
+    /// <summary>Returns the usual rules if the text is missing or damaged.</summary>
+    public static NuzlockeRules Parse(string? text)
+    {
+        try
+        {
+            return text is null ? new NuzlockeRules() : JsonSerializer.Deserialize(text, RunJson.Default.NuzlockeRules) ?? new NuzlockeRules();
+        }
+        catch (JsonException)
+        {
+            return new NuzlockeRules();
+        }
+    }
 }
 
 /// <summary>Everything recorded about one playthrough.</summary>

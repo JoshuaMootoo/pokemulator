@@ -1,18 +1,20 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Pokemulator.Core.Input;
+using Pokemulator.Core.Library;
 using Pokemulator.Core.Reports;
+using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Desktop;
 
 /// <summary>Choices that apply to every game, kept as text in one file. Backups carry them in the same form.</summary>
 internal sealed class Settings
 {
-    // The first three are shared with the phone app, whose settings are otherwise its own.
-    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts";
+    // These are shared with the phone app, whose settings are otherwise its own.
+    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts", OrderKey = "gameOrder", RulesKey = "defaultRules";
     private const string ControlsKey = "pcControls", MutedKey = "pcMuted", TrackerKey = "pcTracker", WindowKey = "pcWindow";
 
-    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, ControlsKey, MutedKey, TrackerKey];
+    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, OrderKey, RulesKey, ControlsKey, MutedKey, TrackerKey];
 
     private readonly string _path;
     private readonly Dictionary<string, string> _values;
@@ -41,6 +43,16 @@ internal sealed class Settings
 
     /// <summary>Whether the encounter list keeps what a gift, egg or trade gives secret until the player has it.</summary>
     public bool HideGifts { get => GetBool(HideGiftsKey, false); set => Set(HideGiftsKey, value.ToString()); }
+
+    /// <summary>How the first screen lists the games.</summary>
+    public GameOrder Order
+    {
+        get => Enum.TryParse(_values.GetValueOrDefault(OrderKey), out GameOrder order) && Enum.IsDefined(order) ? order : GameOrder.Name;
+        set => Set(OrderKey, value.ToString());
+    }
+
+    /// <summary>What a new run's rules are, unless others are picked for it.</summary>
+    public NuzlockeRules DefaultRules { get => NuzlockeRules.Parse(_values.GetValueOrDefault(RulesKey)); set => Set(RulesKey, value.ToText()); }
 
     public bool Muted { get => GetBool(MutedKey, false); set => Set(MutedKey, value.ToString()); }
 

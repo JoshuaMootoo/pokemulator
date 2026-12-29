@@ -1,6 +1,8 @@
 using Android.Content;
 using Pokemulator.Core.Input;
+using Pokemulator.Core.Library;
 using Pokemulator.Core.Reports;
+using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Android;
 
@@ -27,6 +29,20 @@ internal sealed class Preferences(Context context)
     {
         get => _store.GetBoolean("hideGifts", false);
         set => _store.Edit()!.PutBoolean("hideGifts", value)!.Apply();
+    }
+
+    /// <summary>How the first screen lists the games.</summary>
+    public GameOrder Order
+    {
+        get => Enum.TryParse(_store.GetString(OrderKey, null), out GameOrder order) && Enum.IsDefined(order) ? order : GameOrder.Name;
+        set => _store.Edit()!.PutString(OrderKey, value.ToString())!.Apply();
+    }
+
+    /// <summary>What a new run's rules are, unless others are picked for it.</summary>
+    public NuzlockeRules DefaultRules
+    {
+        get => NuzlockeRules.Parse(_store.GetString(RulesKey, null));
+        set => _store.Edit()!.PutString(RulesKey, value.ToText())!.Apply();
     }
 
     public ControllerBindings Controller
@@ -59,6 +75,8 @@ internal sealed class Preferences(Context context)
             ["encounters"] = Encounters.ToString(),
             ["special"] = ShowSpecial.ToString(),
             ["hideGifts"] = HideGifts.ToString(),
+            [OrderKey] = Order.ToString(),
+            [RulesKey] = DefaultRules.ToText(),
             ["hideButtons"] = HideButtonsForController.ToString(),
         };
         foreach (string key in TextKeys)
@@ -78,6 +96,10 @@ internal sealed class Preferences(Context context)
             ShowSpecial = special;
         if (bool.TryParse(settings.GetValueOrDefault("hideGifts"), out bool hideGifts))
             HideGifts = hideGifts;
+        if (Enum.TryParse(settings.GetValueOrDefault(OrderKey), out GameOrder order) && Enum.IsDefined(order))
+            Order = order;
+        if (settings.GetValueOrDefault(RulesKey) is { } rules)
+            DefaultRules = NuzlockeRules.Parse(rules);
         if (!bool.TryParse(settings.GetValueOrDefault("hideButtons"), out bool hide))
             return; // Made on a PC, which knows nothing of the settings below.
         HideButtonsForController = hide;
@@ -86,6 +108,8 @@ internal sealed class Preferences(Context context)
             edit.PutString(key, settings.GetValueOrDefault(key)); // Null removes it, which means the app's own choice.
         edit.Apply();
     }
+
+    private const string OrderKey = "gameOrder", RulesKey = "defaultRules";
 
     private static readonly string[] TextKeys =
     [
