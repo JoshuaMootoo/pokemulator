@@ -580,6 +580,26 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Assert.Equal([Littleroot, Route101], Run.VisitedAreas);
     }
 
+    [Fact]
+    public void Notices_who_is_no_longer_in_the_party_or_pc()
+    {
+        Gen3Pokemon other = Pokemon(77, 263, "Ziggy");
+        Begin();
+        Send(Walking(Route101, _starter, other) with { PlayerIsFree = true }, 200);
+        Assert.False(Run.Find(other.Key)!.IsAway);
+
+        for (int i = 0; i < 200; i++)
+            _tracker.Update(Walking(Route101, _starter) with { PlayerIsFree = true }, () => [other]);
+        Assert.False(Run.Find(other.Key)!.IsAway);
+
+        Send(Walking(Route101, _starter) with { PlayerIsFree = true }, 200);
+        Assert.True(Run.Find(other.Key)!.IsAway);
+        Assert.False(Run.Find(_starter.Key)!.IsAway);
+
+        Send(Walking(Route101, _starter, other) with { PlayerIsFree = true }, 200);
+        Assert.False(Run.Find(other.Key)!.IsAway);
+    }
+
     private NuzlockeTracker NewTracker() => new(_data, new RunStore(Path.Combine(_directory, "runs")));
 
     private void Begin() => Send(Walking(Littleroot, _starter), 40);

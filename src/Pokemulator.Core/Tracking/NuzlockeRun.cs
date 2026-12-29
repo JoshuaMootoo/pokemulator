@@ -70,6 +70,9 @@ public sealed class TrackedPokemon
     /// <summary>The HP it had when the app put it in the PC, until it is back in the party. The games forget it.</summary>
     public int? BoxedHp { get; set; }
 
+    /// <summary>It is in neither the party nor the PC, so it was released, traded away or left at a Day Care.</summary>
+    public bool IsAway { get; set; }
+
     /// <summary>A missing nickname has already been pointed out.</summary>
     public bool NicknameReminded { get; set; }
 }

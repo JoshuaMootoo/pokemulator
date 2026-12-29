@@ -13,13 +13,15 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     private const int SamplesBeforeStarting = 15;
     private const int SamplesBeforeReceiving = 15;
     private const int SamplesBeforeDeath = 2;
+    private const int SamplesBetweenBoxes = 60; // Five seconds.
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly Dictionary<string, int> _newPartyMembers = [];
     private readonly Dictionary<string, int> _faintedSamples = [];
     private readonly HashSet<string> _nearlyFaintedWalking = [];
     private readonly List<Death> _unexplained = [];
-    private int _startSamples;
+    private readonly HashSet<string> _missing = [];
+    private int _startSamples, _samplesSinceBoxes;
     private uint _candidateTrainer;
     private Battle? _battle;
     private Battle? _lastBattle;
@@ -30,7 +32,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     /// <summary>Raised for things worth telling the player about.</summary>
     public event Action<RunEvent>? EventLogged;
 
-    /// <param name="readBoxes">Reads the PC. Only called when a run starts, or a battle was cut short.</param>
+    /// <param name="readBoxes">Reads the PC. Only called now and then, and when a run starts, or a battle was cut short.</param>
     public void Update(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
     {
         if (!SelectRun(game, readBoxes))
@@ -44,6 +46,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             TrackDeaths(game);
             if (game.InOverworld)
                 TrackParty(game);
+            if (game.PlayerIsFree)
+                TrackWhoIsAway(game, readBoxes);
         }
         TrackBadges(game);
         SaveIfChanged();
@@ -246,6 +250,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         _battle = null;
         _lastBattle = null;
         _startSamples = 0;
+        _missing.Clear();
+        _samplesSinceBoxes = 0;
     }
 
     private void TrackBattle(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
@@ -541,6 +547,29 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             AddPokemon(member, game.Area, PokemonOrigin.Received);
             if (Run.Rules.NoGifts)
                 Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} was a gift or trade, which your rules do not allow.");
+        }
+    }
+
+    /// <summary>Notes who can no longer be found, and takes that back when they turn up again.</summary>
+    private void TrackWhoIsAway(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
+    {
+        if (++_samplesSinceBoxes < SamplesBetweenBoxes)
+            return;
+        _samplesSinceBoxes = 0;
+
+        var here = new HashSet<string>(game.Party.Select(p => p.Key));
+        if (Run!.Pokemon.Exists(p => !here.Contains(p.Key)))
+            here.UnionWith(readBoxes().Select(p => p.Key));
+        foreach (TrackedPokemon pokemon in Run.Pokemon)
+        {
+            // The game could have been moving it just then, so it has to be missing twice.
+            bool isMissing = !here.Contains(pokemon.Key), isAway = isMissing && !_missing.Add(pokemon.Key);
+            if (!isMissing)
+                _missing.Remove(pokemon.Key);
+            if (pokemon.IsAway == isAway)
+                continue;
+            pokemon.IsAway = isAway;
+            _changed = true;
         }
     }
 

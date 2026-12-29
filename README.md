@@ -22,8 +22,10 @@ openings, up to the first route. Later parts of those games follow the published
 The app reads the game's memory while you play, so there is nothing to type in.
 
 - **Encounters:** the first wild Pokemon in each area, and whether you caught it. They count once you have Poke Balls.
-- **Deaths:** where it happened and what your Pokemon was facing. Reviving a Pokemon in the game does not undo it.
+- **Deaths:** where it happened and what your Pokemon died of, such as an attack, poison or recoil, taken from what the game
+  says in the battle. Reviving a Pokemon in the game does not undo it.
 - **Rule breaks:** a second catch in one area, or a dead Pokemon in your party when a battle starts.
+- **Pokemon you no longer have:** ones that are in neither your party nor the PC are marked and moved down the list.
 - **Badges, gifts, evolutions, shinies** and whether the run has ended.
 
 If the tracker gets something wrong, tap the Pokemon or
@@ -66,7 +68,8 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - The encounter list separates morning, night, swarms, the Poke Radar and honey trees. "Walking" is what the day has.
   Pokemon that need a Game Boy Advance game in the DS are left out.
 - Items your rules refuse are missing from the bag during a battle. Poke Dolls and the like count as X items.
-- Safari Balls are not refused, though a second catch in the Great Marsh or Safari Zone is recorded as a rule break.
+- When a Safari Ball is refused, the menu comes straight back. The Bug-Catching Contest's Sport Balls are not refused, but a
+  second catch there is recorded as a rule break.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 - In HeartGold and SoulSilver, Kanto's gym leaders and Red follow the League. The level cap never goes down.
 
@@ -75,8 +78,8 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - A Revive on a dead Pokemon does nothing in battle and is not used up, but it costs you the turn.
 - The League counts as one boss, because you fight it in one go. The level cap is the highest level in it.
 - In Black 2 and White 2, the level cap follows Easy, Normal and Challenge Mode.
-- The encounter list says when a Pokemon is only there in some seasons. In Black 2 and White 2 it has the hidden grottoes,
-  but not the trades with Yancy and Curtis.
+- The encounter list says when a Pokemon is only there in some seasons. In Black 2 and White 2 it has the hidden grottoes
+  and the trades with Yancy and Curtis.
 - Items your rules refuse are missing from the bag during a battle. Poke Dolls and the like count as X items.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 

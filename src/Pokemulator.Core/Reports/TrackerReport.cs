@@ -55,7 +55,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
 
         IReadOnlyList<ReportRow> rows = tab switch
         {
-            TrackerTab.Pokemon => [.. run.Pokemon.OrderBy(p => p.IsDead).Select(p => DescribePokemon(p, data))],
+            TrackerTab.Pokemon => [.. run.Pokemon.OrderBy(p => p.IsDead).ThenBy(p => p.IsAway).Select(p => DescribePokemon(p, data))],
             TrackerTab.Encounters => DescribeAreas(run, game?.Area, data, list, showSpecial, hideGifts),
             _ => [.. run.Rules.Notes is { } notes ? new[] { new ReportRow(new ReportLine("Your own rules"), notes) } : [],
                 .. Enumerable.Reverse(run.Events).Select(e => new ReportRow(new ReportLine(e.Text, ToneOf(e.Kind)),
@@ -100,7 +100,11 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
             else if (pokemon.KilledBySpecies is { } killer)
                 from += $" against {data.SpeciesName(killer)}";
         }
-        Tone tone = pokemon.IsDead ? Tone.Bad : pokemon.Origin == PokemonOrigin.RuleBreak ? Tone.Warning : Tone.Normal;
+        else if (pokemon.IsAway)
+        {
+            from += "\nNot in your party or PC any more";
+        }
+        Tone tone = pokemon.IsDead ? Tone.Bad : pokemon.IsAway ? Tone.Muted : pokemon.Origin == PokemonOrigin.RuleBreak ? Tone.Warning : Tone.Normal;
         return new ReportRow(new ReportLine(title, tone), from, PokemonKey: pokemon.Key);
     }
 
@@ -152,7 +156,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
                         SpecialKind.Starter => $"Starter  ·  level {special.Level}",
                         SpecialKind.Gift => $"Gift Pokemon  ·  level {special.Level}",
                         SpecialKind.Egg => "Egg",
-                        _ => $"Trade  ·  for {data.SpeciesName(special.WantedSpecies)}",
+                        _ => $"Trade  ·  for {Wanted(special)}",
                     }));
                     AddNote(special.Note);
                     continue;
@@ -162,7 +166,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
                     SpecialKind.Starter => $"starter, level {special.Level}",
                     SpecialKind.Gift => $"gift, level {special.Level}",
                     SpecialKind.Egg => "from an egg",
-                    SpecialKind.Trade => $"trade for {data.SpeciesName(special.WantedSpecies)}",
+                    SpecialKind.Trade => $"trade for {Wanted(special)}",
                     _ => $"one-off battle, level {special.Level}",
                 }, special.Note);
             }
@@ -185,6 +189,8 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
             lines.Add(new ReportLine($"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Tone.Muted : Tone.Normal));
             AddNote(note);
         }
+
+        string Wanted(SpecialPokemon trade) => trade.WantedSpecies != 0 ? data.SpeciesName(trade.WantedSpecies) : "one of yours";
 
         void AddNote(string? note)
         {

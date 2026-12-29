@@ -34,8 +34,15 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
     private static readonly CodePattern CheckFaintedInBattle = new(new(0x21A2 /* movs r1, #hp */, 0xFFFE), 0x2200, CodePattern.Call, CodePattern.CallEnd,
         0x2800, CodePattern.Branch(IfNotEqual), 0x2001, 0x9008 /* str r0, [sp, #0x20] */);
 
+    // Where the game notes that the player picked a ball, in a Safari battle or in Pal Park. The first number is the step
+    // that comes next. The same register or the last number is what the player does in the turn.
+    private static readonly CodePattern PickBall = new(0x2011 /* movs r0, #put menu away */, 0x7028 /* strb r0, [r5] */, 0x210D, 0x7129,
+        AnyLoad, 0x9916, 0x5088 /* str r0, [r1, r2] */);
+    private static readonly CodePattern PickBallInDiamond = new(0x2010, 0x7028, 0x200C, 0x7128, AnyLoad, 0x9815, 0x2211, 0x5042);
+    private static CodePattern.Step AnyLoad => new(0x4800, 0xF800);
+
     private readonly Gen4Reader _reader;
-    private readonly LoadedCode? _gainExperience, _shouldLevelUp, _useBattleItem, _fillBattleBag, _revive, _reviveInBattle;
+    private readonly LoadedCode? _gainExperience, _shouldLevelUp, _useBattleItem, _fillBattleBag, _revive, _reviveInBattle, _pickSafariBall;
     private readonly LoadedCode[] _useItem;
 
     public Gen4Enforcer(IGameMemory memory, Gen4Reader reader, NdsRom rom)
@@ -55,6 +62,7 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         {
             (uint address, byte[] code) = rom.ReadOverlay(battleOverlay);
             _reviveInBattle = CheckFaintedInBattle.Load(memory, address, MemoryMarshal.Cast<byte, ushort>(code), 5);
+            _pickSafariBall = FindSafariBall(memory, address, MemoryMarshal.Cast<byte, ushort>(code));
         }
 
         LoadedCode? Find(GameFunction function, Func<ushort[], List<int>?> search)
@@ -96,6 +104,9 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         // The checks for a full party and full PC no longer get skipped over, so the game says there is no room.
         _useBattleItem?.Set(wanted.BlockPokeBalls, (_, _) => DoNothing);
 
+        // In the Safari Zone, picking a ball brings the menu straight back.
+        _pickSafariBall?.Set(wanted.BlockPokeBalls, (_, code) => WithNumber(code, 0));
+
         // An empty place in the bag has no item and none of it. Checking for one of the two leaves room to narrow down the kinds.
         BattlePockets allowed = CanBlockBattleItems ? wanted.AllowedPockets() : BattlePockets.All;
         _fillBattleBag?.Set(allowed != BattlePockets.All, (place, _) => place == 0
@@ -112,6 +123,18 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
             _reader.UseSetMode();
         if (game.PlayerIsFree || game.InBattle)
             _reader.KeepFainted(wanted.KeepFainted, game.InBattle);
+    }
+
+    /// <summary>The second of the two places where a ball is picked. Pal Park comes first.</summary>
+    private static LoadedCode? FindSafariBall(IGameMemory memory, uint start, ReadOnlySpan<ushort> code)
+    {
+        foreach (CodePattern pattern in new[] { PickBall, PickBallInDiamond })
+        {
+            int palPark = pattern.FindIn(code), safari = palPark < 0 ? -1 : pattern.FindIn(code, palPark + 1);
+            if (safari >= 0 && pattern.FindIn(code, safari + 1) < 0)
+                return new LoadedCode(memory, start + (uint)safari * 2, code.Slice(safari, pattern.Length).ToArray(), [0]);
+        }
+        return null;
     }
 
     private static ushort WithNumber(ushort instruction, byte number) => (ushort)((instruction & 0xFF00) | number);

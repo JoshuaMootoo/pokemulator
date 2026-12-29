@@ -16,7 +16,9 @@ internal readonly record struct ScriptPlace(int File, int Offset);
 internal sealed record ScriptedPokemon(SpecialKind Kind, ScriptPlace Species, ScriptPlace? Level, string? Note = null, int? Map = null, bool IsObject = false);
 
 /// <summary>A trade someone offers, and the script of the map they are on.</summary>
-internal readonly record struct TradePlace(int Trade, int Script);
+/// <param name="Map">Where they are instead, for someone who comes and goes.</param>
+/// <param name="TakesAny">Whether what the game's list asks for is ignored.</param>
+internal readonly record struct TradePlace(int Trade, int Script, int? Map = null, bool TakesAny = false, string? Note = null);
 
 /// <summary>A Pokemon that wanders the region. The offsets are inside the overlay that sets it going.</summary>
 internal sealed record RoamingPokemon(int Overlay, int Species, int Level, string? Note);
@@ -219,7 +221,15 @@ internal sealed record Gen5Layout
     private static readonly HiddenGrottoes SequelGrottoes = new("a/2/7/3", 0x4E,
         [445, 329, 385, 331, 331, 337, 370, 370, 348, 232, 474, 475, 376, 376, 155, 154, 321, 321, 319, 387]);
 
-    private static readonly TradePlace[] SequelTrades = [new(26, 686), new(27, 934), new(28, 764), new(29, 798), new(30, 798)];
+    private static readonly TradePlace[] SequelTrades =
+    [
+        new(26, 686), new(27, 934), new(28, 764), new(29, 798), new(30, 798),
+        // Curtis has the first twelve and Yancy the next. Both are met in Nimbasa City, which its Gym's map stands for.
+        .. Enumerable.Range(0, 12).Select(i => FriendTrade(i, "From Curtis, who trades if you play as the girl")),
+        .. Enumerable.Range(12, 12).Select(i => FriendTrade(i, "From Yancy, who trades if you play as the boy")),
+    ];
+
+    private static TradePlace FriendTrade(int trade, string note) => new(trade, 0, Map: 63, TakesAny: true, note);
 
     private static readonly Gen5Layout Black2 = new()
     {
