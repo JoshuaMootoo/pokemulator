@@ -72,9 +72,18 @@ public sealed class GameReader : IGameReader
             Enemy = inBattle ? ReadPokemon(_layout.EnemyParty, Gen3Pokemon.PartySize) : null,
             Badges = BitOperations.PopCount(badges),
             NextBoss = LevelCaps.NextBoss(badges, Family.FirstEliteFourFlag is { } league && ReadFlag(save1, league), ReadFlag(save1, Family.GameClearFlag)),
+            BattleText = inBattle ? ReadBattleText() : null,
             Difficulty = _layout.Difficulty != 0 ? _memory.ReadU8(_layout.Difficulty) : 0,
             HasPokeBalls = HasPokeBalls(save1),
         };
+    }
+
+    private string ReadBattleText()
+    {
+        const int longest = 160;
+        Span<byte> text = stackalloc byte[longest];
+        _memory.Read(_layout.BattleText, text);
+        return Gen3Text.Decode(text);
     }
 
     public IReadOnlyList<Pokemon> ReadBoxes()

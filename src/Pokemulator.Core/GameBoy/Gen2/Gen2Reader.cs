@@ -78,6 +78,7 @@ internal sealed class Gen2Reader : GameBoyReader
             PlayerIsFree = isFree,
             InBattle = inBattle,
             BattleTypes = inBattle ? ReadBattleTypes(battle == trainer) : BattleTypes.None,
+            BattleText = inBattle ? ReadBattleText(Layout.Screen) : null,
             BattleOutcome = OutcomeWith(party),
             Party = party,
             Enemy = enemy,

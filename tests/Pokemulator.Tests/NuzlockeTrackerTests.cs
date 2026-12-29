@@ -230,6 +230,61 @@ public sealed class NuzlockeTrackerTests : IDisposable
     }
 
     [Fact]
+    public void Says_why_a_pokemon_died_once_the_game_does()
+    {
+        Begin();
+        List<string> told = [];
+        _tracker.EventLogged += e => told.Add(e.Text);
+        GameSnapshot battle = Battling(Pokemon(900, Zigzagoon, "X"), Route103, BattleTypes.Trainer, _starter);
+        Send(battle with { BattleText = "Muddy used TAKE DOWN!" }, 3);
+        GameSnapshot dying = battle with { Party = [_starter with { Hp = 0 }], BattleText = "Muddy used TAKE DOWN!" };
+        Send(dying, 5);
+        Assert.Contains("against", Run.Events[^1].Text); // Kept straight away, but not told to the player yet.
+        Assert.Empty(told);
+
+        Send(dying with { BattleText = "Muddy is hit with recoil!" }, 3);
+        Send(dying with { BattleText = "Muddy fainted!" }, 3);
+        string text = Assert.Single(told);
+        Assert.EndsWith("from recoil.", text);
+        Assert.Equal(text, Assert.Single(Run.Events, e => e.Kind == RunEventKind.Died).Text);
+        Assert.Equal("from recoil", Assert.Single(Run.Pokemon).CauseOfDeath);
+    }
+
+    [Fact]
+    public void A_death_the_game_never_explains_is_told_when_the_battle_ends()
+    {
+        Begin();
+        GameSnapshot battle = Battling(Pokemon(900, Zigzagoon, "X"), Route103, BattleTypes.None, _starter with { Hp = 0 });
+        Send(battle with { BattleText = "What will Muddy do?" }, 5);
+        List<string> told = [];
+        _tracker.EventLogged += e => told.Add(e.Text);
+        Send(Walking(Route103, _starter with { Hp = 0 }), 1);
+        Assert.Contains(told, t => t.Contains("against Zigzagoon", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Explains_a_death_the_game_only_writes_down_after_the_battle()
+    {
+        Begin();
+        GameSnapshot battle = Battling(Pokemon(900, Zigzagoon, "X"), Route103, BattleTypes.None, _starter);
+        Send(battle with { BattleText = "Wild ZIGZAGOON appeared!" }, 3);
+        Send(battle with { BattleText = "Enemy ZIGZAGOON used TACKLE!" }, 3);
+        Send(battle with { BattleText = "Muddy fainted!" }, 3);
+        Send(Walking(Route103, _starter with { Hp = 0 }) with { InOverworld = false, BattleOutcome = BattleOutcome.Lost }, 3);
+        Assert.Equal("to Zigzagoon's Tackle", Assert.Single(Run.Pokemon).CauseOfDeath);
+    }
+
+    [Fact]
+    public void Knows_when_poison_kills_while_walking()
+    {
+        Begin();
+        Send(Walking(Route103, _starter with { Hp = 2 }), 5);
+        Send(Walking(Route103, _starter with { Hp = 1 }), 5);
+        Send(Walking(Route103, _starter with { Hp = 0 }), 5);
+        Assert.Equal("from poison", Assert.Single(Run.Pokemon).CauseOfDeath);
+    }
+
+    [Fact]
     public void Evolving_updates_the_same_pokemon()
     {
         Begin();

@@ -277,6 +277,23 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
         return enemy;
     }
 
+    /// <summary>Reads the two lines of the message box off the screen.</summary>
+    /// <param name="screen">Where the game keeps which tile goes where.</param>
+    protected string ReadBattleText(uint screen)
+    {
+        const int width = 20, firstLine = 14, secondLine = 16;
+        const byte arrow = 0xEE, space = 0x7F;
+        Span<byte> line = stackalloc byte[width - 2];
+        string text = "";
+        foreach (int row in (ReadOnlySpan<int>)[firstLine, secondLine])
+        {
+            Memory.Read(screen + (uint)(row * width + 1), line);
+            line.Replace(arrow, space); // Waiting for a button.
+            text += GameBoyText.Decode(line) + " ";
+        }
+        return text.Trim();
+    }
+
     /// <summary>How the last battle went. Only means something just after one.</summary>
     protected BattleOutcome OutcomeWith(IReadOnlyList<Pokemon> party) =>
         party.Any(p => !p.IsEgg) && party.All(p => p.IsEgg || p.Hp == 0) ? BattleOutcome.Lost

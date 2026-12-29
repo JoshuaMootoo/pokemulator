@@ -95,7 +95,9 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         if (pokemon.IsDead)
         {
             from = pokemon.DeathArea is { } area ? $"Died at {data.AreaName(area)}" : "Marked as dead";
-            if (pokemon.KilledBySpecies is { } killer)
+            if (pokemon.CauseOfDeath is { } cause)
+                from += $" {cause}";
+            else if (pokemon.KilledBySpecies is { } killer)
                 from += $" against {data.SpeciesName(killer)}";
         }
         Tone tone = pokemon.IsDead ? Tone.Bad : pokemon.Origin == PokemonOrigin.RuleBreak ? Tone.Warning : Tone.Normal;

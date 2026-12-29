@@ -90,6 +90,7 @@ internal sealed class Gen4Reader : IGameReader
             InBattle = inBattle,
             BattleTypes = battle?.Types ?? BattleTypes.None,
             BattleOutcome = _outcome,
+            BattleText = battle?.Text,
             Party = members,
             Enemy = battle?.Enemy,
             OtherEnemy = battle?.OtherEnemy,
@@ -309,7 +310,7 @@ internal sealed class Gen4Reader : IGameReader
         Follow(_layout.FieldSystem) is { } field && Follow(field) is { } manager ? Follow(manager + 4) : null;
 
     /// <param name="SlotsOut">Places in the party of the player's Pokemon that are out.</param>
-    private sealed record Battle(BattleTypes Types, BattleOutcome Outcome, uint Party, IReadOnlyList<int> SlotsOut, Pokemon? Enemy, Pokemon? OtherEnemy);
+    private sealed record Battle(BattleTypes Types, BattleOutcome Outcome, uint Party, IReadOnlyList<int> SlotsOut, Pokemon? Enemy, Pokemon? OtherEnemy, string? Text);
 
     /// <summary>Returns null unless the battle itself is running, because the game sets it up and clears it away in steps.</summary>
     private Battle? ReadBattle(uint application)
@@ -339,7 +340,19 @@ internal sealed class Gen4Reader : IGameReader
         Pokemon? other = hasSecondTeam && Follow(battle + parties + 12) is { } more ? ReadPartyMember(more, 0) : null;
 
         bool isFirst = (_memory.ReadU32(battle + _layout.BattleStatus) & 1) != 0;
-        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + _layout.BattleResult)), party, slotsOut, enemy, other);
+        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + _layout.BattleResult)), party, slotsOut, enemy, other, ReadText(battle));
+    }
+
+    /// <summary>The message being shown, with the names filled in.</summary>
+    private string? ReadText(uint battle)
+    {
+        const uint message = 0x18, lengthOffset = 2, characters = 8;
+        const int longest = 160;
+        if (Follow(battle + message) is not { } text)
+            return null;
+        Span<byte> codes = stackalloc byte[Math.Min((int)_memory.ReadU16(text + lengthOffset), longest) * 2];
+        _memory.Read(text + characters, codes);
+        return Gen4Text.Decode(codes);
     }
 
     private static BattleTypes TypesOf(uint kind, bool isFirst) =>

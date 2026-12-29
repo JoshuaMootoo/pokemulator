@@ -77,6 +77,7 @@ internal sealed record Gen1Layout
     public uint EnemyStatus => 0xD069 - VariableShift;
     public uint Enemy => 0xCFE5 - VariableShift;
     public uint FontLoaded => 0xCFC4 - VariableShift;
+    public uint Screen => 0xC3A0;
     public uint IgnoredButtons => 0xCD6B;
 
     /// <summary>Returns null when the loaded game is not one of these.</summary>

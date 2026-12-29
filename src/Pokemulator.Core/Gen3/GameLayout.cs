@@ -46,6 +46,9 @@ internal sealed record GameLayout
     // Working RAM
     public required uint FieldControlsLocked { get; init; }
     public required uint BattleTypeFlags { get; init; }
+
+    /// <summary>The message on screen in battle, with the names filled in.</summary>
+    public required uint BattleText { get; init; }
     public required uint BattleOutcome { get; init; }
     public required uint PlayerParty { get; init; }
 

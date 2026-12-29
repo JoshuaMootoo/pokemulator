@@ -61,6 +61,9 @@ public sealed class TrackedPokemon
     /// <summary>The opposing species on the field when it died, if it died in battle.</summary>
     public int? KilledBySpecies { get; set; }
 
+    /// <summary>What it died of, worded to follow the place, such as "to Pidgey's Gust". Null if the game never said.</summary>
+    public string? CauseOfDeath { get; set; }
+
     /// <summary>Set when the player overrules a death, so the same 0 HP is not counted again.</summary>
     public bool DeathForgiven { get; set; }
 

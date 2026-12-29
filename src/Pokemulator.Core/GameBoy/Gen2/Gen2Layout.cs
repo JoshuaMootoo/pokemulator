@@ -78,6 +78,7 @@ internal sealed record Gen2Layout
     public required uint Enemy { get; init; }
     public required uint EnemyStatus { get; init; }
     public required uint LinkMode { get; init; }
+    public required uint Screen { get; init; }
 
     /// <summary>Zero in Gold and Silver, which have no Battle Tower.</summary>
     public uint InBattleTower { get; init; }
@@ -161,6 +162,7 @@ internal sealed record Gen2Layout
         Enemy = 0xD0EF,
         EnemyStatus = 0xCB4F,
         LinkMode = 0xD042,
+        Screen = 0xC3A0,
     };
 
     private static readonly Gen2Layout Crystal = new()
@@ -220,6 +222,7 @@ internal sealed record Gen2Layout
         Enemy = 0xD206,
         EnemyStatus = 0xC671,
         LinkMode = 0xC2DC,
+        Screen = 0xC4A0,
         InBattleTower = 0xCFC0,
     };
 

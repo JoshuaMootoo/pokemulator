@@ -75,6 +75,7 @@ internal sealed class Gen1Reader : GameBoyReader
             PlayerIsFree = inOverworld && Memory.ReadU8(Layout.IgnoredButtons) == 0 && Memory.ReadU8(Layout.ScriptedMovement) == 0,
             InBattle = inBattle,
             BattleTypes = inBattle ? ReadBattleTypes(battle == trainer, map) : BattleTypes.None,
+            BattleText = inBattle ? ReadBattleText(Layout.Screen) : null,
             BattleOutcome = OutcomeWith(party),
             Party = party,
             Enemy = enemy,
