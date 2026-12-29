@@ -37,15 +37,17 @@ internal static class JohtoEncounters
         Func<int, int?> areaOf, Func<int, int?> wildEncountersOf, Func<int, int?> scriptsOf)
     {
         Archive trees = rom.ReadArchive(johto.Headbutt);
+        int? safariArea = areaOf(johto.SafariMap);
         for (int map = 0; map < layout.MapCount; map++)
         {
             if (areaOf(map) is not { } area)
                 continue;
-            if (wildEncountersOf(map) is { } id && wild[id] is { Length: >= RecordSize } record)
+            // The Safari Zone and the contest have lists of their own. What is here for them is never used.
+            if (area != safariArea && map != johto.BugContestMap && wildEncountersOf(map) is { } id && wild[id] is { Length: >= RecordSize } record)
                 AddMap(areas, johto, map, area, record);
             AddTrees(areas, area, trees[map]);
         }
-        if (areaOf(johto.SafariMap) is { } safari)
+        if (safariArea is { } safari)
             AddSafari(areas, safari, rom.ReadArchive(johto.Safari));
         if (areaOf(johto.BugContestMap) is { } park)
             AddBugContest(areas, park, rom.ReadFile(johto.BugContest));

@@ -122,6 +122,10 @@ public class Gen4Tests
         Assert.Equal([(250, 45)], Find(battle, SpecialKind.OneOff, 0x400A, 0, ScriptCommands.Johto));
         Assert.Equal([(250, 70)], Find(battle, SpecialKind.OneOff, 0x400A, 1, ScriptCommands.Johto));
 
+        // An item handed over first, and how many, are not Pokemon.
+        byte[] item = [41, 0, 4, 0x80, 0xAB, 1, 41, 0, 5, 0x80, 1, 0];
+        Assert.Equal([(250, 45)], Find([.. item, .. battle], SpecialKind.OneOff, 0x400A, 0, ScriptCommands.Johto));
+
         byte[] prizes = [43, 0, 2, 0x40, 63, 0, 43, 0, 2, 0x40, 23, 0, 137, 0, 2, 0x40, 15, 0, 0, 0, 0, 0];
         Assert.Equal([(63, 15), (23, 15)], Find(prizes, SpecialKind.Gift, 0x4002, null, ScriptCommands.Johto));
     }

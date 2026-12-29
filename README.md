@@ -7,7 +7,8 @@ It tracks the English versions of these, including copies randomised with the Un
 - **Red, Blue and Yellow**
 - **Gold, Silver and Crystal**
 - **Ruby, Sapphire, Emerald, FireRed and LeafGreen**, and the ROM hack **Pokemon Unbound**
-- **Platinum**
+- **Diamond, Pearl and Platinum**
+- **HeartGold and SoulSilver**
 
 Other Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS games play, but without tracking. DS games need a phone with
 a 64-bit ARM processor. No games are included: use your own.
@@ -54,13 +55,14 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
   level until you have beaten all eight.
 - The encounter list separates morning, day and night, and includes trees, rocks, swarms and the Bug-Catching Contest.
 
-### Platinum
+### Diamond, Pearl, Platinum, HeartGold and SoulSilver
 
 - The encounter list separates morning, night, swarms, the Poke Radar and honey trees. "Walking" is what the day has.
   Pokemon that need a Game Boy Advance game in the DS are left out.
 - With no items in battle, everything but Poke Balls is missing from the bag during a battle.
-- Safari Balls in the Great Marsh are not refused, though a second catch there is recorded as a rule break.
+- Safari Balls are not refused, though a second catch in the Great Marsh or Safari Zone is recorded as a rule break.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
+- In HeartGold and SoulSilver, Kanto's gym leaders and Red follow the League. The level cap never goes down.
 
 ### Pokemon Unbound
 

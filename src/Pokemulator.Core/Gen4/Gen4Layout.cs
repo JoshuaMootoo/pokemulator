@@ -401,10 +401,12 @@ internal sealed record Gen4Layout
         [
             new(158, SpecialKind.Egg, "From Primo, for the right words", Choice: null),
             new(203, SpecialKind.Gift, "From Bill"),
-            new(236, SpecialKind.Gift),
+            new(236, SpecialKind.Gift, "With only one Pokémon in the party"),
             new(252, SpecialKind.Gift, "From the Karate King"),
             new(288, SpecialKind.Gift, "From the Elder"),
-            new(536, SpecialKind.Gift, "Game Corner prize", Variable: 0x4002, Choice: null),
+            new(536, SpecialKind.Gift, "Game Corner prize", Variable: 0x4002, Choice: 0),
+            new(536, SpecialKind.Gift, "Game Corner prize", Variable: 0x4002, Choice: 1),
+            new(536, SpecialKind.Gift, "Game Corner prize", Variable: 0x4002, Choice: 2),
             new(382, SpecialKind.Gift, "Game Corner prize", Variable: 0x4002, Choice: null),
             new(505, SpecialKind.Gift, "From Professor Oak, after Red", Variable: 0x8004, Choice: null),
             new(402, SpecialKind.Gift, "From Steven, after Red", Variable: 0x8004, Choice: null),
@@ -465,6 +467,7 @@ internal sealed record Gen4Layout
             .. HeartGold.Scripted.Select(s => (s.Kind, s.Choice, s.Map) switch
             {
                 (SpecialKind.OneOff, 0, _) when s.Variable is not null => s with { Choice = 1 },
+                (_, 1, 536) => s with { Choice = 3 },
                 (_, _, 525) => s with { Map = 524 },
                 _ => s,
             }),

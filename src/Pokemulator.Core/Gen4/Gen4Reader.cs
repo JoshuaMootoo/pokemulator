@@ -245,7 +245,8 @@ internal sealed class Gen4Reader : IGameReader
         | ((kind & 0x400) != 0 ? BattleTypes.WallyTutorial : 0) // The lesson in catching.
         | ((kind & 0x1000) != 0 ? BattleTypes.Safari : 0) // The Bug-Catching Contest, which lends its own balls too.
         | ((kind & 0x2000) != 0 ? BattleTypes.OtherExhibition : 0) // The Trainer House.
-        | (isFirst ? BattleTypes.FirstBattle : 0);
+        // The story goes on after losing a few battles, such as the first against the rival in Johto.
+        | (isFirst || (kind & 0x800) != 0 ? BattleTypes.FirstBattle : 0);
 
     private static BattleOutcome OutcomeOf(byte result) => (result & 0x3F) switch
     {
