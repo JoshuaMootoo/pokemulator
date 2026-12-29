@@ -100,15 +100,23 @@ public class Gen4Tests
         Assert.Equal((487, 25), Gen4Encounters.FindInScript(script, SpecialKind.OneOff));
     }
 
+    [Fact]
+    public void Finds_the_one_a_script_chooses()
+    {
+        byte[] script = [0x28, 0, 5, 0x80, 0xE3, 1, 0x28, 0, 6, 0x80, 0xE4, 1, 0xBD, 2, 4, 0x80, 47, 0, 0, 0];
+        Assert.Equal((483, 47), Gen4Encounters.FindInScript(script, SpecialKind.OneOff, 0x8005));
+        Assert.Equal((484, 47), Gen4Encounters.FindInScript(script, SpecialKind.OneOff, 0x8006));
+    }
+
     /// <summary>
-    /// Plays the start of a real copy, for checking addresses. Set POKEMULATOR_PLATINUM to its path. Nothing in it is
-    /// written to, and its battery save goes in a temporary folder.
+    /// Reads a real copy, for checking addresses. Set POKEMULATOR_DS_GAME to its path.
+    /// POKEMULATOR_REPORT names a file for what was read.
     /// </summary>
     [SkippableFact]
     public void Reads_a_real_copy()
     {
-        string? path = Environment.GetEnvironmentVariable("POKEMULATOR_PLATINUM");
-        Skip.If(path is null, "No copy of Platinum to check.");
+        string? path = Environment.GetEnvironmentVariable("POKEMULATOR_DS_GAME");
+        Skip.If(path is null, "No DS game to check.");
         using var rom = new NdsRom(File.OpenRead(path!));
         var reader = Gen4Reader.TryCreate(new NoMemory(), rom)!;
         var enforcer = new Gen4Enforcer(new NoMemory(), reader, rom);
@@ -117,7 +125,7 @@ public class Gen4Tests
         GameData data = reader.Data;
         Assert.Equal("Bulbasaur", data.SpeciesName(1));
         Assert.Equal("Arceus", data.SpeciesName(493));
-        Assert.Equal(10, data.Bosses.Count);
+        Assert.InRange(data.Bosses.Count, 10, 19);
         Assert.All(data.Bosses, b => Assert.InRange(b.TopLevel, 5, 99));
         Assert.True(data.Encounters.Count > 60);
 

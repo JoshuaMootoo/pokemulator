@@ -12,7 +12,7 @@ internal sealed class Gen4Reader : IGameReader
     private const uint PartyStart = 8;
 
     // Within the save.
-    private const uint FullSaveNeeded = 0x0C, SaveBody = 0x14, SaveParts = 0x20024;
+    private const uint FullSaveNeeded = 0x0C;
     private const int SaveBodySize = 0x20000;
 
     // Within the player's part of the save.
@@ -56,12 +56,12 @@ internal sealed class Gen4Reader : IGameReader
         if (trainerId == 0 || Follow(field + location) is not { } here || _tables.AreaOf(_memory.ReadU16(here)) is not { } area)
             return null;
 
-        const uint processes = 0, mapProcess = 0, openApplication = 4, currentTask = 0x10, runningMap = 0x68;
+        const uint processes = 0, mapProcess = 0, openApplication = 4, currentTask = 0x10;
         if (Follow(field + processes) is not { } manager)
             return null;
         uint? application = Follow(manager + openApplication);
         bool inBattle = application is { } app && _memory.ReadU32(app) == _memory.ReadU32(_layout.BattleApplication);
-        bool inOverworld = application is null && Follow(manager + mapProcess) is not null && _memory.ReadU32(field + runningMap) != 0;
+        bool inOverworld = application is null && Follow(manager + mapProcess) is not null && _memory.ReadU32(field + _layout.RunningMap) != 0;
 
         Battle? battle = null;
         if (inBattle)
@@ -204,7 +204,7 @@ internal sealed class Gen4Reader : IGameReader
             || Follow(application + request) is not { } asked || Follow(application + system) is not { } battle)
             return null;
 
-        const uint types = 0x2C, context = 0x30, fighters = 0x44, parties = 0x68, status = 0x240C, result = 0x2420;
+        const uint types = 0x2C, context = 0x30, fighters = 0x44, parties = 0x68;
         uint kind = _memory.ReadU32(battle + types);
         if (kind != _memory.ReadU32(asked) || _memory.ReadU32(battle + fighters) is not (2 or 4)
             || Follow(battle + parties) is not { } party || Follow(battle + parties + 4) is not { } enemies)
@@ -218,8 +218,8 @@ internal sealed class Gen4Reader : IGameReader
         bool hasSecondTeam = (kind & (twoTeams | partner)) != 0 && (kind & trainer) == 0;
         Pokemon? other = hasSecondTeam && Follow(battle + parties + 12) is { } more ? ReadPartyMember(more, 0) : null;
 
-        bool isFirst = (_memory.ReadU32(battle + status) & 1) != 0;
-        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + result)), party, enemy, other);
+        bool isFirst = (_memory.ReadU32(battle + _layout.BattleStatus) & 1) != 0;
+        return new Battle(TypesOf(kind, isFirst), OutcomeOf(_memory.ReadU8(battle + _layout.BattleResult)), party, enemy, other);
     }
 
     private static BattleTypes TypesOf(uint kind, bool isFirst) =>
@@ -321,10 +321,10 @@ internal sealed class Gen4Reader : IGameReader
     private uint? FindPart(uint save, int part)
     {
         Span<byte> entry = stackalloc byte[16];
-        _memory.Read(save + SaveParts + (uint)(part * entry.Length), entry);
+        _memory.Read(save + _layout.SaveParts + (uint)(part * entry.Length), entry);
         uint size = BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]), offset = BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
         return BinaryPrimitives.ReadInt32LittleEndian(entry) == part && size is > 0 and < SaveBodySize && offset < SaveBodySize
-            ? save + SaveBody + offset : null;
+            ? save + _layout.SaveBody + offset : null;
     }
 
     /// <summary>Follows a pointer, or returns null while it points at nothing.</summary>

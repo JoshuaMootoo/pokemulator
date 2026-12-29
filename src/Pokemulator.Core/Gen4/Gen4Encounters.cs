@@ -51,7 +51,7 @@ internal static class Gen4Encounters
         Archive scripts = rom.ReadArchive(layout.Scripts);
         foreach (ScriptedPokemon place in layout.Scripted)
         {
-            if (areaOf(place.Map) is { } area && scriptsOf(place.Map) is { } script && FindInScript(scripts[script], place.Kind) is { } found)
+            if (areaOf(place.Map) is { } area && scriptsOf(place.Map) is { } script && FindInScript(scripts[script], place.Kind, place.Variable) is { } found)
                 areas.Add(area, new SpecialPokemon(place.Kind, found.Species, found.Level, place.Note));
         }
 
@@ -63,8 +63,7 @@ internal static class Gen4Encounters
                 areas.Add(area, new SpecialPokemon(SpecialKind.Trade, Word(trade, 0), 0) { WantedSpecies = Word(trade, wantedOffset) });
         }
 
-        foreach ((int species, int level, string note) in ReadRoaming(layout, program))
-            areas.Add(GameData.Roaming, new SpecialPokemon(SpecialKind.OneOff, species, level, note));
+        AddRoaming(layout, program, areas);
         return areas.Build();
     }
 
@@ -118,7 +117,7 @@ internal static class Gen4Encounters
     private static void AddSpecialPlaces(Archive special, Gen4Layout layout, Archive wild, EncounterBuilder areas,
         Func<int, int?> areaOf, Func<int, int?> wildEncountersOf)
     {
-        const int feebasFile = 0, honeyFile = 2, trophyGardenFile = 8, marshNationalFile = 9, marshFile = 10;
+        const int feebasFile = 0, trophyGardenFile = 8, marshNationalFile = 9, marshFile = 10;
         const int lowest = 10, highest = 20, honeyLowest = 5, honeyHighest = 15;
 
         if (areaOf(layout.FeebasMap) is { } lake && special[feebasFile] is { Length: >= 4 } feebas)
@@ -128,7 +127,7 @@ internal static class Gen4Encounters
         (int Chance, string? Note)[] groups = [(70, null), (20, null), (1, "Only in four trees, different for every player")];
         for (int group = 0; group < groups.Length; group++)
         {
-            ReadOnlySpan<byte> tree = special[honeyFile + group];
+            ReadOnlySpan<byte> tree = special[layout.HoneyTreeFile + group];
             var slots = new List<WildSlot>();
             for (int i = 0; i < placeChances.Length && (i + 1) * 4 <= tree.Length; i++)
                 slots.Add(new WildSlot(Word(tree, i * 4), honeyLowest, honeyHighest, placeChances[i] * groups[group].Chance));
@@ -180,20 +179,31 @@ internal static class Gen4Encounters
     /// Finds the command that hands over or places a Pokemon. Scripts are not read from the start, because hacks move
     /// things around in them. A command is known by its number followed by a species and level that make sense.
     /// </summary>
-    internal static (int Species, int Level)? FindInScript(ReadOnlySpan<byte> script, SpecialKind kind)
+    internal static (int Species, int Level)? FindInScript(ReadOnlySpan<byte> script, SpecialKind kind, int? variable = null)
     {
         const ushort givePokemon = 0x96, giveEgg = 0x97;
         const ushort wildBattle = 0x124, legendaryBattle = 0x2BD, fatefulBattle = 0x318, giratinaBattle = 0x319;
+        const ushort setVariable = 0x28, firstVariable = 0x4000;
         const ushort noItem = 0, mostItems = 468;
+        int? chosen = null;
         for (int i = 0; i + 8 <= script.Length; i++)
         {
             ushort command = BinaryPrimitives.ReadUInt16LittleEndian(script[i..]);
             int species = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 2)..]);
             int level = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 4)..]);
             int item = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 6)..]);
+            bool levelFits = level is > 0 and <= 100;
+            if (variable is not null)
+            {
+                // The script puts each choice in a variable first, then starts the battle with whichever fits.
+                if (command == setVariable && species == variable && level is > 0 and < Gen4Pokemon.SpeciesCount)
+                    chosen ??= level;
+                else if (chosen is { } choice && command is wildBattle or legendaryBattle && species >= firstVariable && levelFits)
+                    return (choice, level);
+                continue;
+            }
             if (species is 0 or >= Gen4Pokemon.SpeciesCount)
                 continue;
-            bool levelFits = level is > 0 and <= 100;
             switch (kind)
             {
                 case SpecialKind.Egg when command == giveEgg:
@@ -210,12 +220,15 @@ internal static class Gen4Encounters
     /// The game has these in its code. A randomiser that changes them writes its own in space it adds after the
     /// program, with the levels a little before the species.
     /// </summary>
-    private static IEnumerable<(int Species, int Level, string Note)> ReadRoaming(Gen4Layout layout, byte[] program)
+    private static void AddRoaming(Gen4Layout layout, byte[] program, EncounterBuilder areas)
     {
-        (int Species, int Level)[] added = [(0x1024B0, 0x10248A), (0x1024B4, 0x102490), (0x1024C4, 0x1024A8), (0x1024C0, 0x1024A2), (0x1024BC, 0x10249C)];
-        bool randomised = program.Length >= added[2].Species + 4 && added.All(a =>
-            Word(program, a.Species) is > 0 and < Gen4Pokemon.SpeciesCount && program[a.Level] is > 0 and <= 100);
-        return layout.Roaming.Select((r, i) => randomised ? (Word(program, added[i].Species), program[added[i].Level], r.Note) : r);
+        bool randomised = layout.Roaming.All(r => r.Added.Species + 4 <= program.Length
+            && Word(program, r.Added.Species) is > 0 and < Gen4Pokemon.SpeciesCount && program[r.Added.Level] is > 0 and <= 100);
+        foreach (RoamingPokemon roaming in layout.Roaming)
+        {
+            (int species, int level) = randomised ? (Word(program, roaming.Added.Species), program[roaming.Added.Level]) : (roaming.Species, roaming.Level);
+            areas.Add(GameData.Roaming, new SpecialPokemon(SpecialKind.OneOff, species, level, roaming.Note));
+        }
     }
 
     private static int Word(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);

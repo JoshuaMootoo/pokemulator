@@ -28,7 +28,7 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
         Gen4Layout layout = reader.Layout;
         _gainExperience = Find(layout.GainExperience, FindExperienceCheck);
         _shouldLevelUp = Find(layout.ShouldLevelUp, FindLevelUpChecks);
-        LoadedCode?[] items = [.. layout.UseItem.Select(f => Find(f, FindItemLevelCheck))];
+        LoadedCode?[] items = [.. layout.UseItem.Select(f => Find(f, code => FindItemLevelCheck(code, layout.LevelAttribute)))];
         _useItem = [.. items.OfType<LoadedCode>()];
         CanCapLevels = _gainExperience is not null && _shouldLevelUp is not null && _useItem.Length == items.Length;
 
@@ -106,11 +106,10 @@ internal sealed class Gen4Enforcer : IRuleEnforcer
     }
 
     /// <summary>The first comparison with 100 after the function asks for a Pokemon's level. Vitamins compare with 100 too.</summary>
-    private static List<int>? FindItemLevelCheck(ushort[] code)
+    private static List<int>? FindItemLevelCheck(ushort[] code, byte levelAttribute)
     {
-        const ushort askForLevel = 0x21A1; // movs r1, #161
         const int reach = 48;
-        int asked = Array.IndexOf(code, askForLevel);
+        int asked = Array.IndexOf(code, (ushort)(0x2100 | levelAttribute)); // movs r1, #level
         if (asked < 0)
             return null;
         int check = Array.FindIndex(code, asked, Math.Min(reach, code.Length - asked), c => Compares(c, MaxLevel));
