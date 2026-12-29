@@ -236,7 +236,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             if (_battle.IsWild && _battle.Wild is null && game.Enemy is { } enemy)
                 StartWildEncounter(_battle, enemy, game);
             _battle.OtherWild ??= game.OtherEnemy;
-            _battle.OpposingSpecies = game.Enemy?.Species ?? _battle.OpposingSpecies;
+            Pokemon? standing = game.Enemy is { Hp: 0 } ? game.OtherEnemy ?? game.Enemy : game.Enemy;
+            _battle.OpposingSpecies = standing?.Species ?? _battle.OpposingSpecies;
             return;
         }
 

@@ -221,6 +221,15 @@ public sealed class NuzlockeTrackerTests : IDisposable
     }
 
     [Fact]
+    public void A_wild_pokemon_that_fainted_is_not_blamed_for_what_the_other_one_does()
+    {
+        Begin();
+        GameSnapshot battle = Battling(Pokemon(900, Zigzagoon, "X") with { Hp = 0 }, Route103, BattleTypes.None, _starter with { Hp = 0 });
+        Send(battle with { OtherEnemy = Pokemon(901, Pikachu, "Y") }, 10);
+        Assert.Equal(Pikachu, Assert.Single(Run.Pokemon).KilledBySpecies);
+    }
+
+    [Fact]
     public void Evolving_updates_the_same_pokemon()
     {
         Begin();
