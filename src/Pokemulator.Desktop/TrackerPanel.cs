@@ -78,7 +78,7 @@ internal sealed class TrackerPanel : DockPanel
 
     public void Refresh()
     {
-        TrackerReport report = TrackerReport.Read(_session, _tabs.Selected, _settings.Encounters, _settings.ShowSpecial);
+        TrackerReport report = TrackerReport.Read(_session, _tabs.Selected, _settings.Encounters, _settings.ShowSpecial, _settings.HideGifts);
         _summary.Text = report.Summary.Text;
         _summary.Foreground = Ui.BrushOf(report.Summary.Tone);
         _rows.Children.Clear();

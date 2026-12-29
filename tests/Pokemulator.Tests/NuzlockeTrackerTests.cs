@@ -1,6 +1,7 @@
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
+using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 using static Pokemulator.Tests.FakeRom;
 
@@ -223,6 +224,28 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Send(Walking(Route101, _starter with { Species = Marshtomp, Level = 16 }), 3);
         TrackedPokemon pokemon = Assert.Single(Run.Pokemon);
         Assert.Equal((Marshtomp, 16), (pokemon.Species, pokemon.Level));
+    }
+
+    [Fact]
+    public void Gifts_can_stay_secret_until_received()
+    {
+        Send(Walking(Route101, _starter), 40);
+        var guide = new AreaEncounters(Route102, [],
+        [
+            new SpecialPokemon(SpecialKind.Gift, Wurmple, 5, "From a fossil"),
+            new SpecialPokemon(SpecialKind.Egg, Pikachu, 0),
+            new SpecialPokemon(SpecialKind.OneOff, Zigzagoon, 30),
+        ]);
+        Assert.Equal(["Gifts, trades and one-offs", "Gift Pokemon  ·  level 5", "From a fossil", "Egg", "Zigzagoon  ·  one-off battle, level 30"], Lines());
+
+        // The egg hatches somewhere else, and the gift is only shown by one received here.
+        Send(Walking(Route101, _starter, Pokemon(50, Pikachu, "Sparky"), Pokemon(51, Wurmple, "Other")), 40);
+        Assert.Equal("Pikachu  ·  from an egg  ·  duplicate", Lines()[3]);
+        Assert.Equal("Gift Pokemon  ·  level 5", Lines()[1]);
+        Send(Walking(Route102, _starter, Pokemon(52, Wurmple, "Mine")), 40);
+        Assert.Equal("Wurmple  ·  gift, level 5  ·  duplicate", Lines()[1]);
+
+        List<string> Lines() => [.. TrackerReport.DescribeArea(Route102, guide, Run, _data, isHere: false, showSpecial: true, hideGifts: true).Lines.Select(l => l.Text)];
     }
 
     [Fact]

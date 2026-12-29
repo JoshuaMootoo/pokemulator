@@ -8,11 +8,11 @@ namespace Pokemulator.Desktop;
 /// <summary>Choices that apply to every game, kept as text in one file. Backups carry them in the same form.</summary>
 internal sealed class Settings
 {
-    // The first two are shared with the phone app, whose settings are otherwise its own.
-    private const string EncountersKey = "encounters", SpecialKey = "special";
+    // The first three are shared with the phone app, whose settings are otherwise its own.
+    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts";
     private const string ControlsKey = "pcControls", MutedKey = "pcMuted", TrackerKey = "pcTracker", WindowKey = "pcWindow";
 
-    private static readonly string[] Known = [EncountersKey, SpecialKey, ControlsKey, MutedKey, TrackerKey];
+    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, ControlsKey, MutedKey, TrackerKey];
 
     private readonly string _path;
     private readonly Dictionary<string, string> _values;
@@ -39,6 +39,9 @@ internal sealed class Settings
     /// <summary>Whether the encounter list includes gifts, trades and one-off battles.</summary>
     public bool ShowSpecial { get => GetBool(SpecialKey, true); set => Set(SpecialKey, value.ToString()); }
 
+    /// <summary>Whether the encounter list keeps what a gift, egg or trade gives secret until the player has it.</summary>
+    public bool HideGifts { get => GetBool(HideGiftsKey, false); set => Set(HideGiftsKey, value.ToString()); }
+
     public bool Muted { get => GetBool(MutedKey, false); set => Set(MutedKey, value.ToString()); }
 
     /// <summary>Whether the tracker is open beside the game.</summary>
@@ -64,6 +67,7 @@ internal sealed class Settings
         Dictionary<string, string> settings = _values.Where(v => Known.Contains(v.Key)).ToDictionary();
         settings[EncountersKey] = Encounters.ToString();
         settings[SpecialKey] = ShowSpecial.ToString();
+        settings[HideGiftsKey] = HideGifts.ToString();
         return settings;
     }
 

@@ -804,6 +804,15 @@ public sealed class MainActivity : Activity
         var special = new CheckBox(this) { Text = "Include gifts, trades and one-off battles", Checked = _preferences.ShowSpecial };
         special.SetTextColor(Ui.Text);
         content.AddView(special);
+        var hideGifts = new CheckBox(this)
+        {
+            Text = "Hide which Pokemon gifts, eggs and trades are until I get them",
+            Checked = _preferences.HideGifts,
+            Enabled = special.Checked,
+        };
+        hideGifts.SetTextColor(Ui.Text);
+        special.CheckedChange += (_, change) => hideGifts.Enabled = change.IsChecked;
+        content.AddView(hideGifts);
 
         var scroll = new ScrollView(this);
         scroll.AddView(content);
@@ -812,6 +821,7 @@ public sealed class MainActivity : Activity
             {
                 _preferences.Encounters = (EncounterList)(choices.CheckedRadioButtonId - 1);
                 _preferences.ShowSpecial = special.Checked;
+                _preferences.HideGifts = hideGifts.Checked;
                 _tracker?.Refresh();
             })!
             .SetNegativeButton("Cancel", (_, _) => { })!);

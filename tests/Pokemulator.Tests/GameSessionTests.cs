@@ -58,7 +58,7 @@ public sealed class GameSessionTests : IDisposable
         Assert.Equal(["Muddy", "Biter"], PartyMember.ReadAll(session).Select(p => p.Name));
         Assert.Equal(new ReportLine("Missed Wurmple", Tone.Warning), RunStatus.Read(session).Encounter);
 
-        TrackerReport Read(TrackerTab tab) => TrackerReport.Read(session, tab, EncounterList.All, showSpecial: true);
+        TrackerReport Read(TrackerTab tab) => TrackerReport.Read(session, tab, EncounterList.All, showSpecial: true, hideGifts: false);
     }
 
     [SkippableFact]

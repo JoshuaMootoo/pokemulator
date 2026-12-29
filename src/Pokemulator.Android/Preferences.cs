@@ -22,6 +22,13 @@ internal sealed class Preferences(Context context)
         set => _store.Edit()!.PutBoolean("special", value)!.Apply();
     }
 
+    /// <summary>Whether the encounter list keeps what a gift, egg or trade gives secret until the player has it.</summary>
+    public bool HideGifts
+    {
+        get => _store.GetBoolean("hideGifts", false);
+        set => _store.Edit()!.PutBoolean("hideGifts", value)!.Apply();
+    }
+
     public ControllerBindings Controller
     {
         get => _store.GetString("controller", null) is { } text ? ControllerBindings.Parse(text) : ControllerButtons.Defaults;
@@ -51,6 +58,7 @@ internal sealed class Preferences(Context context)
         {
             ["encounters"] = Encounters.ToString(),
             ["special"] = ShowSpecial.ToString(),
+            ["hideGifts"] = HideGifts.ToString(),
             ["hideButtons"] = HideButtonsForController.ToString(),
         };
         foreach (string key in TextKeys)
@@ -68,6 +76,8 @@ internal sealed class Preferences(Context context)
             Encounters = encounters;
         if (bool.TryParse(settings.GetValueOrDefault("special"), out bool special))
             ShowSpecial = special;
+        if (bool.TryParse(settings.GetValueOrDefault("hideGifts"), out bool hideGifts))
+            HideGifts = hideGifts;
         if (!bool.TryParse(settings.GetValueOrDefault("hideButtons"), out bool hide))
             return; // Made on a PC, which knows nothing of the settings below.
         HideButtonsForController = hide;

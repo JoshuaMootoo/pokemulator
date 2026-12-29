@@ -30,7 +30,8 @@ If the tracker gets something wrong, tap the Pokemon or
 encounter in the Tracker panel to correct it. Battle Frontier, Battle Tower, Trainer Tower and link battles are ignored, and so is losing to
 your rival in Professor Oak's lab.
 
-The encounter list can show every area, reveal areas as you visit them, or stay hidden. Everything in it, gifts and trades
+The encounter list can show every area, reveal areas as you visit them, or stay hidden. It can also keep which Pokemon gifts,
+eggs and trades are secret until you get them. Everything in it, gifts and trades
 included, is read from your ROM.
 
 ## Choosing rules

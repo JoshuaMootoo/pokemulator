@@ -35,18 +35,19 @@ public sealed record ReportRow(ReportLine Title, string Detail, string? PokemonK
 public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyList<ReportRow> Rows)
 {
     /// <param name="showSpecial">Whether to list gifts, trades and one-off battles.</param>
-    public static TrackerReport Read(GameSession session, TrackerTab tab, EncounterList list, bool showSpecial)
+    /// <param name="hideGifts">Whether to keep which Pokemon a gift, egg or trade gives secret until the player has it.</param>
+    public static TrackerReport Read(GameSession session, TrackerTab tab, EncounterList list, bool showSpecial, bool hideGifts)
     {
         TrackerReport? report = null;
         session.Synchronized(() => report = session.Tracker is { } tracker && session.Data is { } data
-            ? tracker.Run is { } run ? Describe(run, tracker, session.Latest, data, tab, list, showSpecial)
+            ? tracker.Run is { } run ? Describe(run, tracker, session.Latest, data, tab, list, showSpecial, hideGifts)
                 : new TrackerReport(new ReportLine("Waiting for your first Pokemon"), "Tracking starts by itself once you are walking around with a Pokemon.", [])
-            : new TrackerReport(new ReportLine("Tracking is off"), "This game plays normally, but tracking only supports the English versions of the main Pokemon games from Red and Blue to Emerald, including randomised copies, and Pokemon Unbound.", []));
+            : new TrackerReport(new ReportLine("Tracking is off"), "This game plays normally, but tracking only supports the English versions of the main Pokemon games from Red and Blue to Black 2 and White 2, including randomised copies, and Pokemon Unbound.", []));
         return report!;
     }
 
     private static TrackerReport Describe(NuzlockeRun run, NuzlockeTracker tracker, GameSnapshot? game, GameData data,
-        TrackerTab tab, EncounterList list, bool showSpecial)
+        TrackerTab tab, EncounterList list, bool showSpecial, bool hideGifts)
     {
         string summary = $"{(run.HasFailed ? "Run over" : run.PlayerName)}  ·  {run.Badges} {(run.Badges == 1 ? "badge" : "badges")}  ·  {run.DeathCount} dead";
         if (game is not null && tracker.CurrentCap(game) is { } cap)
@@ -55,7 +56,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         IReadOnlyList<ReportRow> rows = tab switch
         {
             TrackerTab.Pokemon => [.. run.Pokemon.OrderBy(p => p.IsDead).Select(p => DescribePokemon(p, data))],
-            TrackerTab.Encounters => DescribeAreas(run, game?.Area, data, list, showSpecial),
+            TrackerTab.Encounters => DescribeAreas(run, game?.Area, data, list, showSpecial, hideGifts),
             _ => [.. Enumerable.Reverse(run.Events).Select(e => new ReportRow(new ReportLine(e.Text, ToneOf(e.Kind)),
                 e.Time.ToLocalTime().ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)))],
         };
@@ -100,7 +101,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         return new ReportRow(new ReportLine(title, tone), from, PokemonKey: pokemon.Key);
     }
 
-    private static IReadOnlyList<ReportRow> DescribeAreas(NuzlockeRun run, int? here, GameData data, EncounterList list, bool showSpecial)
+    private static IReadOnlyList<ReportRow> DescribeAreas(NuzlockeRun run, int? here, GameData data, EncounterList list, bool showSpecial, bool hideGifts)
     {
         Dictionary<int, AreaEncounters> guide = list == EncounterList.Hidden ? []
             : data.Encounters.Where(a => list == EncounterList.All || run.VisitedAreas.Contains(a.Area))
@@ -109,10 +110,10 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
 
         // Where you are now comes first, then the game's own order, which roughly follows the story.
         IEnumerable<int> areas = guide.Keys.Union(run.Encounters.Select(e => e.Area)).OrderBy(a => a != here).ThenBy(a => a < 0).ThenBy(a => a);
-        return [.. areas.Select(area => DescribeArea(area, guide.GetValueOrDefault(area), run, data, area == here, showSpecial))];
+        return [.. areas.Select(area => DescribeArea(area, guide.GetValueOrDefault(area), run, data, area == here, showSpecial, hideGifts))];
     }
 
-    private static ReportRow DescribeArea(int area, AreaEncounters? guide, NuzlockeRun run, GameData data, bool isHere, bool showSpecial)
+    internal static ReportRow DescribeArea(int area, AreaEncounters? guide, NuzlockeRun run, GameData data, bool isHere, bool showSpecial, bool hideGifts)
     {
         Encounter? used = run.EncounterIn(area);
         (string status, Tone tone) = used?.Status switch
@@ -138,6 +139,18 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
             lines.Add(new ReportLine("Gifts, trades and one-offs", Tone.Good, StartsGroup: true));
             foreach (SpecialPokemon special in guide.Special)
             {
+                if (hideGifts && special.Kind != SpecialKind.OneOff && !IsReceived(special))
+                {
+                    lines.Add(new ReportLine(special.Kind switch
+                    {
+                        SpecialKind.Starter => $"Starter  ·  level {special.Level}",
+                        SpecialKind.Gift => $"Gift Pokemon  ·  level {special.Level}",
+                        SpecialKind.Egg => "Egg",
+                        _ => $"Trade  ·  for {data.SpeciesName(special.WantedSpecies)}",
+                    }));
+                    AddNote(special.Note);
+                    continue;
+                }
                 AddSpecies(special.Species, special.Kind switch
                 {
                     SpecialKind.Starter => $"starter, level {special.Level}",
@@ -159,9 +172,18 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         {
             bool owned = run.Pokemon.Exists(p => data.SameEvolutionLine(p.Species, species));
             lines.Add(new ReportLine($"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Tone.Muted : Tone.Normal));
+            AddNote(note);
+        }
+
+        void AddNote(string? note)
+        {
             if (note is not null)
                 lines.Add(new ReportLine(note, Tone.Muted, IsSmall: true));
         }
+
+        // An egg joins the run where it hatches, and a starter where tracking begins, so those can be anywhere.
+        bool IsReceived(SpecialPokemon special) => run.Pokemon.Exists(p => p.Origin is PokemonOrigin.Received or PokemonOrigin.BeforeTracking
+            && (p.Area == area || special.Kind is SpecialKind.Egg or SpecialKind.Starter) && data.SameEvolutionLine(p.Species, special.Species));
     }
 
     private static string MethodName(EncounterMethod method) => method switch

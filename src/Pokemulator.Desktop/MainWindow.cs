@@ -726,12 +726,16 @@ internal sealed class MainWindow : Window
             Choice(EncounterList.Hidden, "Hide, and show only my own encounters"),
         ];
         CheckBox special = Ui.Check("Include gifts, trades and one-off battles", _settings.ShowSpecial);
-        _dialogs.Show("Encounter list settings", Ui.Column(8, [.. choices, special]),
+        CheckBox hideGifts = Ui.Check("Hide which Pokemon gifts, eggs and trades are until I get them", _settings.HideGifts);
+        hideGifts.IsEnabled = _settings.ShowSpecial;
+        special.IsCheckedChanged += (_, _) => hideGifts.IsEnabled = special.IsChecked == true;
+        _dialogs.Show("Encounter list settings", Ui.Column(8, [.. choices, special, hideGifts]),
         [
             DialogButton.Do("Save", () =>
             {
                 _settings.Encounters = (EncounterList)choices.First(c => c.IsChecked == true).Tag!;
                 _settings.ShowSpecial = special.IsChecked == true;
+                _settings.HideGifts = hideGifts.IsChecked == true;
                 _tracker?.Refresh();
             }), DialogButton.Cancel,
         ]);

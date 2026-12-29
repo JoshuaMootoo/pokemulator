@@ -52,7 +52,7 @@ internal sealed class TrackerPanel : LinearLayout
             _tabs.AddView(button, Ui.Linear(0, Context!.Dp(40), 1, Context!.Dp(4)));
         }
 
-        TrackerReport report = TrackerReport.Read(_session, _tab, _preferences.Encounters, _preferences.ShowSpecial);
+        TrackerReport report = TrackerReport.Read(_session, _tab, _preferences.Encounters, _preferences.ShowSpecial, _preferences.HideGifts);
         _summary.Text = report.Summary.Text;
         _summary.SetTextColor(Ui.ColorOf(report.Summary.Tone));
         _rows.RemoveAllViews();
