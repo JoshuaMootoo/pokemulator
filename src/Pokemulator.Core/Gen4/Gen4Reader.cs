@@ -13,7 +13,6 @@ internal sealed class Gen4Reader : IGameReader
 
     // Within the save.
     private const uint FullSaveNeeded = 0x0C;
-    private const int SaveBodySize = 0x20000;
 
     // Within the player's part of the save.
     private const uint PlayerName = 4, PlayerTrainerId = 0x14, PlayerBadges = 0x1E;
@@ -52,8 +51,7 @@ internal sealed class Gen4Reader : IGameReader
             return null;
 
         uint trainerId = _memory.ReadU32(player + PlayerTrainerId);
-        const uint location = 0x1C;
-        if (trainerId == 0 || Follow(field + location) is not { } here || _tables.AreaOf(_memory.ReadU16(here)) is not { } area)
+        if (trainerId == 0 || Follow(field + _layout.Location) is not { } here || _tables.AreaOf(_memory.ReadU16(here)) is not { } area)
             return null;
 
         const uint processes = 0, mapProcess = 0, openApplication = 4, currentTask = 0x10;
@@ -81,6 +79,7 @@ internal sealed class Gen4Reader : IGameReader
         Span<byte> name = stackalloc byte[PlayerNameSize];
         _memory.Read(player + PlayerName, name);
         byte badges = _memory.ReadU8(player + PlayerBadges);
+        byte moreBadges = _layout.SecondRegion is { } second ? _memory.ReadU8(player + second.Badges) : (byte)0;
         return new GameSnapshot
         {
             TrainerId = trainerId,
@@ -94,8 +93,8 @@ internal sealed class Gen4Reader : IGameReader
             Party = members,
             Enemy = battle?.Enemy,
             OtherEnemy = battle?.OtherEnemy,
-            Badges = _layout.Gyms.Count(g => (badges >> g.BadgeBit!.Value & 1) != 0),
-            NextBoss = NextBoss(badges, ReadFlag(flags, _layout.LeagueStartedFlag), ReadFlag(flags, _layout.GameCompletedFlag)),
+            Badges = _layout.Gyms.Count(g => HasBadge(badges, g)) + (_layout.SecondRegion?.Gyms.Count(g => HasBadge(moreBadges, g)) ?? 0),
+            NextBoss = NextBoss(flags, badges, moreBadges),
             HasPokeBalls = FindPart(save, _layout.BagPart) is { } bag && HasPokeBalls(bag),
         };
     }
@@ -137,9 +136,24 @@ internal sealed class Gen4Reader : IGameReader
         if (!Gen4Pokemon.TryRename(data, Gen4Text.Encode(nicknamed ? name : _tables.RawSpeciesNames[pokemon.Species]), nicknamed))
             return false;
         _memory.Write(found.Address, data);
-        if (!found.InParty && Follow(_layout.SaveData) is { } save)
-            _memory.Write(save + FullSaveNeeded, [1, 0, 0, 0]); // Otherwise the game's next save would leave the PC out.
+        if (!found.InParty)
+            SaveBoxOf(found.Address);
         return true;
+    }
+
+    /// <summary>Has the game's next save include a box that was changed. It would otherwise leave the PC out to save time.</summary>
+    private void SaveBoxOf(uint address)
+    {
+        if (Follow(_layout.SaveData) is not { } save || FindPart(save, _layout.BoxesPart) is not { } boxes)
+            return;
+        if (_layout.ChangedBoxes is not { } changed)
+        {
+            _memory.Write(save + FullSaveNeeded, [1, 0, 0, 0]);
+            return;
+        }
+        int box = (int)(address - boxes - _layout.FirstBox) / _layout.BoxSize;
+        uint flags = _memory.ReadU32(boxes + changed) | 1u << box;
+        _memory.Write(boxes + changed, BitConverter.GetBytes(flags));
     }
 
     public bool TrySwapParty(string firstKey, string secondKey)
@@ -229,6 +243,8 @@ internal sealed class Gen4Reader : IGameReader
         | ((kind & 0x080) != 0 ? BattleTypes.BattleTower : 0)
         | ((kind & 0x200) != 0 ? BattleTypes.OtherExhibition : 0) // Pal Park.
         | ((kind & 0x400) != 0 ? BattleTypes.WallyTutorial : 0) // The lesson in catching.
+        | ((kind & 0x1000) != 0 ? BattleTypes.Safari : 0) // The Bug-Catching Contest, which lends its own balls too.
+        | ((kind & 0x2000) != 0 ? BattleTypes.OtherExhibition : 0) // The Trainer House.
         | (isFirst ? BattleTypes.FirstBattle : 0);
 
     private static BattleOutcome OutcomeOf(byte result) => (result & 0x3F) switch
@@ -242,15 +258,29 @@ internal sealed class Gen4Reader : IGameReader
         _ => BattleOutcome.None,
     };
 
-    private int? NextBoss(byte badges, bool leagueStarted, bool gameCompleted)
+    /// <summary>Position in the list of bosses of the next one to beat, or null once there are none left.</summary>
+    private int? NextBoss(uint flags, byte badges, byte moreBadges)
     {
+        const int leagueBosses = 2;
         for (int gym = 0; gym < _layout.Gyms.Count; gym++)
         {
-            if ((badges >> _layout.Gyms[gym].BadgeBit!.Value & 1) == 0)
+            if (!HasBadge(badges, _layout.Gyms[gym]))
                 return gym;
         }
-        return gameCompleted ? null : _layout.Gyms.Count + (leagueStarted ? 1 : 0);
+        if (!ReadFlag(flags, _layout.GameCompletedFlag))
+            return _layout.Gyms.Count + (ReadFlag(flags, _layout.LeagueStartedFlag) ? 1 : 0);
+        if (_layout.SecondRegion is not { } second)
+            return null;
+        int start = _layout.Gyms.Count + leagueBosses;
+        for (int gym = 0; gym < second.Gyms.Count; gym++)
+        {
+            if (!HasBadge(moreBadges, second.Gyms[gym]))
+                return start + gym;
+        }
+        return _memory.ReadU16(flags + (uint)second.BeatLastTrainer * 2) == 0 ? start + second.Gyms.Count : null;
     }
+
+    private static bool HasBadge(byte badges, BossTrainer gym) => (badges >> gym.BadgeBit!.Value & 1) != 0;
 
     private List<Pokemon>? ReadParty(uint party)
     {
@@ -298,9 +328,9 @@ internal sealed class Gen4Reader : IGameReader
     /// <summary>The address of every place in the PC.</summary>
     private IEnumerable<uint> BoxSlots()
     {
-        const uint firstBox = 4;
         return Follow(_layout.SaveData) is { } save && FindPart(save, _layout.BoxesPart) is { } boxes
-            ? Enumerable.Range(0, _layout.BoxCount * SlotsPerBox).Select(i => boxes + firstBox + (uint)(i * Gen4Pokemon.BoxSize)) : [];
+            ? Enumerable.Range(0, _layout.BoxCount * SlotsPerBox).Select(i =>
+                boxes + _layout.FirstBox + (uint)(i / SlotsPerBox * _layout.BoxSize + i % SlotsPerBox * Gen4Pokemon.BoxSize)) : [];
     }
 
     private bool HasPokeBalls(uint bag)
@@ -323,7 +353,7 @@ internal sealed class Gen4Reader : IGameReader
         Span<byte> entry = stackalloc byte[16];
         _memory.Read(save + _layout.SaveParts + (uint)(part * entry.Length), entry);
         uint size = BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]), offset = BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
-        return BinaryPrimitives.ReadInt32LittleEndian(entry) == part && size is > 0 and < SaveBodySize && offset < SaveBodySize
+        return BinaryPrimitives.ReadInt32LittleEndian(entry) == part && size > 0 && size < _layout.SaveBodySize && offset < _layout.SaveBodySize
             ? save + _layout.SaveBody + offset : null;
     }
 

@@ -95,18 +95,34 @@ public class Gen4Tests
     public void Finds_script_commands_whatever_comes_before_them()
     {
         byte[] script = [7, 0x96, 0, 133, 0, 20, 0, 0, 0, 0x0C, 0x80, 0x97, 0, 175, 0, 9, 0, 0x24, 1, 0xE7, 1, 25, 0, 0, 0];
-        Assert.Equal((133, 20), Gen4Encounters.FindInScript(script, SpecialKind.Gift));
-        Assert.Equal((175, 0), Gen4Encounters.FindInScript(script, SpecialKind.Egg));
-        Assert.Equal((487, 25), Gen4Encounters.FindInScript(script, SpecialKind.OneOff));
+        Assert.Equal([(133, 20)], Find(script, SpecialKind.Gift));
+        Assert.Equal([(175, 0)], Find(script, SpecialKind.Egg));
+        Assert.Equal([(487, 25)], Find(script, SpecialKind.OneOff));
     }
 
     [Fact]
     public void Finds_the_one_a_script_chooses()
     {
-        byte[] script = [0x28, 0, 5, 0x80, 0xE3, 1, 0x28, 0, 6, 0x80, 0xE4, 1, 0xBD, 2, 4, 0x80, 47, 0, 0, 0];
-        Assert.Equal((483, 47), Gen4Encounters.FindInScript(script, SpecialKind.OneOff, 0x8005));
-        Assert.Equal((484, 47), Gen4Encounters.FindInScript(script, SpecialKind.OneOff, 0x8006));
+        // The variables hold message numbers first, then the two choices, then the battle.
+        byte[] script = [0x28, 0, 5, 0x80, 3, 0, 0x28, 0, 5, 0x80, 0xE3, 1, 0x28, 0, 6, 0x80, 0xE4, 1, 0xBD, 2, 4, 0x80, 47, 0, 0, 0];
+        Assert.Equal([(483, 47)], Find(script, SpecialKind.OneOff, 0x8005, -1));
+        Assert.Equal([(484, 47)], Find(script, SpecialKind.OneOff, 0x8006, -1));
     }
+
+    [Fact]
+    public void Finds_what_a_johto_script_offers()
+    {
+        // Species in one variable and level in another, with a level for each game.
+        byte[] battle = [41, 0, 0x0A, 0x40, 250, 0, 41, 0, 4, 0x80, 45, 0, 41, 0, 4, 0x80, 70, 0, 0x4D, 2, 0x0A, 0x40, 4, 0x80, 0, 0, 0, 0];
+        Assert.Equal([(250, 45)], Find(battle, SpecialKind.OneOff, 0x400A, 0, ScriptCommands.Johto));
+        Assert.Equal([(250, 70)], Find(battle, SpecialKind.OneOff, 0x400A, 1, ScriptCommands.Johto));
+
+        byte[] prizes = [43, 0, 2, 0x40, 63, 0, 43, 0, 2, 0x40, 23, 0, 137, 0, 2, 0x40, 15, 0, 0, 0, 0, 0];
+        Assert.Equal([(63, 15), (23, 15)], Find(prizes, SpecialKind.Gift, 0x4002, null, ScriptCommands.Johto));
+    }
+
+    private static List<(int, int)> Find(byte[] script, SpecialKind kind, int? variable = null, int? choice = 0, ScriptCommands? commands = null) =>
+        Gen4Encounters.FindInScript(script, commands ?? ScriptCommands.Sinnoh, new ScriptedPokemon(1, kind, null, variable, choice));
 
     /// <summary>
     /// Reads a real copy, for checking addresses. Set POKEMULATOR_DS_GAME to its path.

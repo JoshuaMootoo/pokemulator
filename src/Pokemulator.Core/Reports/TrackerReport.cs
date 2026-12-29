@@ -171,6 +171,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         EncounterMethod.WalkingInMorning => "Walking in the morning",
         EncounterMethod.WalkingInSwarm => "Walking during a swarm",
         EncounterMethod.WalkingOnSomeDays => "Walking, on some days",
+        EncounterMethod.WalkingWithRadio => "Walking with the radio on",
         EncounterMethod.PokeRadar => "With the Poké Radar",
         EncounterMethod.HoneyTree => "Honey on a tree",
         EncounterMethod.Surfing => "Surfing",

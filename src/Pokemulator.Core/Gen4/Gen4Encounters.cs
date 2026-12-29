@@ -13,8 +13,8 @@ internal static class Gen4Encounters
     private const int RecordSize = 424;
     private const string Daily = "Which ones are there changes every day";
 
-    private static readonly int[] LandChances = [20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1];
-    private static readonly int[] CommonWaterChances = [60, 30, 5, 4, 1];
+    internal static readonly int[] LandChances = [20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1];
+    internal static readonly int[] CommonWaterChances = [60, 30, 5, 4, 1];
     private static readonly int[] BetterRodChances = [40, 40, 15, 4, 1];
 
     private static readonly (EncounterMethod Method, int Offset, int[] Chances)[] Water =
@@ -40,26 +40,33 @@ internal static class Gen4Encounters
     {
         var areas = new EncounterBuilder(Gen4Pokemon.SpeciesCount);
         Archive wild = rom.ReadArchive(layout.WildEncounters);
-        for (int map = 0; map < layout.MapCount; map++)
+        if (layout.Sinnoh is { } sinnoh)
         {
-            if (areaOf(map) is { } area && wildEncountersOf(map) is { } id && wild[id] is { Length: >= RecordSize } record)
-                AddMap(areas, area, record, hasSwarms: layout.SwarmMaps.Contains(map), allowsRadar: isOutdoors(map));
+            for (int map = 0; map < layout.MapCount; map++)
+            {
+                if (areaOf(map) is { } area && wildEncountersOf(map) is { } id && wild[id] is { Length: >= RecordSize } record)
+                    AddMap(areas, area, record, hasSwarms: sinnoh.SwarmMaps.Contains(map), allowsRadar: isOutdoors(map) || sinnoh.OtherRadarMaps.Contains(map));
+            }
+            AddSpecialPlaces(rom.ReadArchive(sinnoh.Archive), sinnoh, wild, areas, areaOf, wildEncountersOf);
         }
-        AddSpecialPlaces(rom.ReadArchive(layout.SpecialEncounters), layout, wild, areas, areaOf, wildEncountersOf);
         AddStartersAndFossils(rom, layout, program, areas, areaOf);
 
         Archive scripts = rom.ReadArchive(layout.Scripts);
         foreach (ScriptedPokemon place in layout.Scripted)
         {
-            if (areaOf(place.Map) is { } area && scriptsOf(place.Map) is { } script && FindInScript(scripts[script], place.Kind, place.Variable) is { } found)
-                areas.Add(area, new SpecialPokemon(place.Kind, found.Species, found.Level, place.Note));
+            if (areaOf(place.Map) is not { } area || scriptsOf(place.Map) is not { } script)
+                continue;
+            foreach ((int species, int level) in FindInScript(scripts[script], layout.Commands, place))
+                areas.Add(area, new SpecialPokemon(place.Kind, species, level, place.Note));
         }
 
         Archive trades = rom.ReadArchive(layout.Trades);
+        if (layout.Johto is { } johto)
+            JohtoEncounters.Add(rom, layout, johto, wild, trades, scripts, areas, areaOf, wildEncountersOf, scriptsOf);
         for (int i = 0; i < layout.TradeMaps.Count; i++)
         {
             const int wantedOffset = 0x4C;
-            if (areaOf(layout.TradeMaps[i]) is { } area && trades[i] is { Length: >= wantedOffset + 4 } trade)
+            if (layout.TradeMaps[i] is { } map && areaOf(map) is { } area && trades[i] is { Length: >= wantedOffset + 4 } trade)
                 areas.Add(area, new SpecialPokemon(SpecialKind.Trade, Word(trade, 0), 0) { WantedSpecies = Word(trade, wantedOffset) });
         }
 
@@ -114,7 +121,7 @@ internal static class Gen4Encounters
         }
     }
 
-    private static void AddSpecialPlaces(Archive special, Gen4Layout layout, Archive wild, EncounterBuilder areas,
+    private static void AddSpecialPlaces(Archive special, SinnohPlaces layout, Archive wild, EncounterBuilder areas,
         Func<int, int?> areaOf, Func<int, int?> wildEncountersOf)
     {
         const int feebasFile = 0, trophyGardenFile = 8, marshNationalFile = 9, marshFile = 10;
@@ -163,57 +170,69 @@ internal static class Gen4Encounters
     {
         if (areaOf(layout.Starters.Map) is { } start)
         {
-            byte[] code = rom.ReadOverlay(layout.Starters.Overlay).Code;
+            byte[] code = CodeOf(layout.Starters.Overlay);
             for (int i = 0; i < 3 && layout.Starters.Offset + (i + 1) * 4 <= code.Length; i++)
                 areas.Add(start, new SpecialPokemon(SpecialKind.Starter, Word(code, layout.Starters.Offset + i * 4), layout.Starters.Level));
         }
         if (areaOf(layout.Fossils.Map) is { } museum)
         {
-            int table = (int)(layout.Fossils.Table - NdsRom.ProgramStart);
-            for (int i = 0; i < layout.Fossils.Count; i++)
-                areas.Add(museum, new SpecialPokemon(SpecialKind.Gift, BinaryPrimitives.ReadUInt16LittleEndian(program.AsSpan(table + i * 4 + 2)), layout.Fossils.Level, "From a fossil"));
+            const int fossils = 7;
+            byte[] code = CodeOf(layout.Fossils.Overlay);
+            for (int i = 0; i < fossils; i++)
+                areas.Add(museum, new SpecialPokemon(SpecialKind.Gift, BinaryPrimitives.ReadUInt16LittleEndian(code.AsSpan(layout.Fossils.Offset + i * 4 + 2)), layout.Fossils.Level, "From a fossil"));
         }
+
+        byte[] CodeOf(int? overlay) => overlay is { } number ? rom.ReadOverlay(number).Code : program;
     }
 
     /// <summary>
-    /// Finds the command that hands over or places a Pokemon. Scripts are not read from the start, because hacks move
+    /// Finds the commands that hand over or place a Pokemon. Scripts are not read from the start, because hacks move
     /// things around in them. A command is known by its number followed by a species and level that make sense.
     /// </summary>
-    internal static (int Species, int Level)? FindInScript(ReadOnlySpan<byte> script, SpecialKind kind, int? variable = null)
+    internal static List<(int Species, int Level)> FindInScript(ReadOnlySpan<byte> script, ScriptCommands commands, ScriptedPokemon wanted)
     {
-        const ushort givePokemon = 0x96, giveEgg = 0x97;
-        const ushort wildBattle = 0x124, legendaryBattle = 0x2BD, fatefulBattle = 0x318, giratinaBattle = 0x319;
-        const ushort setVariable = 0x28, firstVariable = 0x4000;
-        const ushort noItem = 0, mostItems = 468;
-        int? chosen = null;
+        const int firstVariable = 0x4000, noLevel = 0, mostItems = 468;
+        var found = new List<(int, int)>();
+        var values = new Dictionary<int, List<int>>(); // What the script has put in each variable so far.
         for (int i = 0; i + 8 <= script.Length; i++)
         {
-            ushort command = BinaryPrimitives.ReadUInt16LittleEndian(script[i..]);
+            int command = BinaryPrimitives.ReadUInt16LittleEndian(script[i..]);
             int species = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 2)..]);
             int level = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 4)..]);
             int item = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 6)..]);
-            bool levelFits = level is > 0 and <= 100;
-            if (variable is not null)
+            if (commands.SetVariable.Contains(command) && species >= firstVariable && level is > 0 and < Gen4Pokemon.SpeciesCount)
             {
-                // The script puts each choice in a variable first, then starts the battle with whichever fits.
-                if (command == setVariable && species == variable && level is > 0 and < Gen4Pokemon.SpeciesCount)
-                    chosen ??= level;
-                else if (chosen is { } choice && command is wildBattle or legendaryBattle && species >= firstVariable && levelFits)
-                    return (choice, level);
+                if (!values.TryGetValue(species, out List<int>? list))
+                    values[species] = list = [];
+                list.Add(level);
                 continue;
             }
-            if (species is 0 or >= Gen4Pokemon.SpeciesCount)
-                continue;
-            switch (kind)
+
+            bool fits = wanted.Kind switch
             {
-                case SpecialKind.Egg when command == giveEgg:
-                    return (species, 0);
-                case SpecialKind.Gift when command == givePokemon && levelFits && item is >= noItem and < mostItems:
-                case SpecialKind.OneOff when command is wildBattle or legendaryBattle or fatefulBattle or giratinaBattle && levelFits:
-                    return (species, level);
-            }
+                SpecialKind.Egg => command == commands.GiveEgg,
+                SpecialKind.Gift => command == commands.GivePokemon && item < mostItems,
+                _ => commands.Battles.Contains(command),
+            };
+            if (!fits || (wanted.Variable is { } variable ? species != variable && !IsOtherChoice(species, variable) : species is 0 or >= Gen4Pokemon.SpeciesCount))
+                continue;
+
+            int[] levels = wanted.Kind == SpecialKind.Egg ? [noLevel] : level >= firstVariable ? [.. values.GetValueOrDefault(level) ?? []] : [level];
+            if (levels.Length == 0 || (wanted.Kind != SpecialKind.Egg && !levels.All(l => l is > 0 and <= 100)))
+                continue;
+            int[] choices = wanted.Variable is null ? [species] : [.. values.GetValueOrDefault(wanted.Variable.Value) ?? []];
+            if (choices.Length == 0)
+                continue;
+            if (wanted.Choice is { } choice)
+                return [(Pick(choices, choice), Pick(levels, choice))];
+            found.AddRange(choices.Select(c => (c, levels[0])));
         }
-        return null;
+        return [.. found.Distinct()];
+
+        static int Pick(int[] options, int choice) => options[Math.Clamp(choice < 0 ? options.Length + choice : choice, 0, options.Length - 1)];
+
+        // The choices can be copied to another of the variables that scripts pass things in before the battle.
+        static bool IsOtherChoice(int operand, int variable) => operand >= 0x8000 && variable >= 0x8000;
     }
 
     /// <summary>
@@ -222,7 +241,8 @@ internal static class Gen4Encounters
     /// </summary>
     private static void AddRoaming(Gen4Layout layout, byte[] program, EncounterBuilder areas)
     {
-        bool randomised = layout.Roaming.All(r => r.Added.Species + 4 <= program.Length
+        bool unchanged = layout.UnchangedRoaming is { } place && (ushort)Word(program, place.Offset) == place.Instruction;
+        bool randomised = !unchanged && layout.Roaming.All(r => r.Added.Species + 4 <= program.Length
             && Word(program, r.Added.Species) is > 0 and < Gen4Pokemon.SpeciesCount && program[r.Added.Level] is > 0 and <= 100);
         foreach (RoamingPokemon roaming in layout.Roaming)
         {
@@ -231,5 +251,5 @@ internal static class Gen4Encounters
         }
     }
 
-    private static int Word(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);
+    internal static int Word(ReadOnlySpan<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);
 }

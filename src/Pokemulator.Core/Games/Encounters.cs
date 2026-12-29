@@ -27,6 +27,9 @@ public enum EncounterMethod
 
     /// <summary>In the grass, picked from a longer list that the game goes through day by day.</summary>
     WalkingOnSomeDays,
+
+    /// <summary>In the grass, while the radio plays the music of another region.</summary>
+    WalkingWithRadio,
 }
 
 public enum SpecialKind

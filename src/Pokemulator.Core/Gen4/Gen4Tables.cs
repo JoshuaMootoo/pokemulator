@@ -10,9 +10,11 @@ internal sealed class Gen4Tables
     private const int MapHeaderSize = 24;
 
     private readonly byte[] _mapHeaders;
+    private readonly MapHeaderFormat _format;
 
     public Gen4Tables(NdsRom rom, Gen4Layout layout, byte[] program)
     {
+        _format = layout.MapHeader;
         _mapHeaders = program.AsSpan((int)(layout.MapHeaders - NdsRom.ProgramStart), layout.MapCount * MapHeaderSize).ToArray();
         Species = rom.ReadArchive(layout.Species);
         Experience = rom.ReadArchive(layout.Experience);
@@ -37,6 +39,7 @@ internal sealed class Gen4Tables
         {
             Title = layout.Title,
             RegionName = layout.RegionName,
+            BadgeCount = layout.Gyms.Count + (layout.SecondRegion?.Gyms.Count ?? 0),
             Encounters = Gen4Encounters.Load(rom, layout, program, AreaOf, WildEncountersOf, ScriptsOf, IsOutdoors),
             BossesByDifficulty = [ReadBosses(rom, layout, Names(layout.Files.TrainerNames))],
         };
@@ -64,12 +67,17 @@ internal sealed class Gen4Tables
     public string[] TypeNames { get; }
 
     /// <summary>The area a map belongs to, or null if there is no such map.</summary>
-    public int? AreaOf(int map) => HeaderOf(map) is { Length: > 0 } header ? header[0x12] : null;
+    public int? AreaOf(int map) => HeaderOf(map) is { Length: > 0 } header ? header[_format.Area] : null;
 
-    private int? WildEncountersOf(int map) =>
-        HeaderOf(map) is { Length: > 0 } header && BinaryPrimitives.ReadUInt16LittleEndian(header[0x0E..]) is var id and not 0xFFFF ? id : null;
+    private int? WildEncountersOf(int map)
+    {
+        if (HeaderOf(map) is not { Length: > 0 } header)
+            return null;
+        int id = _format.WildIsByte ? header[_format.Wild] : BinaryPrimitives.ReadUInt16LittleEndian(header[_format.Wild..]);
+        return id == (_format.WildIsByte ? 0xFF : 0xFFFF) ? null : id;
+    }
 
-    private int? ScriptsOf(int map) => HeaderOf(map) is { Length: > 0 } header ? BinaryPrimitives.ReadUInt16LittleEndian(header[4..]) : null;
+    private int? ScriptsOf(int map) => HeaderOf(map) is { Length: > 0 } header ? BinaryPrimitives.ReadUInt16LittleEndian(header[_format.Scripts..]) : null;
 
     private bool IsOutdoors(int map)
     {
@@ -98,16 +106,25 @@ internal sealed class Gen4Tables
         return found;
     }
 
-    /// <summary>The gym leaders in order, then the strongest of the Elite Four, then the Champion.</summary>
-    private static List<Boss> ReadBosses(NdsRom rom, Gen4Layout layout, string[] names)
+    /// <summary>
+    /// The gym leaders in order, then the strongest of the Elite Four, then the Champion, then the second region's.
+    /// With two regions the cap never goes back down, even where a later leader is weaker than an earlier one.
+    /// </summary>
+    private static IReadOnlyList<Boss> ReadBosses(NdsRom rom, Gen4Layout layout, string[] names)
     {
         Archive trainers = rom.ReadArchive(layout.Trainers), parties = rom.ReadArchive(layout.TrainerParties);
-        return
+        List<Boss> bosses =
         [
             .. layout.Gyms.Select(g => ReadBoss(g.Trainer)),
             layout.EliteFour.Select(ReadBoss).MaxBy(b => b.TopLevel)!,
             ReadBoss(layout.Champion),
         ];
+        if (layout.SecondRegion is not { } second)
+            return bosses;
+        bosses.AddRange([.. second.Gyms.Select(g => ReadBoss(g.Trainer)), ReadBoss(second.LastTrainer)]);
+        for (int i = 1; i < bosses.Count; i++)
+            bosses[i] = bosses[i] with { TopLevel = Math.Max(bosses[i].TopLevel, bosses[i - 1].TopLevel) };
+        return bosses;
 
         Boss ReadBoss(int id)
         {
@@ -116,7 +133,7 @@ internal sealed class Gen4Tables
             if (trainer.Length > 3)
             {
                 // Pokemon with their own moves or items take more space.
-                int size = (trainer[0] & 3) switch { 0 => 8, 1 => 16, 2 => 10, _ => 18 };
+                int size = (trainer[0] & 3) switch { 0 => 6, 1 => 14, 2 => 8, _ => 16 } + layout.TrainerPokemonExtra;
                 for (int i = 0; i < trainer[3] && (i + 1) * size <= party.Length; i++)
                     top = Math.Max(top, BinaryPrimitives.ReadUInt16LittleEndian(party[(i * size + 2)..]));
             }
