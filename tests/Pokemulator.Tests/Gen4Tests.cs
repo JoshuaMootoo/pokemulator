@@ -15,12 +15,13 @@ public class Gen4Tests
     ];
 
     /// <summary>Writes a Pokemon in the game's encrypted form, separately from the decoder it tests.</summary>
-    private static byte[] Make(uint personality, int species, string nickname, int level, int hp)
+    private static byte[] Make(uint personality, int species, string nickname, int level, int hp, int item = 0)
     {
         var data = new byte[236];
         BinaryPrimitives.WriteUInt32LittleEndian(data, personality);
         var blocks = new Dictionary<char, byte[]> { ['A'] = new byte[32], ['B'] = new byte[32], ['C'] = new byte[32], ['D'] = new byte[32] };
         BinaryPrimitives.WriteUInt16LittleEndian(blocks['A'], (ushort)species);
+        BinaryPrimitives.WriteUInt16LittleEndian(blocks['A'].AsSpan(2), (ushort)item);
         BinaryPrimitives.WriteUInt32LittleEndian(blocks['A'].AsSpan(4), 77);
         blocks['C'].AsSpan(0, 22).Fill(0xFF);
         Gen4Text.Encode(nickname).CopyTo(blocks['C'], 0);
@@ -187,6 +188,85 @@ public class Gen4Tests
         Assert.True(data.Encounters.Count > 60);
 
         RealCopyReport.Write(data);
+    }
+
+    private const uint PartyAt = 0x100, BoxAt = 0x1000, ExtraAt = PartyAt + 8 + 6 * 236;
+
+    private static (FakeMemory Memory, DsParty Party, byte[][] Members) MakeParty(params int[] items)
+    {
+        var memory = new FakeMemory();
+        byte[][] members = [.. items.Select((item, i) => Make((uint)(i << 13 | 5), 387 + i, "ONE", 12, 33, item))];
+        memory.Write(PartyAt, [6, 0, 0, 0, (byte)items.Length, 0, 0, 0]);
+        for (int i = 0; i < 6; i++)
+        {
+            memory.Write(PartyAt + 8 + (uint)i * 236, i < members.Length ? members[i] : PokemonCipher.Empty(236));
+            memory.Write(ExtraAt + (uint)i * 5, i < members.Length ? [.. Enumerable.Repeat((byte)(i + 1), 5)] : new byte[5]);
+        }
+        memory.Write(BoxAt, PokemonCipher.Empty(136));
+        return (memory, new DsParty(memory, PartyAt, 236, 5), members);
+    }
+
+    [Fact]
+    public void Depositing_closes_the_gap_and_withdrawing_adds_to_the_end()
+    {
+        (FakeMemory memory, DsParty party, byte[][] members) = MakeParty(0, 0, 0);
+        Assert.True(PokemonCipher.IsEmpty(memory.Take(BoxAt, 136)));
+
+        Assert.Equal(BoxMoveResult.Done, party.Move(PartyAt + 8, BoxAt, null));
+        Assert.Equal(2u, memory.ReadU32(PartyAt + 4));
+        Assert.Equal([.. members[1], .. members[2], .. PokemonCipher.Empty(236)], memory.Take(PartyAt + 8, 3 * 236));
+        Assert.Equal([2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0], memory.Take(ExtraAt, 15));
+        Assert.Equal(members[0][..136], memory.Take(BoxAt, 136));
+
+        byte[] joining = PokemonCipher.ToParty(memory.Take(BoxAt, 136), 236, 12, [40, 11, 12, 13, 14, 15], 7, 12);
+        Assert.Equal(BoxMoveResult.Done, party.Move(null, BoxAt, joining));
+        Assert.Equal(3u, memory.ReadU32(PartyAt + 4));
+        Assert.True(PokemonCipher.IsEmpty(memory.Take(BoxAt, 136)));
+        Assert.True(PokemonCipher.IsAtRest(memory.Take(PartyAt + 8 + 2 * 236, 236)));
+        Assert.True(Gen4Pokemon.TryDecode(memory.Take(PartyAt + 8 + 2 * 236, 236), out Gen4Pokemon? back));
+        Assert.Equal((387, 12, 7, 40), (back!.Species, back.Level, back.Hp, back.MaxHp));
+    }
+
+    [Fact]
+    public void Swapping_with_the_PC_takes_the_same_place()
+    {
+        (FakeMemory memory, DsParty party, byte[][] members) = MakeParty(0, 0, 0, 0, 0, 0);
+        byte[] joining = Make(9 << 13 | 5, 399, "NEW", 5, 20);
+        memory.Write(BoxAt, joining[..136]);
+
+        Assert.Equal(BoxMoveResult.PartyFull, party.Move(null, BoxAt, joining));
+        Assert.Equal(BoxMoveResult.Done, party.Move(PartyAt + 8 + 236, BoxAt, joining));
+        Assert.Equal(6u, memory.ReadU32(PartyAt + 4));
+        Assert.Equal([.. members[0], .. joining, .. members[2]], memory.Take(PartyAt + 8, 3 * 236));
+        Assert.Equal(members[1][..136], memory.Take(BoxAt, 136));
+        Assert.Equal([1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3], memory.Take(ExtraAt, 15));
+    }
+
+    [Fact]
+    public void The_PC_takes_no_mail_and_nobody_the_game_is_using()
+    {
+        (FakeMemory memory, DsParty party, _) = MakeParty(137, 148, 149);
+        byte[] before = memory.Take(0, 0x2000);
+        Assert.Equal(BoxMoveResult.HoldsMail, party.Move(PartyAt + 8, BoxAt, null));
+        Assert.Equal(BoxMoveResult.HoldsMail, party.Move(PartyAt + 8 + 236, BoxAt, null));
+        Assert.Equal(before, memory.Take(0, 0x2000));
+        Assert.Equal(BoxMoveResult.Done, party.Move(PartyAt + 8 + 2 * 236, BoxAt, null));
+
+        (memory, party, byte[][] members) = MakeParty(0, 0);
+        Scramble(members[1].AsSpan(8, 128), BinaryPrimitives.ReadUInt16LittleEndian(members[1].AsSpan(6)));
+        memory.Write(PartyAt + 8 + 236, members[1]);
+        before = memory.Take(0, 0x2000);
+        Assert.Equal(BoxMoveResult.Busy, party.Move(PartyAt + 8, BoxAt, null));
+        Assert.Equal(before, memory.Take(0, 0x2000));
+    }
+
+    private sealed class FakeMemory : IGameMemory
+    {
+        private readonly byte[] _bytes = new byte[0x2000];
+
+        public void Read(uint address, Span<byte> destination) => _bytes.AsSpan((int)address, destination.Length).CopyTo(destination);
+        public void Write(uint address, ReadOnlySpan<byte> data) => data.CopyTo(_bytes.AsSpan((int)address));
+        public byte[] Take(uint address, int length) => _bytes[(int)address..((int)address + length)];
     }
 
     private sealed class NoMemory : IGameMemory

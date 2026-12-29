@@ -78,6 +78,9 @@ internal sealed record Gen4Layout
 {
     public required string GameCode { get; init; }
     public required string Title { get; init; }
+
+    /// <summary>The number the games know this one by.</summary>
+    public required byte Version { get; init; }
     public required string RegionName { get; init; }
 
     // Pointers to the save and to the state of the world outside.
@@ -118,6 +121,12 @@ internal sealed record Gen4Layout
     public required int BoxCount { get; init; }
     public uint FirstBox { get; init; } = 4;
     public int BoxSize { get; init; } = 30 * Gen4Pokemon.BoxSize;
+
+    /// <summary>Within the PC, the names of the boxes.</summary>
+    public uint BoxNames { get; init; } = 4 + 18 * 30 * Gen4Pokemon.BoxSize;
+
+    /// <summary>What the save keeps for each place in the party besides the Pokemon, such as what an Aprijuice has done.</summary>
+    public int PartyExtraSize { get; init; }
 
     /// <summary>Within the PC, which boxes the next save has to write, one bit each. Null when a save writes them all or none.</summary>
     public uint? ChangedBoxes { get; init; }
@@ -178,6 +187,7 @@ internal sealed record Gen4Layout
     {
         GameCode = "CPUE",
         Title = "Pokemon Platinum",
+        Version = 12,
         RegionName = "Sinnoh",
         SaveData = 0x021C0794,
         FieldSystem = 0x021C07DC,
@@ -275,6 +285,7 @@ internal sealed record Gen4Layout
     {
         GameCode = "ADAE",
         Title = "Pokemon Diamond",
+        Version = 10,
         SaveData = 0x021C59C8,
         FieldSystem = 0x021C5A08,
         BattleApplication = 0x020F2D94,
@@ -339,6 +350,7 @@ internal sealed record Gen4Layout
     {
         GameCode = "APAE",
         Title = "Pokemon Pearl",
+        Version = 11,
         Species = "poketool/personal_pearl/personal.narc",
         WildEncounters = "fielddata/encountdata/p_enc_data.narc",
         Scripted = [.. Diamond.Scripted.Select(s => s.Variable is null ? s : s with { Variable = 0x8006 })],
@@ -350,6 +362,7 @@ internal sealed record Gen4Layout
     {
         GameCode = "IPKE",
         Title = "Pokemon HeartGold",
+        Version = 7,
         RegionName = "Johto and Kanto",
         SaveData = 0x021D2228,
         FieldSystem = 0x021D4158,
@@ -377,6 +390,8 @@ internal sealed record Gen4Layout
         FirstBox = 0,
         BoxSize = 0x1000,
         ChangedBoxes = 0x12004,
+        BoxNames = 0x12008,
+        PartyExtraSize = 5,
         MapHeader = MapHeaderFormat.Johto,
         Commands = ScriptCommands.Johto,
         Text = "a/0/2/7",
@@ -461,6 +476,7 @@ internal sealed record Gen4Layout
     {
         GameCode = "IPGE",
         Title = "Pokemon SoulSilver",
+        Version = 8,
         WildEncounters = "a/1/3/6",
         Scripted =
         [

@@ -10,6 +10,9 @@ internal static class Gen5Sheet
     private const int Shedinja = 292;
     private const int StatusOffset = 0x88, MaxHpOffset = 0x90;
 
+    // The game keeps Speed third from last. People expect it at the end.
+    private static readonly int[] StatOrder = [0, 1, 2, 4, 5, 3];
+
     public static PokemonSheet? Read(Gen5Tables tables, ReadOnlySpan<byte> raw)
     {
         Span<byte> data = stackalloc byte[raw.Length >= Gen5Pokemon.PartySize ? Gen5Pokemon.PartySize : Gen5Pokemon.BoxSize];
@@ -58,14 +61,23 @@ internal static class Gen5Sheet
         return form > 0 && info.Length > 32 && form < info[32] && Short(info, 28) is > 0 and var first ? first + form - 1 : species;
     }
 
+    /// <summary>Makes a Pokemon from the PC one for the party, or returns null when its data does not add up.</summary>
+    public static byte[]? ToParty(Gen5Tables tables, ReadOnlySpan<byte> boxed, int? hp, byte gameVersion)
+    {
+        if (!PokemonCipher.IsAtRest(boxed) || Read(tables, boxed) is not { } sheet)
+            return null;
+        var stats = new int[StatOrder.Length];
+        for (int i = 0; i < stats.Length; i++)
+            stats[StatOrder[i]] = sheet.Stats[i].Value;
+        return PokemonCipher.ToParty(boxed, Gen5Pokemon.PartySize, sheet.Level, stats, hp, gameVersion);
+    }
+
     private static List<StatLine> ReadStats(ReadOnlySpan<byte> data, ReadOnlySpan<byte> info, ReadOnlySpan<byte> effort, uint ivs,
         int level, int nature, bool inParty, int species)
     {
-        // The game keeps Speed third from last. People expect it at the end.
-        ReadOnlySpan<int> order = [0, 1, 2, 4, 5, 3];
         ReadOnlySpan<string> names = ["HP", "Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def"];
-        var stats = new List<StatLine>(order.Length);
-        foreach (int stat in order)
+        var stats = new List<StatLine>(StatOrder.Length);
+        foreach (int stat in StatOrder)
         {
             int iv = (int)(ivs >> (stat * 5)) & 31, ev = effort[stat];
             // Natures go through every pair of the five stats: one raised, one lowered.

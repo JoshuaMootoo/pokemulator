@@ -8,7 +8,7 @@ namespace Pokemulator.Core.Gen5;
 /// <summary>Reads game state out of a running Gen 5 game.</summary>
 internal sealed class Gen5Reader : IGameReader
 {
-    private const int PartySlots = 6, SlotsPerBox = 30, BoxCount = 24, League = 8;
+    private const int PartySlots = DsParty.Slots, SlotsPerBox = 30, BoxNameSize = 40, BoxCount = 24, League = 8;
     private const uint PartyStart = 8;
 
     // Within the object everything hangs from.
@@ -18,7 +18,10 @@ internal sealed class Gen5Reader : IGameReader
     private const uint CurrentMap = 0x114, LastItems = 0x18C, EventWork = 0x1AC, LastBattleResult = 0x1BC;
 
     // Numbers of the save's parts.
-    private const int FirstBox = 1, BagPart = 0x19, PartyPart = 0x1A, PlayerPart = 0x1B, BadgePart = 0x34;
+    private const int BoxNamesPart = 0, FirstBox = 1, BagPart = 0x19, PartyPart = 0x1A, PlayerPart = 0x1B, BadgePart = 0x34;
+
+    // Within the part about the boxes.
+    private const uint BoxNames = 4, UnlockedBoxes = 0x3DD;
 
     // Within the player's part of the save.
     private const uint PlayerName = 4, PlayerTrainerId = 0x14, Badges = 4;
@@ -157,15 +160,79 @@ internal sealed class Gen5Reader : IGameReader
     {
         if (Read() is not { PlayerIsFree: true } || Find(firstKey) is not { InParty: true } first || Find(secondKey) is not { InParty: true } second)
             return false;
-        Span<byte> firstData = stackalloc byte[Gen5Pokemon.PartySize], secondData = stackalloc byte[Gen5Pokemon.PartySize];
-        _memory.Read(first.Address, firstData);
-        _memory.Read(second.Address, secondData);
-        if (!PokemonCipher.IsAtRest(firstData) || !PokemonCipher.IsAtRest(secondData))
-            return false;
-        _memory.Write(first.Address, secondData);
-        _memory.Write(second.Address, firstData);
-        return true;
+        return FindParty() is { } party && party.TrySwap(first.Address, second.Address);
     }
+
+    public IReadOnlyList<PcBox> ReadStorage()
+    {
+        if (FindPart(BoxNamesPart) is not { } about)
+            return [];
+        // The player starts with some of the boxes and gets the rest later.
+        int unlocked = _memory.ReadU8(about + UnlockedBoxes);
+        uint names = about + BoxNames;
+        var boxes = new List<PcBox>();
+        Span<byte> name = stackalloc byte[BoxNameSize];
+        var data = new byte[Gen5Pokemon.BoxSize];
+        foreach (uint[] places in BoxSlots().Chunk(SlotsPerBox).Take(unlocked))
+        {
+            var slots = new Pokemon?[places.Length];
+            for (int i = 0; i < slots.Length; i++)
+            {
+                _memory.Read(places[i], data);
+                if (Gen5Sheet.Read(_tables, data) is { } sheet)
+                    slots[i] = sheet.Pokemon with { Level = sheet.Level };
+            }
+            _memory.Read(names + (uint)(boxes.Count * BoxNameSize), name);
+            boxes.Add(new PcBox(Gen5Text.Decode(name), slots));
+        }
+        return boxes;
+    }
+
+    /// <remarks>All of the PC is in memory, and only gets to the save file when the player saves.</remarks>
+    public BoxMoveResult TryMove(BoxMove move)
+    {
+        if (Read() is not { PlayerIsFree: true, PartyIsBorrowed: false } || FindParty() is not { } party)
+            return BoxMoveResult.Busy;
+
+        uint? from = null;
+        if (move.PartyKey is not null)
+        {
+            if (Find(move.PartyKey) is not { InParty: true } leaving)
+                return BoxMoveResult.Gone;
+            from = leaving.Address;
+        }
+
+        uint boxPlace;
+        byte[]? joining = null;
+        if (move.BoxedKey is not null)
+        {
+            if (Find(move.BoxedKey) is not { InParty: false } found)
+                return BoxMoveResult.Gone;
+            boxPlace = found.Address;
+            var boxed = new byte[Gen5Pokemon.BoxSize];
+            _memory.Read(boxPlace, boxed);
+            if (Gen5Sheet.ToParty(_tables, boxed, move.Hp, _layout.Version) is not { } data)
+                return BoxMoveResult.Gone;
+            joining = data;
+        }
+        else
+        {
+            boxPlace = BoxSlots().Skip(move.Box * SlotsPerBox).Take(SlotsPerBox).FirstOrDefault(IsFree);
+            if (boxPlace == 0)
+                return BoxMoveResult.BoxFull;
+        }
+
+        return party.Move(from, boxPlace, joining);
+    }
+
+    private bool IsFree(uint boxPlace)
+    {
+        Span<byte> data = stackalloc byte[Gen5Pokemon.BoxSize];
+        _memory.Read(boxPlace, data);
+        return PokemonCipher.IsEmpty(data);
+    }
+
+    private DsParty? FindParty() => FindPart(PartyPart) is { } party ? new DsParty(_memory, party, Gen5Pokemon.PartySize) : null;
 
     public byte[]? ReadAtRest(string key)
     {

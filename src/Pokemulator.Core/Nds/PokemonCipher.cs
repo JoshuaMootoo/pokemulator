@@ -15,6 +15,7 @@ internal static class PokemonCipher
     public const int Growth = 8, Moves = Growth + BlockSize, Names = Moves + BlockSize, Origins = Names + BlockSize;
 
     private const int BlockSize = 32;
+    private const int MailOffset = 0x9C, MailSize = 56;
     private const int FlagsOffset = 4, ChecksumOffset = 6;
     private const int IvsOffset = Moves + 0x10;
     private const uint NicknamedFlag = 1u << 31;
@@ -48,6 +49,50 @@ internal static class PokemonCipher
         for (int i = BoxSize; i <= HpOffset; i += 2)
             zero = NextKey(ref key);
         return BinaryPrimitives.ReadUInt16LittleEndian(data[HpOffset..]) == zero ? null : zero;
+    }
+
+    /// <summary>What the games leave in a place without a Pokemon. It is scrambled too.</summary>
+    public static byte[] Empty(int size)
+    {
+        var data = new byte[size];
+        ApplyKey(data.AsSpan(Growth, BlockSize * 4), 0);
+        ApplyKey(data.AsSpan(BoxSize), 0);
+        return data;
+    }
+
+    /// <summary>Whether this is a place without a Pokemon.</summary>
+    public static bool IsEmpty(ReadOnlySpan<byte> data)
+    {
+        Span<byte> plain = stackalloc byte[BoxSize];
+        return TryDecrypt(data[..BoxSize], plain) && !plain.ContainsAnyExcept((byte)0);
+    }
+
+    /// <summary>
+    /// Adds what the games work out when a Pokemon leaves the PC: its level and stats, with no status and no mail. The
+    /// PC does not keep how hurt a Pokemon was.
+    /// </summary>
+    /// <param name="stats">Max HP, Attack, Defense, Speed, Special Attack and Special Defense.</param>
+    /// <param name="hp">How much HP it has, or null for all of it.</param>
+    /// <param name="gameVersion">The number of the running game, which a letter without anything on it has too.</param>
+    public static byte[] ToParty(ReadOnlySpan<byte> boxed, int partySize, int level, ReadOnlySpan<int> stats, int? hp, byte gameVersion)
+    {
+        const byte english = 2;
+        var party = new byte[partySize];
+        boxed[..BoxSize].CopyTo(party);
+        party[LevelOffset] = (byte)level;
+        BinaryPrimitives.WriteUInt16LittleEndian(party.AsSpan(HpOffset), (ushort)Math.Min(hp ?? stats[0], stats[0]));
+        for (int i = 0; i < stats.Length; i++)
+            BinaryPrimitives.WriteUInt16LittleEndian(party.AsSpan(HpOffset + 2 + i * 2), (ushort)stats[i]);
+
+        // No writer and no words. The games leave whatever was in memory in between.
+        Span<byte> mail = party.AsSpan(MailOffset, MailSize);
+        mail[5] = english;
+        mail[6] = gameVersion;
+        mail[7..].Fill(0xFF);
+        foreach (int unused in (ReadOnlySpan<int>)[30, 34, 42, 50])
+            mail.Slice(unused, 2).Clear();
+        ApplyKey(party.AsSpan(BoxSize), BinaryPrimitives.ReadUInt32LittleEndian(party));
+        return party;
     }
 
     /// <summary>Changes the nickname in place, or refuses if the game is part way through using this Pokemon.</summary>

@@ -31,6 +31,9 @@ internal sealed record Gen5Layout
     public required string GameCode { get; init; }
     public required string Title { get; init; }
 
+    /// <summary>The number the games know this one by.</summary>
+    public required byte Version { get; init; }
+
     /// <summary>Holds a pointer to the object that everything else hangs from.</summary>
     public required uint GameSystem { get; init; }
 
@@ -130,6 +133,7 @@ internal sealed record Gen5Layout
     {
         GameCode = "IRBO",
         Title = "Pokemon Black",
+        Version = 21,
         GameSystem = 0x02146248,
         BattleOverlay = 93,
         ItemOverlay = 91,
@@ -158,6 +162,7 @@ internal sealed record Gen5Layout
     {
         GameCode = "IRAO",
         Title = "Pokemon White",
+        Version = 20,
         GameSystem = 0x02146268,
         Bosses = [Black.Bosses[0] with { Gyms = [.. Black.Bosses[0].Gyms.Take(7), [0x84]] }],
         Scripted = [.. UnovaPokemon, OneOff(556, 0xD15, 0xD17)],
@@ -220,6 +225,7 @@ internal sealed record Gen5Layout
     {
         GameCode = "IREO",
         Title = "Pokemon Black 2",
+        Version = 23,
         GameSystem = 0x021410F4,
         BattleOverlay = 167,
         ItemOverlay = 165,
@@ -257,6 +263,7 @@ internal sealed record Gen5Layout
     {
         GameCode = "IRDO",
         Title = "Pokemon White 2",
+        Version = 22,
         GameSystem = 0x02141134,
         Grottoes = SequelGrottoes with { Start = 0 },
         Scripted =
