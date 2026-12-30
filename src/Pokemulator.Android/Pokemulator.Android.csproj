@@ -5,8 +5,8 @@
     <OutputType>Exe</OutputType>
     <ApplicationId>com.joshuamootoo.pokemulator</ApplicationId>
     <ApplicationTitle>Pokemulator</ApplicationTitle>
-    <ApplicationVersion>19</ApplicationVersion>
-    <ApplicationDisplayVersion>0.17.0</ApplicationDisplayVersion>
+    <ApplicationVersion>20</ApplicationVersion>
+    <ApplicationDisplayVersion>0.17.1</ApplicationDisplayVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
@@ -21,7 +21,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Pokemulator.Core/Pokemulator.Core.csproj" />
-    <AndroidAsset Include="../Shared/fonts/*.ttf" Link="Assets/fonts/%(Filename)%(Extension)" />
-    <AndroidAsset Include="../../THIRD_PARTY_NOTICES.md" Link="Assets/THIRD_PARTY_NOTICES.md" />
+    <!-- No Assets/ in front of these: a build on Windows keeps it, so the app would not find them. -->
+    <AndroidAsset Include="../Shared/fonts/*.ttf" Link="fonts/%(Filename)%(Extension)" />
+    <AndroidAsset Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" />
   </ItemGroup>
 </Project>
