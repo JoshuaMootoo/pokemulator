@@ -634,9 +634,11 @@ public sealed class MainActivity : Activity
             IsSwapped = _gameView?.IsSwapped ?? false,
         };
         game.Touched += pen => _session.Pen = pen;
+        game.Tapped += _session.Tap;
         _gamepad = new GamepadView(this, _shape, _session.Console, _session.HasShoulderButtons, arrangement,
             point => game.IsOnTouchScreen(InGame(point)), point => game.IsOnSwap(InGame(point)));
         _gamepad.SwapTapped += SwapScreens;
+        _gamepad.Tapped += point => game.Tap(InGame(point));
         _gamepad.PenMoved += point => game.MovePen(point is null ? null : InGame(point));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this, isColumn: _shape == ScreenShape.Large, member => _sprites!.Icon(member.Sprite));

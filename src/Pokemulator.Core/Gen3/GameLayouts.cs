@@ -46,6 +46,7 @@ internal static class GameLayouts
             SaveBlock1 = 0x03005D8C,
             SaveBlock2 = 0x03005D90,
             PokemonStorage = 0x03005D94,
+            Menus = MenuLayout.Emerald,
             Overworld = 0x08085E5C,
             GainExperience = new(0x0804A32C, 0x9A4),
             UseItem = [new(0x0806BD28, 0x1044)],

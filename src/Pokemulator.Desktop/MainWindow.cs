@@ -473,6 +473,7 @@ internal sealed class MainWindow : Window
 
         GameView view = _view = new GameView(session.Width, session.Height, session.Console == GameConsole.Ds);
         view.Touched += pen => session.Pen = pen;
+        view.PictureClicked += session.Tap;
         session.FrameReady += view.Draw;
         // By the time these arrive, another game may have taken over.
         session.EventLogged += entry => Dispatcher.UIThread.Post(() =>

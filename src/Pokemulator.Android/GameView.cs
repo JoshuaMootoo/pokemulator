@@ -27,6 +27,7 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     private readonly Paint _page;
     private readonly PixelDrawable _swapMark;
     private readonly Paint _swapBadge = new(PaintFlags.AntiAlias);
+    private readonly TapFinder _taps;
     private bool _isSwapped;
     private IReadOnlyList<Area> _places = [];
     private bool _editing;
@@ -44,6 +45,7 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         _hasTouchScreen = hasTouchScreen;
         _oneLarge = oneLarge && hasTouchScreen;
         _layout = layout;
+        _taps = new TapFinder(context.Dp(12));
         _page = page;
         _swapBadge.Color = Ui.Shade(Ui.Look.Slot);
         _swapMark = new PixelDrawable(Core.Look.PixelArt.Swap, _ => Ui.Shade(Ui.Look.OnSlot), context.Dp(18));
@@ -57,6 +59,9 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
 
     /// <summary>Raised with the pen's place on the DS's lower screen, or null when it lifts.</summary>
     public event Action<ScreenPoint?>? Touched;
+
+    /// <summary>Raised with a place on the picture of a game without a touch screen, when it is tapped.</summary>
+    public event Action<ScreenPoint>? Tapped;
 
     /// <summary>Raised while editing when a screen is touched, or an empty place.</summary>
     public event Action? SelectionChanged;
@@ -190,6 +195,21 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         Touched?.Invoke(pen);
     }
 
+    /// <summary>Taps the picture at a point in this view. Does nothing beside it.</summary>
+    public void Tap(PointF point)
+    {
+        ScreenPoint tapped;
+        lock (_gate)
+        {
+            if (_hasTouchScreen || _screens.Count == 0 || !_screens[0].Contains((int)point.X, (int)point.Y))
+                return;
+            Rect picture = _screens[0];
+            tapped = new ScreenPoint((int)((point.X - picture.Left) * _gameWidth / picture.Width()),
+                (int)((point.Y - picture.Top) * _gameHeight / picture.Height()));
+        }
+        Tapped?.Invoke(tapped);
+    }
+
     /// <summary>Whether a point in this view is on the DS's lower screen.</summary>
     public bool IsOnTouchScreen(PointF point)
     {
@@ -216,9 +236,15 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
             Edit(e);
             return true;
         }
-        if (!_hasTouchScreen)
-            return false;
         var point = new PointF(e.GetX(), e.GetY());
+        if (!_hasTouchScreen)
+        {
+            if (e.ActionMasked == MotionEventActions.Down)
+                _taps.Down(e.GetPointerId(0), point.X, point.Y, e.EventTime);
+            else if (e.ActionMasked == MotionEventActions.Up && _taps.Up(e.GetPointerId(0), point.X, point.Y, e.EventTime))
+                Tap(point);
+            return true;
+        }
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down when IsOnSwap(point):

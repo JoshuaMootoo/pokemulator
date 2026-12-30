@@ -20,6 +20,7 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
     private readonly List<Control> _controls = [];
+    private readonly TapFinder _taps = new(context.Dp(12));
     private GameKeys _pressed;
     private bool _editing;
     private Control? _selected;
@@ -36,6 +37,9 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
 
     /// <summary>Raised when the small one of the DS's screens is tapped.</summary>
     public event Action? SwapTapped;
+
+    /// <summary>Raised when a place with no button is tapped. The game's picture can be underneath.</summary>
+    public event Action<PointF>? Tapped;
 
     /// <summary>Raised while editing when a different button is touched.</summary>
     public event Action? SelectionChanged;
@@ -171,6 +175,7 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
             }
         }
         FollowPen(e);
+        FindTap(e);
         int lifted = e.ActionMasked is MotionEventActions.PointerUp ? e.ActionIndex : -1;
         GameKeys keys = GameKeys.None;
         if (e.ActionMasked is not (MotionEventActions.Up or MotionEventActions.Cancel))
@@ -183,6 +188,24 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
         }
         SetPressed(keys);
         return true;
+    }
+
+    private void FindTap(MotionEvent e)
+    {
+        int finger = e.GetPointerId(e.ActionIndex);
+        var point = new PointF(e.GetX(e.ActionIndex), e.GetY(e.ActionIndex));
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down or MotionEventActions.PointerDown when ControlAt(point.X, point.Y) is null:
+                _taps.Down(finger, point.X, point.Y, e.EventTime);
+                break;
+            case MotionEventActions.Up or MotionEventActions.PointerUp when _taps.Up(finger, point.X, point.Y, e.EventTime):
+                Tapped?.Invoke(point);
+                break;
+            case MotionEventActions.Cancel:
+                _taps.Cancel();
+                break;
+        }
     }
 
     /// <summary>A finger that starts on the lower screen, away from the buttons, stays the pen until it lifts, even if it crosses one.</summary>

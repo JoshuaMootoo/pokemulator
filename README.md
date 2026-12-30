@@ -102,6 +102,10 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.
+- **Touch menus:** in Emerald, original or randomised, tap what you want on the game's picture, or click it on a PC. That covers
+  battle menus and questions, the naming keyboard, the start menu, bag, party, shops and yes or no, and a tap anywhere moves a
+  message on. Amounts, the rest of a list that scrolls, PC storage and the options screen still need the buttons. Pressing a
+  button calls off a tap.
 - **Boxes:** Menu > Boxes moves Pokemon between your party and the PC while you are free to walk. A Pokemon keeps the HP it had.
   Save in the game to keep the change in its save file. In generations 1 and 2, using a box other than the game's current one
   saves the game, just as changing box at a PC does, so you need to have saved once before. In generation 1 the other boxes
