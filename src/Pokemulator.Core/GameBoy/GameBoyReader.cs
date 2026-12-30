@@ -64,6 +64,8 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
         return ReadSheet(pokemon, raw, list == Party);
     }
 
+    public abstract (int Reached, int Next)? ExperienceAround(int species, int level);
+
     public bool CanEncode(string name) => GameBoyText.CanEncode(name);
 
     public bool TryRename(string key, string name)
@@ -341,7 +343,7 @@ internal abstract class GameBoyReader(IGameMemory memory, GameData data, Pokemon
         if (species is 0 or > MostSpecies || level is 0 or > Formulas.MaxLevel || (inParty && (maxHp is 0 or > 999 || hp > maxHp)))
             return null;
         return Make(species, level, hp, maxHp, BinaryPrimitives.ReadUInt16BigEndian(raw[Shape.Dvs..]),
-            BinaryPrimitives.ReadUInt16BigEndian(raw[Shape.TrainerId..]), nickname) with { IsEgg = isEgg };
+            BinaryPrimitives.ReadUInt16BigEndian(raw[Shape.TrainerId..]), nickname) with { IsEgg = isEgg, Experience = Formulas.ReadExperience(raw[Shape.Experience..]) };
     }
 
     protected GameBoyPokemon Make(int species, int level, int hp, int maxHp, ushort dvs, ushort trainerId, string nickname) => new()

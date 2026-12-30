@@ -13,6 +13,16 @@ internal static class Gen4Sheet
     // The game keeps Speed third from last. People expect it at the end.
     private static readonly int[] StatOrder = [0, 1, 2, 4, 5, 3];
 
+    public static (int Reached, int Next)? ExperienceAround(Gen4Tables tables, int species, int level)
+    {
+        ReadOnlySpan<byte> info = tables.Species[species]; // No form gains levels at another rate.
+        if (info.Length < 24 || level < 1)
+            return null;
+        ReadOnlySpan<byte> levels = tables.Experience[info[19]];
+        return levels.Length < (level + 2) * 4 ? null
+            : (BinaryPrimitives.ReadInt32LittleEndian(levels[(level * 4)..]), BinaryPrimitives.ReadInt32LittleEndian(levels[((level + 1) * 4)..]));
+    }
+
     public static PokemonSheet? Read(Gen4Tables tables, ReadOnlySpan<byte> raw)
     {
         Span<byte> data = stackalloc byte[raw.Length >= Gen4Pokemon.PartySize ? Gen4Pokemon.PartySize : Gen4Pokemon.BoxSize];

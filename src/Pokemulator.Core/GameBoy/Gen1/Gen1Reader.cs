@@ -130,6 +130,14 @@ internal sealed class Gen1Reader : GameBoyReader
     protected override uint SpeciesNameAddress(int species) =>
         Layout.SpeciesNames + (uint)((species - 1) * Gen1Tables.SpeciesNameLength);
 
+    public override (int Reached, int Next)? ExperienceAround(int species, int level)
+    {
+        const int growthRates = 6;
+        Span<byte> growth = stackalloc byte[4];
+        Memory.Read(Layout.GrowthRates + (uint)Math.Min((int)Memory.ReadU8(_tables.BaseStatsOf(species) + 19), growthRates - 1) * 4, growth);
+        return (Formulas.Experience(growth, level), Formulas.Experience(growth, level + 1));
+    }
+
     protected override PokemonSheet ReadSheet(GameBoyPokemon pokemon, ReadOnlySpan<byte> raw, bool inParty)
     {
         Span<byte> info = stackalloc byte[28], growth = stackalloc byte[4];

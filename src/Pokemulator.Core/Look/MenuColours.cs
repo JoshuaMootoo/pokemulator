@@ -132,6 +132,9 @@ public sealed class MenuColours
     /// <param name="health">From 0 to 1.</param>
     public uint Health(double health) => health > 0.5 ? IsDark ? 0xFF46C98B : 0xFF22A566 : health > 0.2 ? IsDark ? 0xFFF0B040 : 0xFFE09A14 : IsDark ? 0xFFF0605C : 0xFFD8403A;
 
+    /// <summary>The filled part of a bar for experience.</summary>
+    public uint Experience => IsDark ? 0xFF58B4F6 : 0xFF2C82D6;
+
     public static MenuStyle StyleFor(GameConsole? console) => console switch
     {
         GameConsole.GameBoy => MenuStyle.GameBoy,

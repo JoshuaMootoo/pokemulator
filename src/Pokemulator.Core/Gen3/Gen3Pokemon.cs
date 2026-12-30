@@ -87,6 +87,7 @@ public sealed record Gen3Pokemon : Pokemon
             Nickname = Gen3Text.Decode(data.Slice(NicknameOffset, NicknameLength)),
             IsEgg = (ivsAndFlags & (1u << 30)) != 0,
             Level = inParty ? data[84] : 0,
+            Experience = BinaryPrimitives.ReadInt32LittleEndian(blocks[4..]),
             Hp = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(data[86..]) : 0,
             MaxHp = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(data[88..]) : 0,
         };

@@ -139,6 +139,8 @@ internal sealed class Gen5Reader : IGameReader
         return Gen5Sheet.Read(_tables, data);
     }
 
+    public (int Reached, int Next)? ExperienceAround(int species, int level) => Gen5Sheet.ExperienceAround(_tables, species, level);
+
     public bool CanEncode(string name) => Gen5Text.CanEncode(name);
 
     public bool TryRename(string key, string name)
@@ -369,7 +371,7 @@ internal sealed class Gen5Reader : IGameReader
     private List<Pokemon>? ReadFighters(uint work, int side)
     {
         const uint teams = 0xC8 + 4, teamSize = 0x1C, count = 0x18;
-        const uint maxHpOffset = 0x0E, hpOffset = 0x10, levelOffset = 0x18;
+        const uint experienceOffset = 8, speciesOffset = 0x0C, maxHpOffset = 0x0E, hpOffset = 0x10, levelOffset = 0x18;
         uint team = work + teams + (uint)side * teamSize;
         int members = _memory.ReadU8(team + count);
         if (members > PartySlots)
@@ -384,7 +386,9 @@ internal sealed class Gen5Reader : IGameReader
             int hp = _memory.ReadU16(fighter + hpOffset), maxHp = _memory.ReadU16(fighter + maxHpOffset), level = _memory.ReadU8(fighter + levelOffset);
             if (!Gen5Pokemon.TryDecode(data, out Gen5Pokemon? pokemon) || maxHp == 0 || hp > maxHp || level is 0 or > 100)
                 return null;
-            fighters.Add(pokemon! with { Hp = hp, MaxHp = maxHp, Level = level });
+            // Like the level, this can be ahead of the Pokemon behind it until the battle is over.
+            int experience = _memory.ReadU16(fighter + speciesOffset) == pokemon!.Species ? (int)_memory.ReadU32(fighter + experienceOffset) : 0;
+            fighters.Add(pokemon with { Hp = hp, MaxHp = maxHp, Level = level, Experience = Math.Max(experience, pokemon.Experience) });
         }
         return fighters;
     }

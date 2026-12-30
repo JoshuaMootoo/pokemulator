@@ -92,6 +92,12 @@ internal static class SheetReader
     public static int LevelOf(IGameMemory memory, GameLayout layout, int species, uint experience) =>
         LevelFor(memory, ExperienceTableFor(layout, memory.ReadU8(layout.SpeciesInfo + (uint)(species * Tables.SpeciesInfoSize) + 19)), experience);
 
+    public static (int Reached, int Next) ExperienceAround(IGameMemory memory, GameLayout layout, int species, int level)
+    {
+        uint table = ExperienceTableFor(layout, memory.ReadU8(layout.SpeciesInfo + (uint)(species * Tables.SpeciesInfoSize) + 19)) + (uint)level * 4;
+        return ((int)memory.ReadU32(table), (int)memory.ReadU32(table + 4));
+    }
+
     private static uint ExperienceTableFor(GameLayout layout, byte growthRate) =>
         layout.ExperienceTables + (uint)(Math.Min((int)growthRate, Tables.GrowthRates - 1) * layout.Family.Sizes.LevelsPerGrowthRate * 4);
 
