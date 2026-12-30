@@ -37,20 +37,23 @@ internal sealed class RuleEnforcer : IRuleEnforcer
         {
             _ownRules = new OwnRulesSwitch(memory, own);
             _levelChecks = [];
-            _battleItems = [];
             CanCapLevels = _ownRules.CanCapLevels;
-            return;
         }
-        LevelCheck[]? experience = FindLevelChecks(memory, layout.GainExperience, count: 2);
-        LevelCheck[]?[] items = [.. layout.UseItem.Select(f => FindLevelChecks(memory, f, count: 1))];
-        CanCapLevels = experience is not null && items.All(i => i is not null);
-        _levelChecks = CanCapLevels ? [.. experience!, .. items.SelectMany(i => i!)] : [];
+        else
+        {
+            LevelCheck[]? experience = FindLevelChecks(memory, layout.GainExperience, count: 2);
+            LevelCheck[]?[] items = [.. layout.UseItem.Select(f => FindLevelChecks(memory, f, count: 1))];
+            CanCapLevels = experience is not null && items.All(i => i is not null);
+            _levelChecks = CanCapLevels ? [.. experience!, .. items.SelectMany(i => i!)] : [];
+        }
 
-        _message = Patch.Create(memory, layout.BoxFullMessage, Gen3Text.Encode("The BOX is full."));
+        _message = Patch.Create(memory, layout.BoxFullMessage, Gen3Text.Encode("The BOX is full."))
+            ?? Patch.Create(memory, layout.BoxFullMessage, Gen3Text.Encode("The Box is full."));
         _battleItems = [];
         if (_message is null || FindStorageCheck(memory, layout) is not { } check)
             return;
-        _pokeBalls = new Patch(memory, check, SayFull.Length);
+        if (_ownRules is null)
+            _pokeBalls = new Patch(memory, check, SayFull.Length);
         _battleItems = FindBattleItems(memory, layout, check) ?? [];
     }
 
@@ -62,7 +65,7 @@ internal sealed class RuleEnforcer : IRuleEnforcer
     [
         .. CanCapLevels ? Array.Empty<string>() : ["the level cap"],
         .. CanBlockPokeBalls ? Array.Empty<string>() : ["one catch per area"],
-        .. CanBlockBattleItems ? Array.Empty<string>() : _ownRules is not null ? ["no items in wild battles", "refusing only some items"] : ["no items in battle"],
+        .. CanBlockBattleItems ? Array.Empty<string>() : ["no items in battle"],
     ];
 
     public void Apply(Restrictions wanted, GameSnapshot game)
@@ -73,9 +76,8 @@ internal sealed class RuleEnforcer : IRuleEnforcer
             check.Patch.Set(cap < MaxLevel ? check.WithCap(cap) : null);
 
         _pokeBalls?.Set(wanted.BlockPokeBalls ? SayFull : null);
-        // A game that decides this by itself refuses all items or none.
         bool allItems = wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All;
-        bool showsMessage = (wanted.BlockPokeBalls && CanBlockPokeBalls) || (wanted.BlockBattleItems && CanBlockBattleItems);
+        bool showsMessage = (wanted.BlockPokeBalls && _pokeBalls is not null) || (wanted.BlockBattleItems && CanBlockBattleItems);
         _message?.Set(showsMessage ? Gen3Text.Encode("Against my rules") : null);
         foreach ((Patch patch, byte[] refusal, bool isBooster) in _battleItems)
             patch.Set(allItems || (wanted.BlockBattleItems && isBooster == (wanted.BlockedItems == ItemKinds.Boosters)) ? refusal : null);
@@ -179,19 +181,13 @@ internal sealed class RuleEnforcer : IRuleEnforcer
     private sealed class OwnRulesSwitch
     {
         private const ushort Return = 0x4770; // bx lr
-        private const byte NoItems = 2;
 
-        private readonly IGameMemory _memory;
-        private readonly uint _itemSetting;
         private readonly Patch? _cap;
         private readonly Patch[] _capIsOff;
         private readonly Patch? _catching;
-        private byte? _chosenItemSetting;
 
         public OwnRulesSwitch(IGameMemory memory, OwnRules rules)
         {
-            _memory = memory;
-            _itemSetting = rules.ItemsInTrainerBattles;
             _catching = Find(rules.CatchingIsBlocked);
             Patch?[] branches = [.. rules.CapIsOff.Select(Find)];
             _capIsOff = [.. branches.OfType<Patch>()];
@@ -213,24 +209,6 @@ internal sealed class RuleEnforcer : IRuleEnforcer
                     branch.Set(capped ? ToBytes([DoNothing]) : null);
             }
             _catching?.Set(wanted.BlockPokeBalls ? ToBytes([SetR0ToOne, Return]) : null);
-            SetTrainerBattleItems(wanted.BlockBattleItems && wanted.BlockedItems == ItemKinds.All);
-        }
-
-        /// <summary>This one is a setting in the player's save, so it is put back to what they had.</summary>
-        private void SetTrainerBattleItems(bool block)
-        {
-            byte current = _memory.ReadU8(_itemSetting);
-            if (block && current != NoItems)
-            {
-                _chosenItemSetting = current;
-                _memory.Write(_itemSetting, [NoItems]);
-            }
-            else if (!block && _chosenItemSetting is { } chosen)
-            {
-                if (current == NoItems)
-                    _memory.Write(_itemSetting, [chosen]);
-                _chosenItemSetting = null;
-            }
         }
     }
 }

@@ -61,11 +61,17 @@ public sealed class TrackedPokemon
     /// <summary>The opposing species on the field when it died, if it died in battle.</summary>
     public int? KilledBySpecies { get; set; }
 
+    /// <summary>What it died of, worded to follow the place, such as "to Pidgey's Gust". Null if the game never said.</summary>
+    public string? CauseOfDeath { get; set; }
+
     /// <summary>Set when the player overrules a death, so the same 0 HP is not counted again.</summary>
     public bool DeathForgiven { get; set; }
 
     /// <summary>The HP it had when the app put it in the PC, until it is back in the party. The games forget it.</summary>
     public int? BoxedHp { get; set; }
+
+    /// <summary>It is in neither the party nor the PC, so it was released, traded away or left at a Day Care.</summary>
+    public bool IsAway { get; set; }
 
     /// <summary>A missing nickname has already been pointed out.</summary>
     public bool NicknameReminded { get; set; }

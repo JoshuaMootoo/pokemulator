@@ -46,6 +46,9 @@ internal sealed record GameLayout
     // Working RAM
     public required uint FieldControlsLocked { get; init; }
     public required uint BattleTypeFlags { get; init; }
+
+    /// <summary>The message on screen in battle, with the names filled in.</summary>
+    public required uint BattleText { get; init; }
     public required uint BattleOutcome { get; init; }
     public required uint PlayerParty { get; init; }
 
@@ -94,6 +97,9 @@ internal sealed record GameLayout
     /// <summary>Matches <see cref="GameFamily.Gifts"/> one for one.</summary>
     public required ScriptedPokemon[] Gifts { get; init; }
 
+    /// <summary>Whether the tables in <see cref="UnboundSpecials"/> are there.</summary>
+    public bool HasSwarmsAndRaids { get; init; }
+
     /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
     public static GameLayout? For(IGameMemory memory)
     {
@@ -126,14 +132,14 @@ internal readonly record struct CodeRange(uint Address, int Size);
 
 /// <summary>Where a Pokemon that is not a random encounter is set.</summary>
 /// <param name="Level">Zero for eggs and starters, which have fixed levels.</param>
-internal readonly record struct ScriptedPokemon(uint Species, uint Level);
+/// <param name="FixedSpecies">Used when the species has no address.</param>
+internal readonly record struct ScriptedPokemon(uint Species, uint Level, int FixedSpecies = 0);
 
-/// <summary>The parts of a game's code and settings that already enforce Nuzlocke rules, once switched on.</summary>
+/// <summary>The parts of a game's code that already enforce Nuzlocke rules, once switched on.</summary>
 /// <param name="LevelCap">The function that returns the current level cap.</param>
 /// <param name="CapIsOff">Branches taken when the player has not asked the game for a level cap.</param>
 /// <param name="CatchingIsBlocked">The function that returns whether a battle forbids catching.</param>
-/// <param name="ItemsInTrainerBattles">The setting for using items in trainer battles, where 2 means none.</param>
-internal sealed record OwnRules(KnownCode LevelCap, KnownCode[] CapIsOff, KnownCode CatchingIsBlocked, uint ItemsInTrainerBattles);
+internal sealed record OwnRules(KnownCode LevelCap, KnownCode[] CapIsOff, KnownCode CatchingIsBlocked);
 
 /// <summary>Code at an address, and what should be there.</summary>
 internal readonly record struct KnownCode(uint Address, ushort[] Expected);

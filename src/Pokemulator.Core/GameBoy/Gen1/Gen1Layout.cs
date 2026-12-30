@@ -77,7 +77,22 @@ internal sealed record Gen1Layout
     public uint EnemyStatus => 0xD069 - VariableShift;
     public uint Enemy => 0xCFE5 - VariableShift;
     public uint FontLoaded => 0xCFC4 - VariableShift;
+    public uint Screen => 0xC3A0;
     public uint IgnoredButtons => 0xCD6B;
+    public uint StepsLeft => 0xCFC5 - VariableShift;
+
+    /// <summary>What the game saves, which ends up as one stretch from <see cref="SavedName"/> to its sum.</summary>
+    public IReadOnlyList<SaveCopy> Save =>
+    [
+        new(PlayerName, SavedName, 11),
+        new(0xD2F7 - VariableShift, 0x01A5A3, 0x789),
+        new(0xC100, 0x01AD2C, 0x200), // Everyone on the map.
+        new(Party.Address, 0x01AF2C, 0x194),
+        new(CurrentBox.Address, 0x01B0C0, 0x462),
+        new(0xFFD7, 0x01B522, 1), // Whether water and flowers move.
+    ];
+
+    public const uint SavedName = 0x01A598, SavedPlayerId = 0x01A605, SaveSum = 0x01B523;
 
     /// <summary>Returns null when the loaded game is not one of these.</summary>
     public static Gen1Layout? For(IGameMemory memory)

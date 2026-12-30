@@ -39,6 +39,9 @@ public enum EncounterMethod
     SurfingOnRipples,
     FishingInRipples,
     HiddenGrotto,
+
+    /// <summary>A battle alongside others against one giant Pokemon, which can be caught afterwards.</summary>
+    Raid,
 }
 
 public enum SpecialKind
@@ -58,7 +61,7 @@ public sealed record WildPokemon(EncounterMethod Method, int Species, int MinLev
 /// <param name="Level">Zero for eggs, and for trades, which match the level of what you give.</param>
 public sealed record SpecialPokemon(SpecialKind Kind, int Species, int Level, string? Note = null)
 {
-    /// <summary>What a trade asks for in return, otherwise zero.</summary>
+    /// <summary>What a trade asks for in return. Zero when that is not fixed.</summary>
     public int WantedSpecies { get; init; }
 }
 

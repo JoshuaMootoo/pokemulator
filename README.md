@@ -22,8 +22,10 @@ openings, up to the first route. Later parts of those games follow the published
 The app reads the game's memory while you play, so there is nothing to type in.
 
 - **Encounters:** the first wild Pokemon in each area, and whether you caught it. They count once you have Poke Balls.
-- **Deaths:** where it happened and what your Pokemon was facing. Reviving a Pokemon in the game does not undo it.
+- **Deaths:** where it happened and what your Pokemon died of, such as an attack, poison or recoil, taken from what the game
+  says in the battle. Reviving a Pokemon in the game does not undo it.
 - **Rule breaks:** a second catch in one area, or a dead Pokemon in your party when a battle starts.
+- **Pokemon you no longer have:** ones that are in neither your party nor the PC are marked and moved down the list.
 - **Badges, gifts, evolutions, shinies** and whether the run has ended.
 
 If the tracker gets something wrong, tap the Pokemon or
@@ -66,7 +68,8 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - The encounter list separates morning, night, swarms, the Poke Radar and honey trees. "Walking" is what the day has.
   Pokemon that need a Game Boy Advance game in the DS are left out.
 - Items your rules refuse are missing from the bag during a battle. Poke Dolls and the like count as X items.
-- Safari Balls are not refused, though a second catch in the Great Marsh or Safari Zone is recorded as a rule break.
+- When a Safari Ball is refused, the menu comes straight back. The Bug-Catching Contest's Sport Balls are not refused, but a
+  second catch there is recorded as a rule break.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 - In HeartGold and SoulSilver, Kanto's gym leaders and Red follow the League. The level cap never goes down.
 
@@ -75,18 +78,16 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - A Revive on a dead Pokemon does nothing in battle and is not used up, but it costs you the turn.
 - The League counts as one boss, because you fight it in one go. The level cap is the highest level in it.
 - In Black 2 and White 2, the level cap follows Easy, Normal and Challenge Mode.
-- The encounter list says when a Pokemon is only there in some seasons. In Black 2 and White 2 it has the hidden grottoes,
-  but not the trades with Yancy and Curtis.
+- The encounter list says when a Pokemon is only there in some seasons. In Black 2 and White 2 it has the hidden grottoes
+  and the trades with Yancy and Curtis.
 - Items your rules refuse are missing from the bag during a battle. Poke Dolls and the like count as X items.
 - When a Poke Ball is refused, the game says there is no room left in the PC.
 
 ### Pokemon Unbound
 
 - The level cap follows the difficulty you chose in the game. The Elite Four and the Champion share the Champion's cap.
-- The no items rule covers trainer battles, not wild ones. It uses the game's own item setting and puts your choice back when
-  you turn the rule off. If you saved and restarted in between, change it back in the game's options yourself.
-- The encounter list has day and night Pokemon. It leaves out gifts, trades, swarms and raids, though a gift is still recorded
-  when you receive one.
+- The encounter list has day and night Pokemon, swarms, raids, trades, gifts and one-off battles. It leaves out the prizes for
+  Battle Points. If you have a different version of Unbound from the one this was made with, it may only have the first two.
 
 ## Playing
 
@@ -97,8 +98,9 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
   with it. Turn that off in Nuzlocke rules to keep every death.
 - **Party:** tap a Pokemon for its stats, hidden values and moves. Drag it onto another to swap them, while you are free to walk.
 - **Boxes:** Menu > Boxes moves Pokemon between your party and the PC while you are free to walk. A Pokemon keeps the HP it had.
-  In generations 1 and 2 only the game's current box can be changed. Save in the game to
-  keep the change in its save file.
+  Save in the game to keep the change in its save file. In generations 1 and 2, using a box other than the game's current one
+  saves the game, just as changing box at a PC does, so you need to have saved once before. In generation 1 the other boxes
+  appear after you change box at a PC for the first time.
 - **Renaming:** open a Pokemon's details and choose Rename, in the party or the PC. This also works on traded Pokemon. Save
   in the game to keep the name in its save file.
 

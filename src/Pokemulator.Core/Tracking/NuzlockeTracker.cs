@@ -13,13 +13,18 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     private const int SamplesBeforeStarting = 15;
     private const int SamplesBeforeReceiving = 15;
     private const int SamplesBeforeDeath = 2;
+    private const int SamplesBetweenBoxes = 60; // Five seconds.
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly Dictionary<string, int> _newPartyMembers = [];
     private readonly Dictionary<string, int> _faintedSamples = [];
-    private int _startSamples;
+    private readonly HashSet<string> _nearlyFaintedWalking = [];
+    private readonly List<Death> _unexplained = [];
+    private readonly HashSet<string> _missing = [];
+    private int _startSamples, _samplesSinceBoxes;
     private uint _candidateTrainer;
     private Battle? _battle;
+    private Battle? _lastBattle;
     private bool _changed;
 
     public NuzlockeRun? Run { get; private set; }
@@ -27,7 +32,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     /// <summary>Raised for things worth telling the player about.</summary>
     public event Action<RunEvent>? EventLogged;
 
-    /// <param name="readBoxes">Reads the PC. Only called when a run starts, or a battle was cut short.</param>
+    /// <param name="readBoxes">Reads the PC. Only called now and then, and when a run starts, or a battle was cut short.</param>
     public void Update(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
     {
         if (!SelectRun(game, readBoxes))
@@ -41,6 +46,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             TrackDeaths(game);
             if (game.InOverworld)
                 TrackParty(game);
+            if (game.PlayerIsFree)
+                TrackWhoIsAway(game, readBoxes);
         }
         TrackBadges(game);
         SaveIfChanged();
@@ -54,6 +61,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         pokemon.IsDead = dead;
         pokemon.DeathArea = null;
         pokemon.KilledBySpecies = null;
+        pokemon.CauseOfDeath = null;
+        _unexplained.RemoveAll(d => d.Pokemon == pokemon);
         pokemon.DeathForgiven = !dead;
         Log(dead ? RunEventKind.Died : RunEventKind.Revived,
             $"{pokemon.Nickname} was marked as {(dead ? "dead" : "alive")} by hand.");
@@ -236,8 +245,13 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     {
         _newPartyMembers.Clear();
         _faintedSamples.Clear();
+        _nearlyFaintedWalking.Clear();
+        _unexplained.Clear();
         _battle = null;
+        _lastBattle = null;
         _startSamples = 0;
+        _missing.Clear();
+        _samplesSinceBoxes = 0;
     }
 
     private void TrackBattle(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
@@ -246,12 +260,13 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             if (_battle is null)
             {
-                _battle = new Battle(game.BattleTypes, game.Area);
+                _battle = new Battle(game.BattleTypes, game.Area, new BattleLog(game.BattleText));
                 if (!IsExhibition(game))
                     CheckForDeadPartyMembers(game);
             }
             if (_battle.IsWild && _battle.Wild is null && game.Enemy is { } enemy)
                 StartWildEncounter(_battle, enemy, game);
+            _battle.Log.Add(game.BattleText);
             _battle.OtherWild ??= game.OtherEnemy;
             Pokemon? standing = game.Enemy is { Hp: 0 } ? game.OtherEnemy ?? game.Enemy : game.Enemy;
             _battle.OpposingSpecies = standing?.Species ?? _battle.OpposingSpecies;
@@ -276,6 +291,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             return;
         }
 
+        ExplainDeaths(finished.Log, isOver: true);
+        _lastBattle = finished;
         _battle = null;
         if (finished.Wild is not null)
         {
@@ -431,6 +448,10 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             if (member.Hp > 0)
             {
                 _faintedSamples.Remove(member.Key);
+                if (game.InOverworld && member.Hp == 1)
+                    _nearlyFaintedWalking.Add(member.Key);
+                else
+                    _nearlyFaintedWalking.Remove(member.Key);
                 if (pokemon.DeathForgiven)
                 {
                     pokemon.DeathForgiven = false;
@@ -450,10 +471,47 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             pokemon.IsDead = true;
             pokemon.Level = member.Level;
             pokemon.DeathArea = game.Area;
-            pokemon.KilledBySpecies = game.InBattle ? _battle?.OpposingSpecies : null;
-            string killer = pokemon.KilledBySpecies is { } species ? $" against {data.SpeciesName(species)}" : "";
-            Log(RunEventKind.Died, $"{pokemon.Nickname} died at {data.AreaName(game.Area)}{killer}.");
+            // Poison takes one HP at a time while walking, and nothing else does.
+            bool isWalkingPoison = !game.InBattle && _nearlyFaintedWalking.Contains(member.Key);
+            // Gold, Silver and Crystal only write down that the last one standing fell once the battle is over.
+            Battle? battle = game.InBattle ? _battle : !isWalkingPoison && _lastBattle?.Log.HasFainted(pokemon.Nickname) == true ? _lastBattle : null;
+            pokemon.KilledBySpecies = battle?.OpposingSpecies;
+            pokemon.CauseOfDeath = isWalkingPoison ? "from poison" : battle?.Log.CauseOfDeath(pokemon.Nickname);
+            if (_battle is null || game.BattleText is null)
+            {
+                Log(RunEventKind.Died, DescribeDeath(pokemon));
+                continue;
+            }
+            // The game may only say why in a moment. Keep the death now, in case the app closes first.
+            var entry = new RunEvent(_clock.GetUtcNow(), RunEventKind.Died, DescribeDeath(pokemon));
+            Run.Events.Add(entry);
+            _changed = true;
+            _unexplained.Add(new Death(pokemon, entry));
         }
+        if (_battle is not null)
+            ExplainDeaths(_battle.Log, isOver: false);
+    }
+
+    /// <summary>Finishes the entries of Pokemon whose cause of death is now known, or never will be.</summary>
+    private void ExplainDeaths(BattleLog log, bool isOver)
+    {
+        foreach (Death death in _unexplained.Where(d => isOver || log.HasFainted(d.Pokemon.Nickname)).ToList())
+        {
+            _unexplained.Remove(death);
+            death.Pokemon.CauseOfDeath = log.CauseOfDeath(death.Pokemon.Nickname);
+            RunEvent entry = death.Entry with { Text = DescribeDeath(death.Pokemon) };
+            if (Run!.Events.LastIndexOf(death.Entry) is >= 0 and var index)
+                Run.Events[index] = entry;
+            _changed = true;
+            EventLogged?.Invoke(entry);
+        }
+    }
+
+    private string DescribeDeath(TrackedPokemon pokemon)
+    {
+        string how = pokemon.CauseOfDeath is { } cause ? $" {cause}"
+            : pokemon.KilledBySpecies is { } species ? $" against {data.SpeciesName(species)}" : "";
+        return $"{pokemon.Nickname} died at {data.AreaName(pokemon.DeathArea!.Value)}{how}.";
     }
 
     private void TrackParty(GameSnapshot game)
@@ -489,6 +547,29 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             AddPokemon(member, game.Area, PokemonOrigin.Received);
             if (Run.Rules.NoGifts)
                 Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} was a gift or trade, which your rules do not allow.");
+        }
+    }
+
+    /// <summary>Notes who can no longer be found, and takes that back when they turn up again.</summary>
+    private void TrackWhoIsAway(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
+    {
+        if (++_samplesSinceBoxes < SamplesBetweenBoxes)
+            return;
+        _samplesSinceBoxes = 0;
+
+        var here = new HashSet<string>(game.Party.Select(p => p.Key));
+        if (Run!.Pokemon.Exists(p => !here.Contains(p.Key)))
+            here.UnionWith(readBoxes().Select(p => p.Key));
+        foreach (TrackedPokemon pokemon in Run.Pokemon)
+        {
+            // The game could have been moving it just then, so it has to be missing twice.
+            bool isMissing = !here.Contains(pokemon.Key), isAway = isMissing && !_missing.Add(pokemon.Key);
+            if (!isMissing)
+                _missing.Remove(pokemon.Key);
+            if (pokemon.IsAway == isAway)
+                continue;
+            pokemon.IsAway = isAway;
+            _changed = true;
         }
     }
 
@@ -573,8 +654,12 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         NotStarted,
     }
 
-    private sealed class Battle(BattleTypes types, int area)
+    /// <summary>A death that has yet to be explained, and what the record says until then.</summary>
+    private sealed record Death(TrackedPokemon Pokemon, RunEvent Entry);
+
+    private sealed class Battle(BattleTypes types, int area, BattleLog log)
     {
+        public BattleLog Log => log;
         public BattleTypes Types => types;
         public bool IsWild => (types & BattleTypes.NotWild) == 0;
         public Pokemon? Wild { get; set; }

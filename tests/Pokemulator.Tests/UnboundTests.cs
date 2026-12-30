@@ -10,7 +10,7 @@ namespace Pokemulator.Tests;
 public class UnboundTests
 {
     private const int FrozenHeights = 88, Route1 = 101, Vanillite = 0x27B, Snorunt = 361;
-    private const uint Difficulty = 0x0203B532, ItemSetting = 0x0203B540, Party = 0x02024284, FirstBox = 0x02029318;
+    private const uint Difficulty = 0x0203B532, Party = 0x02024284, FirstBox = 0x02029318;
 
     // A real level 7 Vanillite caught with a Master Ball and sent to the PC, with the trainer's details replaced.
     private const string PackedVanillite =
@@ -96,6 +96,32 @@ public class UnboundTests
     }
 
     [Fact]
+    public void Lists_swarms_raids_and_what_scripts_give()
+    {
+        const int seaport = 119;
+        const uint pichu = 0x09E8EC25;
+        var game = new FakeUnbound();
+        game.SetWalkingEncounters(FakeUnbound.DayTable, Route1, Snorunt);
+        game.SetScripts();
+        game.Write(pichu + 1, [Vanillite & 0xFF, Vanillite >> 8, 50]);
+        game.Write(UnboundSpecials.Swarms, [Route1, 0, Vanillite & 0xFF, Vanillite >> 8]);
+        game.SetRaid(Route1, stars: 2, Snorunt, Vanillite);
+
+        IReadOnlyList<AreaEncounters> areas = GameReader.TryCreate(game)!.Data.Encounters;
+
+        AreaEncounters route = areas.Single(a => a.Area == Route1);
+        Assert.Contains(new WildPokemon(EncounterMethod.WalkingInSwarm, Vanillite, 7, 9, 50), route.Wild);
+        Assert.Equal([new(EncounterMethod.Raid, Snorunt, 25, 30, 50), new(EncounterMethod.Raid, Vanillite, 25, 30, 50)],
+            route.Wild.Where(w => w.Method == EncounterMethod.Raid));
+        Assert.Contains(areas.Single(a => a.Area == seaport).Special, s => (s.Kind, s.Species, s.Level) == (SpecialKind.Gift, Vanillite, 50));
+
+        // Another version of the game, with its scripts somewhere else.
+        game.Write(pichu, [0]);
+        route = Assert.Single(GameReader.TryCreate(game)!.Data.Encounters);
+        Assert.Equal([EncounterMethod.Walking], route.Wild.Select(w => w.Method));
+    }
+
+    [Fact]
     public void Level_caps_follow_the_difficulty()
     {
         var game = new FakeUnbound();
@@ -119,21 +145,18 @@ public class UnboundTests
     public void Rules_use_the_games_own_switches_and_put_them_back()
     {
         var game = new FakeUnbound();
-        game.Write(ItemSetting, [1]);
         byte[] original = game.Code();
         var enforcer = new RuleEnforcer(game, GameReader.TryCreate(game)!);
-        Assert.Equal(["no items in wild battles", "refusing only some items"], enforcer.Unavailable);
+        Assert.Equal(["no items in battle"], enforcer.Unavailable); // This stand-in has no code for items.
 
         enforcer.Apply(new Restrictions { LevelCap = 16, BlockPokeBalls = true, BlockBattleItems = true }, Moments.Free);
 
         Assert.Equal([0x10, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.LevelCap, 4));         // Return 16
         Assert.Equal([0x01, 0x20, 0x70, 0x47], game.Bytes(FakeUnbound.CatchingIsBlocked, 4)); // Return true
-        Assert.Equal(2, game.ReadU8(ItemSetting));
 
         enforcer.Apply(new Restrictions(), Moments.Free);
 
         Assert.Equal(original, game.Code());
-        Assert.Equal(1, game.ReadU8(ItemSetting));
     }
 
     private sealed class FakeUnbound : IGameMemory
@@ -142,7 +165,7 @@ public class UnboundTests
         private const uint Experience = 0x089E15CC, RareCandy = 0x08A0461E;
         private const uint SpeciesNames = 0x08B10000, MoveNames = 0x08B20000, MapGroups = 0x08B02000, Maps = 0x08B02100, Blank = 0x08C00000;
 
-        private readonly byte[] _rom = new byte[0x1000000], _ram = new byte[0x40000], _fastRam = new byte[0x8000];
+        private readonly byte[] _rom = new byte[0x2000000], _ram = new byte[0x40000], _fastRam = new byte[0x8000];
         private readonly GameLayout _fireRed = GameLayouts.All.Single(l => l.Code == "BPRE" && l.Revisions.Contains((byte)0));
         private uint _free = 0x08D00000;
 
@@ -210,6 +233,21 @@ public class UnboundTests
             Write(table + 20, [0xFF, 0xFF]);
         }
 
+        /// <summary>Puts a command everywhere that the real game's scripts give a Pokemon or start a battle.</summary>
+        public void SetScripts()
+        {
+            foreach ((uint address, byte command) in UnboundSpecials.Commands)
+                Write(address, [command]);
+        }
+
+        public void SetRaid(int area, int stars, params int[] species)
+        {
+            byte[] raids = [.. species.SelectMany(s => (byte[])[(byte)s, (byte)(s >> 8), .. new byte[28]])];
+            uint list = UnboundSpecials.Raids + (uint)(((area - UnboundSpecials.FirstRaidArea) * UnboundSpecials.RaidStars + stars) * 8);
+            Write(list, [.. BitConverter.GetBytes(Store(raids)), (byte)species.Length, 0, 0, 0]);
+            Write(UnboundSpecials.RaidLevels + (uint)stars * 2, [25, 30]);
+        }
+
         public static byte[] Make(int species, string nickname, byte level, byte hp, byte maxHp)
         {
             var data = new byte[100];
@@ -253,7 +291,7 @@ public class UnboundTests
         {
             2 => _ram.AsSpan((int)(address & 0x3FFFF), length),
             3 => _fastRam.AsSpan((int)(address & 0x7FFF), length),
-            8 => _rom.AsSpan((int)(address & 0xFFFFFF), length),
+            8 or 9 => _rom.AsSpan((int)(address & 0x1FFFFFF), length),
             _ => [],
         };
     }

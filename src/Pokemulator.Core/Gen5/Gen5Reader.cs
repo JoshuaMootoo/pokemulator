@@ -105,6 +105,7 @@ internal sealed class Gen5Reader : IGameReader
             InBattle = inBattle,
             BattleTypes = battle?.Types ?? BattleTypes.None,
             BattleOutcome = _outcome,
+            BattleText = battle?.Text,
             Party = battle?.Party ?? members,
             Enemy = battle?.Enemy,
             OtherEnemy = battle?.OtherEnemy,
@@ -303,9 +304,12 @@ internal sealed class Gen5Reader : IGameReader
             _memory.Write(last, [0, 0, 0, 0]);
     }
 
+    /// <summary>What the DS games put in front of any text they have in memory.</summary>
+    private const uint TextMark = 0xB6F8D2EC;
+
     private const uint ProcessData = 0x10, ProcessWork = 0x14;
 
-    private sealed record Battle(BattleTypes Types, IReadOnlyList<Pokemon> Party, Pokemon? Enemy, Pokemon? OtherEnemy);
+    private sealed record Battle(BattleTypes Types, IReadOnlyList<Pokemon> Party, Pokemon? Enemy, Pokemon? OtherEnemy, string? Text);
 
     /// <summary>The process that runs a battle, from when the game starts to set it up until it has gone.</summary>
     private uint? FindBattle()
@@ -340,7 +344,25 @@ internal sealed class Gen5Reader : IGameReader
         // Switching moves Pokemon around in the battle, so keep to the order of the party.
         bool isExhibition = (types & BattleTypes.Exhibition) != 0;
         IReadOnlyList<Pokemon> party = isExhibition ? saved : [.. saved.Select(s => own.Find(p => p.Key == s.Key) ?? s)];
-        return new Battle(types, party, enemies[0], kind == wild && enemies.Count > 1 ? enemies[1] : null);
+        return new Battle(types, party, enemies[0], kind == wild && enemies.Count > 1 ? enemies[1] : null, ReadText(work));
+    }
+
+    /// <summary>The message being shown, with the names filled in. It is the one long text the battle's main part has.</summary>
+    private string? ReadText(uint work)
+    {
+        const uint mainPart = 4, searched = 0x200, characters = 8;
+        const int room = 512;
+        if (Follow(work + mainPart) is not { } main)
+            return null;
+        for (uint offset = 0; offset < searched; offset += 4)
+        {
+            if (Follow(main + offset) is not { } text || _memory.ReadU16(text) != room || _memory.ReadU32(text + 4) != TextMark)
+                continue;
+            Span<byte> codes = stackalloc byte[Math.Min((int)_memory.ReadU16(text + 2), room / 2) * 2];
+            _memory.Read(text + characters, codes);
+            return Gen5Text.Decode(codes);
+        }
+        return null;
     }
 
     /// <summary>One side's Pokemon as they are in the battle, with the ones that are out first.</summary>

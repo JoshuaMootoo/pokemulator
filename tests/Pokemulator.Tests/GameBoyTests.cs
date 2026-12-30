@@ -127,7 +127,7 @@ public class GameBoyTests
         string scout = reader.Read()!.Party[0].Key, tall = reader.Read()!.Party[1].Key;
         int current = reader.ReadStorage().ToList().FindIndex(b => b.CanMove);
 
-        Assert.Equal(BoxMoveResult.OtherBox, reader.TryMove(new BoxMove(scout, null, current + 1)));
+        Assert.Equal(BoxMoveResult.OtherBox, reader.TryMove(new BoxMove(scout, null, current + 1))); // Nothing saved yet.
         Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(scout, null, current)));
         Assert.Equal(["Tall"], reader.Read()!.Party.Select(p => p.Nickname));
         Assert.Equal(("Scout", 14), reader.ReadStorage()[current].Slots[0] is { } boxed ? (boxed.Nickname, boxed.Level) : default);
@@ -140,6 +140,63 @@ public class GameBoyTests
 
         game.Write(layout.Party.PokemonAt(0) + 1, [0x9E]);
         Assert.Equal(BoxMoveResult.HoldsMail, reader.TryMove(new BoxMove(scout, null, current)));
+    }
+
+    [Fact]
+    public void Moving_pokemon_to_another_box_saves_a_second_generation_game()
+    {
+        const byte playerId = 0x12;
+        const int other = 9;
+        const uint savedParty = 0x01A865, savedBox = 0x03A000 + (other - 7) * 0x450;
+        (FakeGameBoy game, Gen2Layout layout) = Gen2Game("Pokemon Crystal");
+        game.Write(layout.Player, [0, playerId]);
+        game.Write(Gen2Layout.SavedPlayer, [0, playerId]);
+        game.Write(layout.SaveSum, [playerId, 0]);
+        game.SetParty(layout.Party, PokemonShape.Gen2, ("Scout", Sentret, 14, 9, 40), ("Tall", Furret, 15, 30, 45));
+        game.SetParty(layout.CurrentBox, PokemonShape.Gen2);
+        IGameReader reader = Gen2Reader.TryCreate(game)!;
+        string scout = reader.Read()!.Party[0].Key;
+
+        Assert.All(reader.ReadStorage(), b => Assert.True(b.CanMove));
+        Assert.Single(reader.ReadStorage(), b => !b.SavesGame);
+        game.Write(layout.StepFlags, [0x20]);
+        Assert.Equal(BoxMoveResult.Busy, reader.TryMove(new BoxMove(scout, null, other)));
+        game.Write(layout.StepFlags, [0]);
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(scout, null, other)));
+
+        Assert.Equal((1, Sentret), (game.ReadU8(savedBox), game.ReadU8(savedBox + 1)));
+        Assert.Equal((1, Furret), (game.ReadU8(savedParty), game.ReadU8(savedParty + 1)));
+        Assert.Equal(game.ReadU16(layout.SaveSum), game.ReadU16(layout.SecondSum));
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(null, scout)));
+        Assert.Equal((0, 2), (game.ReadU8(savedBox), game.ReadU8(savedParty)));
+    }
+
+    [Fact]
+    public void Moving_pokemon_to_another_box_saves_a_first_generation_game()
+    {
+        const byte playerId = 0x12, changedBox = 0x80;
+        const int other = 7;
+        const uint savedParty = 0x01AF2C, savedBox = 0x03A000 + (other - 6) * 0x462, boxSums = 0x03BA4C;
+        (FakeGameBoy game, Gen1Layout layout) = Gen1Game("Pokemon Red");
+        game.Write(layout.PlayerId, [0, playerId]);
+        game.SetParty(layout.Party, PokemonShape.Gen1, ("Biter", Rattata, 4, 9, 16), ("Chewer", Raticate, 20, 40, 50));
+        game.SetParty(layout.CurrentBox, PokemonShape.Gen1);
+        IGameReader reader = Gen1Reader.TryCreate(game)!;
+        string biter = reader.Read()!.Party[0].Key;
+
+        Assert.Single(reader.ReadStorage()); // The rest do not exist until the player first changes box.
+        game.Write(layout.BoxNumber, [changedBox]);
+        Assert.Equal(12, reader.ReadStorage().Count);
+        Assert.Equal(BoxMoveResult.OtherBox, reader.TryMove(new BoxMove(biter, null, other)));
+
+        game.Write(Gen1Layout.SavedPlayerId, [0, playerId]);
+        game.Write(Gen1Layout.SaveSum, [unchecked((byte)~playerId)]);
+        Assert.Equal(BoxMoveResult.Done, reader.TryMove(new BoxMove(biter, null, other)));
+        Assert.Equal((1, 1), (game.ReadU8(savedBox), game.ReadU8(savedParty)));
+        Assert.NotEqual(0, game.ReadU8(boxSums));
+        Assert.Equal(game.ReadU8(boxSums), game.ReadU8(boxSums + 1 + other - 6)); // Every other box is all zeros.
+        Assert.Equal(9, reader.ReadStorage()[other].Slots[0] is { } boxed && reader.TryMove(new BoxMove(null, boxed.Key)) == BoxMoveResult.Done
+            ? reader.Read()!.Party[1].Hp : 0);
     }
 
     [Fact]

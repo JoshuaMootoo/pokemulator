@@ -68,11 +68,12 @@ internal static class Gen5Encounters
         }
 
         Archive trades = rom.ReadArchive(layout.Trades);
-        foreach ((int trade, int script) in layout.TradePlaces)
+        foreach ((int trade, int script, int? map, bool takesAny, string? note) in layout.TradePlaces)
         {
             const int givenOffset = 4, wantedOffset = 0x5C;
-            if (areaOfScript.TryGetValue(script, out int area) && trades[trade] is { Length: >= wantedOffset + 4 } offer)
-                areas.Add(area, new SpecialPokemon(SpecialKind.Trade, Short(offer, givenOffset), 0) { WantedSpecies = Short(offer, wantedOffset) });
+            int? where = map is { } place ? tables.AreaOf(place) : areaOfScript.TryGetValue(script, out int found) ? found : null;
+            if (where is { } area && trades[trade] is { Length: >= wantedOffset + 4 } offer)
+                areas.Add(area, new SpecialPokemon(SpecialKind.Trade, Short(offer, givenOffset), 0, note) { WantedSpecies = takesAny ? 0 : Short(offer, wantedOffset) });
         }
 
         if (layout.Grottoes is { } grottoes)

@@ -38,9 +38,13 @@ public sealed class BoxScreen
 
     public string Title => $"{_boxes[Selected].Name}  ·  {Boxed.Count} of {_boxes[Selected].Slots.Count}";
 
-    /// <summary>Why nothing can be moved in or out of this box, or null.</summary>
-    public string? Note => _boxes[Selected].CanMove ? null
-        : "You can only look in this box. This game needs a box to be the current one before Pokemon can move, and changing that saves the game, so do it at a PC.";
+    /// <summary>Something to know before moving Pokemon in or out of this box, or null.</summary>
+    public string? Note => _boxes[Selected] switch
+    {
+        { CanMove: false } => "Save in the game once before moving Pokemon in or out of this box.",
+        { SavesGame: true } => "Moving Pokemon in or out of this box also saves the game, as changing box at a PC does.",
+        _ => null,
+    };
 
     /// <summary>Shows the next box, or the one before it, going round at the ends.</summary>
     public void Turn(int by)
@@ -93,7 +97,7 @@ public sealed class BoxScreen
             BoxMoveResult.HoldsMail => "Take its mail off first. The PC does not take Pokemon that hold mail.",
             BoxMoveResult.PartyFull => "Your party is full.",
             BoxMoveResult.BoxFull => "That box is full.",
-            BoxMoveResult.OtherBox => "Pokemon can only move in and out of the game's current box.",
+            BoxMoveResult.OtherBox => "Save in the game once first.",
             BoxMoveResult.Gone => "That Pokemon has moved.",
             _ => "You can only move Pokemon while you are free to walk around.",
         };

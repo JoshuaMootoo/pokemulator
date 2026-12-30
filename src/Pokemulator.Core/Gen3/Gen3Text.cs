@@ -22,7 +22,7 @@ public static class Gen3Text
             }
             text.Append(value switch
             {
-                0x00 or 0xFE => ' ',
+                0x00 or 0xFA or 0xFB or 0xFE => ' ', // Spaces and line breaks.
                 0x1B => 'é',
                 0x2D => '&',
                 >= 0xA1 and <= 0xAA => (char)('0' + (value - 0xA1)),

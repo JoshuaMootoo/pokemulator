@@ -14,6 +14,7 @@ public sealed class GameSession : IDisposable
 {
     private const int FramesPerSnapshot = 5; // Odd, to be off the beat of games that use the party on every second frame.
     private const int MostBusyFrames = 4;
+    private const int MostFramesToChange = 20; // Long enough to finish a step.
 
     private readonly Emulator _emulator;
     private readonly IAudioSink _audio;
@@ -248,7 +249,7 @@ public sealed class GameSession : IDisposable
         bool done = false;
         Synchronized(() =>
         {
-            for (int i = 0; _reader is not null && !done && i <= MostBusyFrames; i++)
+            for (int i = 0; _reader is not null && !done && i <= MostFramesToChange; i++)
             {
                 if (_reader.Read() is { PlayerIsFree: false } || !_emulator.SaveState(_beforeChangePath))
                     break;

@@ -2,10 +2,15 @@ namespace Pokemulator.Core.Games;
 
 /// <summary>One box in the PC, with null for each empty place.</summary>
 /// <param name="CanMove">
-/// Whether Pokemon can be moved in and out. The Game Boy games keep all but the current box in the save itself, where
-/// a change would be there for good even if the player never saves, and then a Pokemon could be lost or doubled.
+/// Whether Pokemon can be moved in and out. False in the Game Boy games until the player has saved, for the boxes that
+/// need it.
 /// </param>
-public sealed record PcBox(string Name, IReadOnlyList<Pokemon?> Slots, bool CanMove = true);
+/// <param name="SavesGame">
+/// Whether a move saves the game as well. The Game Boy games keep all but the current box in the save itself, where a
+/// change is there for good even if the player never saves, and then a Pokemon could be lost or doubled. For the same
+/// reason, the games save whenever the player changes box.
+/// </param>
+public sealed record PcBox(string Name, IReadOnlyList<Pokemon?> Slots, bool CanMove = true, bool SavesGame = false);
 
 /// <summary>A move between the party and the PC. With both Pokemon set, they swap places.</summary>
 /// <param name="PartyKey">The Pokemon to deposit, if any.</param>
@@ -30,7 +35,7 @@ public enum BoxMoveResult
     PartyFull,
     BoxFull,
 
-    /// <summary>The box is not one that can be changed. See <see cref="PcBox.CanMove"/>.</summary>
+    /// <summary>The box is not one that can be changed yet. See <see cref="PcBox.CanMove"/>.</summary>
     OtherBox,
 
     /// <summary>A Pokemon is no longer where it was.</summary>

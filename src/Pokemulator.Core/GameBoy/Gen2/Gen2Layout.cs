@@ -78,6 +78,33 @@ internal sealed record Gen2Layout
     public required uint Enemy { get; init; }
     public required uint EnemyStatus { get; init; }
     public required uint LinkMode { get; init; }
+    public required uint Screen { get; init; }
+
+    /// <summary>Nothing while the player stands still.</summary>
+    public required uint StepFlags { get; init; }
+
+    /// <summary>How far the view has moved since the map was drawn.</summary>
+    public required uint Scrolled { get; init; }
+
+    /// <summary>Everyone on the map, starting with the player.</summary>
+    public required uint Everyone { get; init; }
+
+    // The save
+    /// <summary>What the game saves, ending up as one stretch from <see cref="SavedPlayer"/>, and then a second copy.</summary>
+    public required IReadOnlyList<SaveCopy> Save { get; init; }
+    public required int SaveLength { get; init; }
+    public required uint SaveSum { get; init; }
+    public required uint SecondOptions { get; init; }
+    public required uint SecondSum { get; init; }
+    public required uint TimeOfSave { get; init; }
+
+    /// <summary>The day, which no other clock value follows directly.</summary>
+    public required uint Day { get; init; }
+
+    /// <summary>The hour, with minutes and seconds two and four bytes on.</summary>
+    public required uint Hour { get; init; }
+
+    public const uint SavedOptions = 0x01A000, SavedPlayer = 0x01A009;
 
     /// <summary>Zero in Gold and Silver, which have no Battle Tower.</summary>
     public uint InBattleTower { get; init; }
@@ -161,6 +188,27 @@ internal sealed record Gen2Layout
         Enemy = 0xD0EF,
         EnemyStatus = 0xCB4F,
         LinkMode = 0xD042,
+        Screen = 0xC3A0,
+        StepFlags = 0xCE85,
+        Scrolled = 0xCE81,
+        Everyone = 0xD1FD,
+        Save =
+        [
+            new(0xD1A1, SavedPlayer, 0x881),
+            new(0xDA22, 0x01A88A, 0x4DF),
+            new(0xD1A1, 0x00B5C7, 0x226),
+            new(0xD3C7, 0x01BD96, 0x1AA),
+            new(0xD571, 0x00AC6B, 0x47D),
+            new(0xD9EE, 0x03BE39, 0x34),
+            new(0xDA22, 0x00B0E8, 0x4DF),
+        ],
+        SaveLength = 0xD60,
+        SaveSum = 0x01AD69,
+        SecondOptions = 0x03BE30,
+        SecondSum = 0x03BE6D,
+        TimeOfSave = 0xD1E0,
+        Day = 0xD1F2,
+        Hour = 0xFF96,
     };
 
     private static readonly Gen2Layout Crystal = new()
@@ -220,6 +268,22 @@ internal sealed record Gen2Layout
         Enemy = 0xD206,
         EnemyStatus = 0xC671,
         LinkMode = 0xC2DC,
+        Screen = 0xC4A0,
+        StepFlags = 0xD150,
+        Scrolled = 0xD14C,
+        Everyone = 0xD4D6,
+        Save =
+        [
+            new(0xD47B, SavedPlayer, 0xB7A),
+            new(0xD47B, 0x00B209, 0xB7A),
+        ],
+        SaveLength = 0xB7A,
+        SaveSum = 0x01AD0D,
+        SecondOptions = 0x00B200,
+        SecondSum = 0x00BF0D,
+        TimeOfSave = 0xD4BA,
+        Day = 0xD4CB,
+        Hour = 0xFF94,
         InBattleTower = 0xCFC0,
     };
 

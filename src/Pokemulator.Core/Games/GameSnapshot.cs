@@ -68,6 +68,9 @@ public sealed record GameSnapshot
     public BattleTypes BattleTypes { get; init; }
     public BattleOutcome BattleOutcome { get; init; }
 
+    /// <summary>What the message box says in battle, or null if there is no telling. It can be half written, or a menu.</summary>
+    public string? BattleText { get; init; }
+
     /// <summary>The player is somewhere that swaps in rental Pokemon.</summary>
     public bool PartyIsBorrowed { get; init; }
     public IReadOnlyList<Pokemon> Party { get; init; } = [];
