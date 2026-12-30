@@ -124,9 +124,9 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
             Add("L", GameKeys.L, unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
             Add("R", GameKeys.R, w - unit * 1.5f, shoulder, unit * 2.4f, unit * 0.95f);
         }
-        if (console == GameConsole.Ds && _overlay)
+        if (_overlay && (console == GameConsole.Ds || !layout.HasCentredMenuButtons))
         {
-            // Under the other buttons, so that nothing covers the screens in the middle.
+            // Under the other buttons, so that nothing covers the picture or its menus in the middle.
             Add("Select", GameKeys.Select, unit * 2.1f, h - unit * 0.37f, unit * 1.8f, unit * 0.7f);
             Add("Start", GameKeys.Start, w - unit * 2.05f, h - unit * 0.37f, unit * 1.8f, unit * 0.7f);
         }

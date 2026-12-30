@@ -25,10 +25,19 @@ public sealed class ButtonLayout
     public const float SmallestScale = 0.5f, LargestScale = 2f;
     public const float FaintestOpacity = 0.1f;
 
+    private const string Edition = nameof(Edition);
+    private const int LatestEdition = 2;
+
     private readonly Dictionary<string, ButtonPlace> _places = [];
 
     /// <summary>From 0 to 1, or null for the app's own choice.</summary>
     public float? Opacity { get; set; }
+
+    /// <summary>
+    /// Whether the player arranged this while Select and Start were in the middle of the picture sideways. They stay there
+    /// until the layout is reset, so that nothing the player arranged around them moves.
+    /// </summary>
+    public bool HasCentredMenuButtons { get; private set; }
 
     public ButtonPlace? this[string button]
     {
@@ -46,12 +55,14 @@ public sealed class ButtonLayout
     {
         _places.Clear();
         Opacity = null;
+        HasCentredMenuButtons = false;
     }
 
     /// <summary>Reads what <see cref="ToString"/> wrote, skipping anything damaged.</summary>
     public static ButtonLayout Parse(string? text)
     {
         var layout = new ButtonLayout();
+        bool isLatest = false;
         foreach (string entry in (text ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             string[] parts = entry.Split('=');
@@ -63,10 +74,13 @@ public sealed class ButtonLayout
                 continue;
             if (parts[0] == nameof(Opacity) && numbers.Length == 1)
                 layout.Opacity = Math.Clamp(numbers[0], FaintestOpacity, 1);
+            else if (parts[0] == Edition)
+                isLatest = numbers is [>= LatestEdition];
             else if (numbers.Length == 3)
                 layout[parts[0]] = new ButtonPlace(Math.Clamp(numbers[0], 0, 1), Math.Clamp(numbers[1], 0, 1),
                     Math.Clamp(numbers[2], SmallestScale, LargestScale));
         }
+        layout.HasCentredMenuButtons = !isLatest && layout._places.Count > 0;
         return layout;
     }
 
@@ -74,6 +88,8 @@ public sealed class ButtonLayout
     {
         IEnumerable<string> entries = _places.Select(p =>
             string.Create(CultureInfo.InvariantCulture, $"{p.Key}={p.Value.X},{p.Value.Y},{p.Value.Scale}"));
+        if (_places.Count > 0 && !HasCentredMenuButtons)
+            entries = entries.Append($"{Edition}={LatestEdition}");
         if (Opacity is { } opacity)
             entries = entries.Append(string.Create(CultureInfo.InvariantCulture, $"{nameof(Opacity)}={opacity}"));
         return string.Join(';', entries);
