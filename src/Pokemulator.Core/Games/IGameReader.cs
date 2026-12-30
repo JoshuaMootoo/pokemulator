@@ -49,6 +49,12 @@ public interface IGameReader
     /// well, and empty for games where nothing can go wrong.
     /// </summary>
     byte[]? ReadAtRest(string key) => [];
+
+    /// <summary>Whether this game's menus can be tapped.</summary>
+    bool HasTouchMenus => false;
+
+    /// <summary>The menu the game is waiting on, or null if there is none or it cannot be tapped.</summary>
+    OpenMenu? ReadMenu() => null;
 }
 
 internal static class SupportedGames

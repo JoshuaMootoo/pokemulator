@@ -81,6 +81,9 @@ internal sealed record GameLayout
     public required uint SaveBlock2 { get; init; }
     public required uint PokemonStorage { get; init; }
 
+    /// <summary>For tapping the game's menus, or null where that is not supported.</summary>
+    public MenuLayout? Menus { get; init; }
+
     // Functions
     public required uint Overworld { get; init; }
     public CodeRange GainExperience { get; init; }

@@ -26,6 +26,21 @@ public class InputTests
     }
 
     [Fact]
+    public void Layouts_arranged_around_centred_menu_buttons_keep_them_there()
+    {
+        ButtonLayout old = ButtonLayout.Parse("A=0.5,0.5,1");
+        Assert.True(old.HasCentredMenuButtons);
+        Assert.True(ButtonLayout.Parse(old.ToString()).HasCentredMenuButtons);
+        old.Reset();
+        Assert.False(old.HasCentredMenuButtons);
+
+        Assert.False(ButtonLayout.Parse("").HasCentredMenuButtons);
+        Assert.False(ButtonLayout.Parse("Opacity=0.5").HasCentredMenuButtons);
+        var arranged = new ButtonLayout { ["A"] = new ButtonPlace(0.5f, 0.5f, 1) };
+        Assert.False(ButtonLayout.Parse(arranged.ToString()).HasCentredMenuButtons);
+    }
+
+    [Fact]
     public void Damaged_settings_are_skipped_or_brought_into_range()
     {
         ButtonLayout layout = ButtonLayout.Parse("A=9,-1,50;B=1,2;=;L=NaN,0,1;Opacity=0;R=0.5,0.5,1");

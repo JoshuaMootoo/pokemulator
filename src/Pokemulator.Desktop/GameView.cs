@@ -39,6 +39,9 @@ internal sealed class GameView : Control
     /// <summary>Raised with the pen's place on the DS's lower screen, or null when it lifts.</summary>
     public event Action<ScreenPoint?>? Touched;
 
+    /// <summary>Raised with a place on the picture of a game without a touch screen, when it is clicked.</summary>
+    public event Action<ScreenPoint>? PictureClicked;
+
     /// <summary>Whether only one of a DS game's screens is large.</summary>
     public bool OneLarge
     {
@@ -103,8 +106,14 @@ internal sealed class GameView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (_screens < 2 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
+        if (_screens < 2)
+        {
+            if (PlaceOf(0).Contains(e.GetPosition(this)))
+                PictureClicked?.Invoke(PointOn(0, e.GetPosition(this)));
+            return;
+        }
         if (OneLarge && PlaceOf(Small).Contains(e.GetPosition(this)))
         {
             Swap();
@@ -136,13 +145,16 @@ internal sealed class GameView : Control
         LiftPen();
     }
 
-    private void MovePen(Point point)
+    private void MovePen(Point point) => Touched?.Invoke(PointOn(1, point));
+
+    /// <summary>The nearest place on a screen to a point in this view.</summary>
+    private ScreenPoint PointOn(int screen, Point point)
     {
-        Rect lower = PlaceOf(1);
+        Rect place = PlaceOf(screen);
         int screenHeight = _height / _screens;
-        Touched?.Invoke(new ScreenPoint(
-            Math.Clamp((int)((point.X - lower.X) * _width / lower.Width), 0, _width - 1),
-            Math.Clamp((int)((point.Y - lower.Y) * screenHeight / lower.Height), 0, screenHeight - 1)));
+        return new ScreenPoint(
+            Math.Clamp((int)((point.X - place.X) * _width / place.Width), 0, _width - 1),
+            Math.Clamp((int)((point.Y - place.Y) * screenHeight / place.Height), 0, screenHeight - 1));
     }
 
     private void Present()

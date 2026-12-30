@@ -21,6 +21,7 @@ public sealed class GameSession : IDisposable
     private readonly string _suspendPath, _beforeChangePath;
     private readonly IGameReader? _reader;
     private readonly IRuleEnforcer? _enforcer;
+    private readonly MenuTapper? _tapper;
     private readonly Thread _thread;
     private readonly Lock _gate = new();
     private readonly ManualResetEventSlim _paused = new(false);
@@ -55,6 +56,7 @@ public sealed class GameSession : IDisposable
         {
             (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;
+            _tapper = _reader.HasTouchMenus ? new MenuTapper(_reader.ReadMenu) : null;
             Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, RunsFolderName), defaultRules));
             Tracker.EventLogged += entry => EventLogged?.Invoke(entry);
         }
@@ -107,6 +109,12 @@ public sealed class GameSession : IDisposable
         get => (ScreenPoint?)_pen;
         set => _pen = value;
     }
+
+    /// <summary>Whether <see cref="Tap"/> does anything in this game.</summary>
+    public bool HasTouchMenus => _tapper is not null;
+
+    /// <summary>Chooses what is at a point of the picture, in its own pixels, if the game has a menu open there.</summary>
+    public void Tap(ScreenPoint point) => _tapper?.Tap(point);
 
     public GameConsole Console => _emulator.Console;
 
@@ -162,6 +170,7 @@ public sealed class GameSession : IDisposable
             if (!loaded)
                 return;
             States.Commit(SaveStates.UndoSlot);
+            _tapper?.Clear();
             Latest = null;
             Tracker?.OnStateLoaded(info.Run, info.SavedAt);
             Refresh();
@@ -394,7 +403,7 @@ public sealed class GameSession : IDisposable
     private int Advance()
     {
         _emulator.Touch(Pen);
-        _emulator.RunFrame(Keys);
+        _emulator.RunFrame(_tapper?.Next(Keys) ?? Keys);
         int written = _emulator.ReadAudio(_samples);
         if (++_framesSinceSnapshot >= FramesPerSnapshot && TakeSnapshot())
             _framesSinceSnapshot = 0;

@@ -13,17 +13,23 @@ public sealed class GameReader : IGameReader
 
     private readonly IGameMemory _memory;
     private readonly GameLayout _layout;
+    private readonly MenuReader? _menus;
 
     private GameReader(IGameMemory memory, GameLayout layout)
     {
         _memory = memory;
         _layout = layout;
+        _menus = layout.Menus is { } menus ? new MenuReader(memory, layout, menus) : null;
         Data = DataLoader.Load(memory, layout);
     }
 
     public GameData Data { get; }
 
     internal GameLayout Layout => _layout;
+
+    public bool HasTouchMenus => _menus is not null;
+
+    public OpenMenu? ReadMenu() => _menus?.Read();
 
     private GameFamily Family => _layout.Family;
 
