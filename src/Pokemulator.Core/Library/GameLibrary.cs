@@ -18,6 +18,22 @@ public sealed record Game(string Name, string Directory)
     /// <summary>Whether it looks like a game with Nuzlocke tracking, and so has rules to choose.</summary>
     public bool IsTracked => GameTitle.Read(RomPath) is not null;
 
+    /// <summary>Null if the file cannot be read.</summary>
+    public GameConsole? Console
+    {
+        get
+        {
+            try
+            {
+                return RomHeader.Identify(RomPath);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
+
     /// <summary>This game's records. Only for use while it is not being played.</summary>
     /// <param name="defaults">The rules for a run nobody has picked any for.</param>
     public RunStore OpenRuns(NuzlockeRules defaults) => new(Path.Combine(Directory, GameSession.RunsFolderName), defaults);

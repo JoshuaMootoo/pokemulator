@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Pokemulator.Core.Input;
 
 /// <summary>Something a controller button can do.</summary>
-public enum InputAction { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select, Speed, Menu, States, Tracker }
+public enum InputAction { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select, Speed, Menu, States, Tracker, SwapScreens }
 
 public static class InputActionExtensions
 {
@@ -13,6 +13,7 @@ public static class InputActionExtensions
         InputAction.Menu => "Open menu",
         InputAction.States => "Open save states",
         InputAction.Tracker => "Open or close tracker",
+        InputAction.SwapScreens => "Swap DS screens",
         _ => action.ToString(),
     };
 }

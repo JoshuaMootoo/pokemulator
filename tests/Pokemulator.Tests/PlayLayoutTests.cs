@@ -9,8 +9,8 @@ public class PlayLayoutTests
     // The space inside the status and navigation bars.
     private static readonly (float Width, float Height) Folded = (1080, 2415), Unfolded = (1968, 2079), UnfoldedSideways = (2184, 1863);
 
-    private static PlayContents Contents(ScreenShape shape, int width = 240, int height = 160, bool ds = false, bool party = true) =>
-        new(shape, Density, width, height, ds, party);
+    private static PlayContents Contents(ScreenShape shape, int width = 240, int height = 160, bool ds = false, bool party = true, bool oneLarge = false) =>
+        new(shape, Density, width, height, ds, party, oneLarge);
 
     [Theory]
     [InlineData(411, false, ScreenShape.Upright)]
@@ -47,12 +47,18 @@ public class PlayLayoutTests
     }
 
     [Fact]
-    public void Folded_layouts_stay_as_they_were()
+    public void Folded_layouts()
     {
         PlayLayout upright = PlayLayout.For(1080, 2415, Contents(ScreenShape.Upright));
-        Assert.Equal(new Area(0, 126, 1080, 720), upright.Screens[0]);
-        Assert.Equal(846, upright.Party.Top);
-        Assert.Equal(846 + 60 * Density, upright.Buttons.Top);
+        Assert.Equal(new Area(0, 136.5f, 1080, 720), upright.Screens[0]);
+        Assert.Equal(new Area(0, 856.5f, 1080, 116 * Density), upright.Party);
+        Assert.Equal(upright.Party.Bottom, upright.Buttons.Top);
+        Assert.Equal(upright.Buttons.Bottom, upright.Toolbar.Top);
+        Assert.Equal(2415, upright.Toolbar.Bottom);
+
+        // A short phone keeps its big buttons, with the party in one row and nothing above the game.
+        PlayLayout shorter = PlayLayout.For(1080, 1800, Contents(ScreenShape.Upright));
+        Assert.Equal((0, 60 * Density, 0), (shorter.Status.Height, shorter.Party.Height, shorter.Screens[0].Top));
 
         PlayLayout sideways = PlayLayout.For(2415, 1080, Contents(ScreenShape.Sideways, party: false));
         Assert.Equal(new Area(397.5f, 0, 1620, 1080), sideways.Screens[0]);
@@ -60,6 +66,31 @@ public class PlayLayoutTests
         PlayLayout ds = PlayLayout.For(2415, 1080, Contents(ScreenShape.Sideways, 256, 384, ds: true, party: false));
         Assert.Equal(2, ds.Screens.Count);
         Assert.All(ds.Screens, s => Assert.True(s.Top >= 126 && s.Bottom <= 1080));
+    }
+
+    /// <summary>The other screen may not cover the large one, which can be the one that is touched, nor the buttons.</summary>
+    [Theory]
+    [InlineData(ScreenShape.Upright, 1080, 2415)]
+    [InlineData(ScreenShape.Upright, 1080, 1800)]
+    [InlineData(ScreenShape.Sideways, 2415, 1080)]
+    [InlineData(ScreenShape.Large, 1968, 2079)]
+    [InlineData(ScreenShape.Large, 2184, 1863)]
+    public void One_DS_screen_is_larger_alone(ScreenShape shape, int width, int height)
+    {
+        PlayLayout both = PlayLayout.For(width, height, Contents(shape, 256, 384, ds: true));
+        PlayLayout one = PlayLayout.For(width, height, Contents(shape, 256, 384, ds: true, oneLarge: true));
+        Area large = one.Screens[0], small = one.Screens[1];
+        Assert.True(large.Width > both.Screens[0].Width, $"It went from {both.Screens[0].Width} to {large.Width}");
+        Assert.All(one.Screens, s => Assert.Equal(192f / 256, s.Height / s.Width, 0.001f));
+        Assert.False(small.Left < large.Right && large.Left < small.Right && small.Top < large.Bottom && large.Top < small.Bottom);
+        if (shape == ScreenShape.Sideways)
+        {
+            Assert.True(large.Top >= one.Toolbar.Bottom);
+            return;
+        }
+        // L and R end 2.7 button units from the sides.
+        float shoulders = PlayLayout.ButtonUnit(shape, Density, one.Buttons.Width, one.Buttons.Height) * 2.7f;
+        Assert.InRange(small.Left, shoulders, width - shoulders - small.Width);
     }
 
     [Fact]

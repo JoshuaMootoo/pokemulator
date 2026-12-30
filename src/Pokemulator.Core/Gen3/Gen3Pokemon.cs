@@ -22,7 +22,7 @@ public sealed record Gen3Pokemon : Pokemon
     internal const int AttacksBlock = BlockSize;
     internal const int EffortBlock = BlockSize * 2;
     internal const int MiscBlock = BlockSize * 3;
-    private const int Shedinja = 303;
+    private const int Shedinja = 303, Unown = 201;
 
     // Where the 58-byte form has things.
     private const int PackedHeader = 28, PackedGrowthSize = 11, PackedMoves = 39, PackedEffort = 44, PackedEffortSize = 6, PackedMisc = 50, PackedMiscSize = 8;
@@ -57,6 +57,9 @@ public sealed record Gen3Pokemon : Pokemon
 
     /// <summary>Decodes the original games' format.</summary>
     public static bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon) => TryDecode(data, Original, out pokemon);
+
+    protected override int Form => Species == Unown
+        ? (int)((Personality >> 24 & 3) << 6 | (Personality >> 16 & 3) << 4 | (Personality >> 8 & 3) << 2 | Personality & 3) % 28 : 0;
 
     /// <summary>Returns false when the data does not add up, for example while the game is still writing it.</summary>
     internal static bool TryDecode(ReadOnlySpan<byte> data, PokemonFormat format, out Gen3Pokemon? pokemon)

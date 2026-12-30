@@ -17,6 +17,14 @@ internal sealed record Gen2Layout
 
     public required uint SpeciesNames { get; init; }
     public required uint BaseStats { get; init; }
+
+    /// <summary>Where the pictures and their colours are listed.</summary>
+    public required uint Pictures { get; init; }
+    public required uint UnownPictures { get; init; }
+    public required uint Palettes { get; init; }
+
+    /// <summary>The lists do not say the real bank of a picture, but one the game changes first.</summary>
+    public required Func<byte, uint> PictureBank { get; init; }
     public required uint GrowthRates { get; init; }
     public required uint EvolutionsAndMoves { get; init; }
     public required uint Moves { get; init; }
@@ -138,6 +146,10 @@ internal sealed record Gen2Layout
         Header = "POKEMON_GLDAAUE",
         SpeciesNames = 0x6C4B74,
         BaseStats = 0x145B0B,
+        Pictures = 0x124000,
+        UnownPictures = 0x1F4000,
+        Palettes = 0x026D3D,
+        PictureBank = bank => bank switch { 0x13 => 0x1F, 0x14 => 0x20, 0x1F => 0x2E, _ => bank },
         GrowthRates = 0x145603,
         EvolutionsAndMoves = 0x1067BD,
         Moves = 0x105AFE,
@@ -217,6 +229,10 @@ internal sealed record Gen2Layout
         Header = "PM_CRYSTAL\0BYTE",
         SpeciesNames = 0x147384,
         BaseStats = 0x145424,
+        Pictures = 0x484000,
+        UnownPictures = 0x494000,
+        Palettes = 0x0268CE,
+        PictureBank = bank => bank + 0x36u,
         GrowthRates = 0x144EFA,
         EvolutionsAndMoves = 0x1065B1,
         Moves = 0x105AFB,

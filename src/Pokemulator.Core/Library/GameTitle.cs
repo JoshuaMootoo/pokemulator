@@ -5,7 +5,8 @@ namespace Pokemulator.Core.Library;
 
 /// <summary>Which of the main Pokemon games a file is. Randomised copies and most ROM hacks still say so at the start.</summary>
 /// <param name="Order">Its place in the series.</param>
-public sealed record GameTitle(string Name, int Generation, int Order)
+/// <param name="IsHack">Whether it is too big to be the game it says, and so is a hack made from it.</param>
+public sealed record GameTitle(string Name, int Generation, int Order, bool IsHack = false)
 {
     private const int LargestOriginalGbaGame = 16 * 1024 * 1024;
 
@@ -67,7 +68,7 @@ public sealed record GameTitle(string Name, int Generation, int Order)
                 continue;
             // Hacks as big as Unbound are not the game they were made from.
             bool isHack = console == GameConsole.GameBoyAdvance && length > LargestOriginalGbaGame;
-            return new GameTitle(isHack ? $"{name} ROM hacks" : name, generation, i * 2 + (isHack ? 1 : 0));
+            return new GameTitle(isHack ? $"{name} ROM hacks" : name, generation, i * 2 + (isHack ? 1 : 0), isHack);
         }
         return null;
     }

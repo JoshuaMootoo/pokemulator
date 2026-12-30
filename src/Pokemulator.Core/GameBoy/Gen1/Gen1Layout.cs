@@ -26,6 +26,10 @@ internal sealed record Gen1Layout
 
     /// <summary>Red and Blue keep Mew's stats apart from the rest. Zero in Yellow.</summary>
     public uint MewBaseStats { get; init; }
+
+    /// <summary>Which palette each Pokemon has, by its Pokedex number, and the palettes.</summary>
+    public required uint PaletteOfSpecies { get; init; }
+    public required uint Palettes { get; init; }
     public required uint EvolutionsAndMoves { get; init; }
     public required uint Moves { get; init; }
     public required uint MoveNames { get; init; }
@@ -117,6 +121,8 @@ internal sealed record Gen1Layout
         SpeciesNames = 0x07421E,
         PokedexOrder = 0x105024,
         BaseStats = 0x0E43DE,
+        PaletteOfSpecies = 0x1C65C8,
+        Palettes = 0x1C6660,
         MewBaseStats = 0x01425B,
         EvolutionsAndMoves = 0x0E705C,
         Moves = 0x0E4000,
@@ -148,6 +154,8 @@ internal sealed record Gen1Layout
         SpeciesNames = 0x3A4000,
         PokedexOrder = 0x1050B1,
         BaseStats = 0x0E43DE,
+        PaletteOfSpecies = 0x1C6921,
+        Palettes = 0x1C6AF9, // The ones for the Game Boy Color.
         EvolutionsAndMoves = 0x0E71E5,
         Moves = 0x0E4000,
         MoveNames = 0x2F4000,

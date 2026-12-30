@@ -73,15 +73,31 @@ internal sealed class NdsRom : IDisposable
 
     public Archive ReadArchive(string path) => new(ReadFile(path));
 
+    /// <summary>The same for a big archive, whose files are read one at a time.</summary>
+    public ArchiveFile OpenArchive(string path)
+    {
+        if (!_fileIds.TryGetValue(path, out int id))
+            throw new InvalidDataException($"The game has no file '{path}'.");
+        (int start, int length) = PlaceOf(id);
+        return new ArchiveFile((offset, size) => offset >= 0 && size >= 0 && (long)offset + size <= length
+            ? Read(start + offset, size) : throw new InvalidDataException("One of the game's archives is damaged."));
+    }
+
     public void Dispose() => _stream.Dispose();
 
     private byte[] ReadFile(int id)
+    {
+        (int start, int length) = PlaceOf(id);
+        return Read(start, length);
+    }
+
+    private (int Start, int Length) PlaceOf(int id)
     {
         if (id < 0 || (id + 1) * 8 > _files.Length)
             throw new InvalidDataException("The game's list of files is damaged.");
         int start = BinaryPrimitives.ReadInt32LittleEndian(_files.AsSpan(id * 8));
         int end = BinaryPrimitives.ReadInt32LittleEndian(_files.AsSpan(id * 8 + 4));
-        return Read(start, end - start);
+        return (start, end - start);
     }
 
     private int Word(int offset) => BinaryPrimitives.ReadInt32LittleEndian(_header.AsSpan(offset));
@@ -159,6 +175,39 @@ internal sealed class Archive
             int start = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(_entries + index * 8));
             int end = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(_entries + index * 8 + 4));
             return _data.AsSpan(_contents + start, end - start);
+        }
+    }
+}
+
+/// <summary>An <see cref="Archive"/> that stays in the game file, for those too big to keep in memory.</summary>
+internal sealed class ArchiveFile
+{
+    private const int HeaderSize = 16, SectionHeader = 8;
+
+    private readonly Func<int, int, byte[]> _read;
+    private readonly byte[] _entries;
+    private readonly int _contents;
+
+    /// <param name="read">Gives so many bytes from a place in the archive.</param>
+    public ArchiveFile(Func<int, int, byte[]> read)
+    {
+        _read = read;
+        byte[] start = read(0, HeaderSize + SectionHeader + 4);
+        if (!start.AsSpan(0, 4).SequenceEqual("NARC"u8))
+            throw new InvalidDataException("One of the game's archives is damaged.");
+        int names = HeaderSize + BinaryPrimitives.ReadInt32LittleEndian(start.AsSpan(HeaderSize + 4));
+        _entries = read(start.Length, BinaryPrimitives.ReadUInt16LittleEndian(start.AsSpan(HeaderSize + SectionHeader)) * 8);
+        _contents = names + BinaryPrimitives.ReadInt32LittleEndian(read(names + 4, 4)) + SectionHeader;
+    }
+
+    public byte[] this[int index]
+    {
+        get
+        {
+            if (index < 0 || (index + 1) * 8 > _entries.Length)
+                return [];
+            int start = BinaryPrimitives.ReadInt32LittleEndian(_entries.AsSpan(index * 8));
+            return _read(_contents + start, BinaryPrimitives.ReadInt32LittleEndian(_entries.AsSpan(index * 8 + 4)) - start);
         }
     }
 }
