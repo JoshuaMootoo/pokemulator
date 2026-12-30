@@ -21,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Pokemulator.Core/Pokemulator.Core.csproj" />
+    <AndroidAsset Include="../Shared/fonts/*.ttf" Link="Assets/fonts/%(Filename)%(Extension)" />
     <AndroidAsset Include="../../THIRD_PARTY_NOTICES.md" Link="Assets/THIRD_PARTY_NOTICES.md" />
   </ItemGroup>
 </Project>

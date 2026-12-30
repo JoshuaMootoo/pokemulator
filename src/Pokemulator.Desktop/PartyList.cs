@@ -2,27 +2,30 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Desktop;
 
-/// <summary>Your party at a glance. Click one for its details, or drag it onto another to swap them.</summary>
+/// <summary>Your party with a picture of each. Click one for its details, or drag it onto another to swap them.</summary>
 internal sealed class PartyList : Control
 {
-    private const int Slots = 6;
-    private const double RowHeight = 46, Gap = 4;
+    private const int Slots = 6, Columns = 2, Rows = Slots / Columns;
+    private const double Gap = 6;
 
+    private readonly Sprites _sprites;
     private IReadOnlyList<PartyMember> _party = [];
     private string? _heldKey;
-    private double _pointerY;
+    private Point _pointer;
+    private Vector _grab;
 
-    public PartyList()
+    public PartyList(Sprites sprites)
     {
-        Height = Slots * (RowHeight + Gap) - Gap;
+        _sprites = sprites;
         Cursor = new Cursor(StandardCursorType.Hand);
+        RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
     }
 
     public event Action<PartyMember>? Clicked;
@@ -39,14 +42,13 @@ internal sealed class PartyList : Control
 
     public override void Render(DrawingContext context)
     {
-        PartyMember? target = _heldKey is null ? null : MemberAt(_pointerY);
-        for (int i = 0; i < Slots; i++)
-        {
-            PartyMember? member = i < _party.Count ? _party[i] : null;
-            DrawRow(context, i * (RowHeight + Gap), member, member is not null && (member.Key == _heldKey || member == target));
-        }
-        if (_heldKey is not null && target?.Key != _heldKey && _party.FirstOrDefault(p => p.Key == _heldKey) is { } dragged)
-            DrawRow(context, _pointerY - RowHeight / 2, dragged, highlighted: true);
+        context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size)); // Lets the mouse reach the whole of it.
+        int target = _heldKey is null ? -1 : SlotAt(_pointer);
+        for (int i = 0; i < _party.Count && i < Slots; i++)
+            DrawMember(context, PlaceOf(i), _party[i], isLit: _party[i].Key == _heldKey || i == target);
+        int held = _party.ToList().FindIndex(p => p.Key == _heldKey);
+        if (held >= 0 && held != target)
+            DrawMember(context, PlaceOf(held).WithX(_pointer.X + _grab.X).WithY(_pointer.Y + _grab.Y), _party[held], isLit: true);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -54,8 +56,12 @@ internal sealed class PartyList : Control
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
-        _pointerY = e.GetPosition(this).Y;
-        _heldKey = MemberAt(_pointerY)?.Key;
+        _pointer = e.GetPosition(this);
+        int under = SlotAt(_pointer);
+        if (under < 0 || under >= _party.Count)
+            return;
+        _heldKey = _party[under].Key;
+        _grab = PlaceOf(under).Position - _pointer;
         e.Pointer.Capture(this);
         InvalidateVisual();
     }
@@ -65,7 +71,7 @@ internal sealed class PartyList : Control
         base.OnPointerMoved(e);
         if (_heldKey is null)
             return;
-        _pointerY = e.GetPosition(this).Y;
+        _pointer = e.GetPosition(this);
         InvalidateVisual();
     }
 
@@ -73,15 +79,16 @@ internal sealed class PartyList : Control
     {
         base.OnPointerReleased(e);
         // By key, because the party can change while one is held.
-        PartyMember? held = _party.FirstOrDefault(p => p.Key == _heldKey), under = MemberAt(e.GetPosition(this).Y);
+        PartyMember? held = _party.FirstOrDefault(p => p.Key == _heldKey);
+        int under = SlotAt(e.GetPosition(this));
         _heldKey = null;
         InvalidateVisual();
-        if (held is null || under is null || !new Rect(Bounds.Size).Contains(e.GetPosition(this)))
+        if (held is null || under < 0 || under >= _party.Count)
             return;
-        if (held == under)
+        if (held == _party[under])
             Clicked?.Invoke(held);
         else
-            Swapped?.Invoke(held, under);
+            Swapped?.Invoke(held, _party[under]);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -91,34 +98,47 @@ internal sealed class PartyList : Control
         InvalidateVisual();
     }
 
-    private PartyMember? MemberAt(double y)
+    private Rect PlaceOf(int slot)
     {
-        int slot = (int)Math.Floor((y + Gap / 2) / (RowHeight + Gap));
-        return slot >= 0 && slot < _party.Count ? _party[slot] : null;
+        double width = (Bounds.Width - Gap * (Columns - 1)) / Columns, height = (Bounds.Height - Gap * (Rows - 1)) / Rows;
+        return new Rect(slot % Columns * (width + Gap), slot / Columns * (height + Gap), width, height);
     }
 
-    private void DrawRow(DrawingContext context, double top, PartyMember? member, bool highlighted)
-    {
-        const double pad = 10;
-        double width = Bounds.Width;
-        context.DrawRectangle(highlighted ? Ui.Raised : Ui.Panel, null, new Rect(0, top, width, RowHeight), 6, 6);
-        if (member is null)
-            return;
+    /// <summary>The nearest one, or -1 away from them all.</summary>
+    private int SlotAt(Point point) =>
+        new Rect(Bounds.Size).Contains(point) ? Enumerable.Range(0, Slots).MinBy(i => Point.Distance(PlaceOf(i).Center, point)) : -1;
 
-        FormattedText level = Text(member.IsEgg ? "" : $"Lv {member.Level}", 12, member.AtLevelCap ? Ui.Warning : Ui.Muted);
-        context.DrawText(level, new Point(width - pad - level.Width, top + 5));
-        FormattedText name = Text(member.Name, 14, member.IsDead ? Ui.Bad : Ui.Text);
-        context.DrawText(name, new Point(pad, top + 4));
+    private void DrawMember(DrawingContext context, Rect at, PartyMember member, bool isLit)
+    {
+        context.DrawRectangle(Ui.BrushOf(isLit ? Ui.Look.Track : Ui.Look.Row), null, at, Ui.Corner, Ui.Corner);
+        double picture = Math.Min(at.Height - 6, at.Width * 0.48);
+        SpriteImage.Draw(context, _sprites.Front(member.Sprite, member.IsDead), new Rect(at.X + 4, at.Center.Y - picture / 2, picture, picture));
+
+        double left = at.X + picture + 12, width = at.Right - left - 8, middle = at.Center.Y;
+        FormattedText name = Fit(member.Name, 14, member.IsDead ? Ui.Bad : Ui.Text, width);
         if (member.IsEgg)
+        {
+            context.DrawText(name, new Point(left, middle - name.Height / 2));
             return;
-
-        FormattedText hp = Text(member.IsDead ? "Dead" : $"{member.Hp} / {member.MaxHp} HP", 11, member.IsDead ? Ui.Bad : Ui.Muted);
-        context.DrawText(hp, new Point(width - pad - hp.Width, top + 25));
-        double health = member.MaxHp > 0 ? Math.Clamp((double)member.Hp / member.MaxHp, 0, 1) : 0, widest = width - pad * 2 - 92;
-        context.FillRectangle(highlighted ? Ui.Panel : Ui.Raised, new Rect(pad, top + 31, widest, 5));
-        context.FillRectangle(health > 0.5 ? Ui.Good : health > 0.2 ? Ui.Warning : Ui.Bad, new Rect(pad, top + 31, widest * health, 5));
+        }
+        FormattedText level = Fit(member.IsDead ? "Dead" : $"Level {member.Level}", 12, member.IsDead ? Ui.Bad : member.AtLevelCap ? Ui.Warning : Ui.Muted, width);
+        FormattedText hp = Fit($"{member.Hp} / {member.MaxHp} HP", 12, Ui.Muted, width);
+        const double bar = 7, space = 4;
+        double top = middle - (name.Height + level.Height + hp.Height + bar + space * 2) / 2;
+        context.DrawText(name, new Point(left, top));
+        context.DrawText(level, new Point(left, top += name.Height));
+        double health = member.MaxHp > 0 ? Math.Clamp((double)member.Hp / member.MaxHp, 0, 1) : 0;
+        top += level.Height + space;
+        context.FillRectangle(Ui.BrushOf(Ui.Look.Track), new Rect(left, top, width, bar));
+        context.FillRectangle(Ui.BrushOf(Ui.Look.Health(health)), new Rect(left, top, width * health, bar));
+        context.DrawText(hp, new Point(left, top + bar + space));
     }
 
-    private FormattedText Text(string text, double size, IBrush colour) =>
-        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(TextElement.GetFontFamily(this)), size, colour);
+    private static FormattedText Fit(string text, double size, IBrush colour, double width)
+    {
+        var fitted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Ui.Plain), size * Ui.FontScale(title: false), colour);
+        if (fitted.Width > width)
+            fitted.SetFontSize(size * Ui.FontScale(title: false) * width / fitted.Width);
+        return fitted;
+    }
 }

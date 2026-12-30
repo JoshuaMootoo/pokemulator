@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.Views;
 using Java.Nio;
 using Pokemulator.Core.Emulation;
@@ -19,10 +20,7 @@ internal sealed class StatesView : ScrollView
         _states = session.States;
         _gameWidth = session.Width;
         _gameHeight = session.Height;
-        _rows = new LinearLayout(context) { Orientation = Orientation.Vertical };
-        int pad = context.Dp(12);
-        _rows.SetPadding(pad, pad, pad, pad);
-        AddView(_rows);
+        AddView(_rows = Ui.Column(context));
         Refresh();
     }
 
@@ -43,12 +41,12 @@ internal sealed class StatesView : ScrollView
     {
         Context context = Context!;
         SaveStateInfo? info = _states.Read(slot);
-        var row = new LinearLayout(context) { Background = Ui.Rounded(context, Ui.Raised) };
+        var row = new LinearLayout(context) { Background = Ui.Rounded(context, Ui.Shade(Ui.Look.Row), Ui.Corner) };
         row.SetGravity(GravityFlags.CenterVertical);
         int pad = context.Dp(8);
         row.SetPadding(pad, pad, pad, pad);
 
-        var picture = new ImageView(context) { Background = Ui.Rounded(context, Ui.Background, 2) };
+        var picture = new ImageView(context) { Background = new ColorDrawable(Color.Black) };
         picture.SetScaleType(ImageView.ScaleType.FitCenter);
         if (info is not null)
             picture.SetImageBitmap(ReadPicture(slot));
@@ -56,24 +54,21 @@ internal sealed class StatesView : ScrollView
 
         var details = new LinearLayout(context) { Orientation = Orientation.Vertical };
         details.SetPadding(context.Dp(10), 0, 0, 0);
-        details.AddView(Ui.Label(context, title, 14, bold: true));
+        details.AddView(Ui.Label(context, title, 14, title: true));
         details.AddView(Ui.Label(context, info is null ? "Empty"
             : $"{info.SavedAt.ToLocalTime():d MMM, HH:mm}\n{info.Summary}".TrimEnd(), 12, Ui.Muted));
         var buttons = new LinearLayout(context);
         if (slot != SaveStates.UndoSlot)
-            AddButton("Save", Ui.Text, () => SaveClicked?.Invoke(slot, info is not null));
+            AddButton("Save", ButtonKind.Slot, () => SaveClicked?.Invoke(slot, info is not null));
         if (info is not null)
-            AddButton(slot == SaveStates.UndoSlot ? "Undo load" : "Load", Ui.Good, () => LoadClicked?.Invoke(slot));
+            AddButton(slot == SaveStates.UndoSlot ? "Undo load" : "Load", ButtonKind.Main, () => LoadClicked?.Invoke(slot));
         details.AddView(buttons);
         row.AddView(details, Ui.Linear(0, Ui.Wrap, 1));
-        _rows.AddView(row, Ui.Linear(Ui.Fill, Ui.Wrap, 0, context.Dp(3)));
+        _rows.AddView(row, Ui.Below(_rows.ChildCount == 0 ? 0 : context.Dp(6)));
 
-        void AddButton(string text, Color color, Action clicked)
+        void AddButton(string text, ButtonKind kind, Action clicked)
         {
-            Button button = Ui.Button(context, text, clicked);
-            button.SetTextColor(color);
-            button.Background = Ui.Rounded(context, Ui.Panel);
-            buttons.AddView(button, Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
+            buttons.AddView(Ui.Button(context, text, clicked, kind), Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
         }
     }
 

@@ -1,18 +1,22 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using Path = Android.Graphics.Path;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Input;
+using Pokemulator.Core.Look;
 
 namespace Pokemulator.Android;
 
 /// <summary>On-screen buttons. Every finger is tracked, so sliding and pressing several at once both work.</summary>
 /// <param name="isTouchScreen">Whether a point in this view is over a DS game's lower screen.</param>
+/// <param name="isSwap">Whether it is over the small screen, which swaps the two.</param>
 internal sealed class GamepadView(Context context, ScreenShape shape, GameConsole console, bool hasShoulderButtons, ButtonLayout layout,
-    Func<PointF, bool> isTouchScreen) : View(context)
+    Func<PointF, bool> isTouchScreen, Func<PointF, bool> isSwap) : View(context)
 {
     private readonly bool _overlay = shape == ScreenShape.Sideways;
     private const string Pad = "Pad";
+    private readonly MenuColours _look = Ui.Look;
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
     private readonly List<Control> _controls = [];
@@ -29,6 +33,9 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
     /// underneath, and the buttons would otherwise keep every finger that comes after the first.
     /// </summary>
     public event Action<PointF?>? PenMoved;
+
+    /// <summary>Raised when the small one of the DS's screens is tapped.</summary>
+    public event Action? SwapTapped;
 
     /// <summary>Raised while editing when a different button is touched.</summary>
     public event Action? SelectionChanged;
@@ -154,6 +161,15 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
             return _selected is not null; // Otherwise the game's picture gets a turn.
         }
 
+        if (e.ActionMasked is MotionEventActions.Down or MotionEventActions.PointerDown)
+        {
+            var point = new PointF(e.GetX(e.ActionIndex), e.GetY(e.ActionIndex));
+            if (ControlAt(point.X, point.Y) is null && isSwap(point))
+            {
+                PerformHapticFeedback(FeedbackConstants.VirtualKey);
+                SwapTapped?.Invoke();
+            }
+        }
         FollowPen(e);
         int lifted = e.ActionMasked is MotionEventActions.PointerUp ? e.ActionIndex : -1;
         GameKeys keys = GameKeys.None;
@@ -282,7 +298,7 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
             RectF bounds = selected.Bounds;
             _paint.SetStyle(Paint.Style.Stroke);
             _paint.StrokeWidth = Context!.Dp(2);
-            _paint.Color = Ui.Good;
+            _paint.Color = Ui.Accent;
             canvas.DrawRect(bounds, _paint);
             _paint.SetStyle(Paint.Style.Fill);
         }
@@ -291,34 +307,63 @@ internal sealed class GamepadView(Context context, ScreenShape shape, GameConsol
     private void DrawButton(Canvas canvas, Control control)
     {
         RectF bounds = control.Bounds;
-        SetColor((_pressed & control.Key) != 0 ? Ui.Good : Ui.Raised);
-        canvas.DrawRoundRect(bounds, bounds.Height() / 2, bounds.Height() / 2, _paint);
-        SetColor(Ui.Text);
-        _paint.TextSize = bounds.Height() * (control.Name.Length > 1 ? 0.42f : 0.5f);
+        bool isRound = control.Name.Length == 1 && control.Width == control.Height;
+        float corner = isRound ? bounds.Height() / 2 : _look.Style switch
+        {
+            MenuStyle.GameBoy => 0,
+            MenuStyle.Advance => bounds.Height() * 0.2f,
+            _ => bounds.Height() / 2,
+        };
+        bool isMain = control.Name is "A" or "B";
+        SetColor((_pressed & control.Key) != 0 ? _look.Accent : isMain ? _look.Action : _look.Slot);
+        canvas.DrawRoundRect(bounds, corner, corner, _paint);
+        if (isMain)
+        {
+            // A ring just inside the edge.
+            _paint.SetStyle(Paint.Style.Stroke);
+            _paint.StrokeWidth = bounds.Height() * 0.035f;
+            SetColor(_look.OnAction, 0.55f);
+            float inset = bounds.Height() * 0.08f;
+            canvas.DrawRoundRect(bounds.Left + inset, bounds.Top + inset, bounds.Right - inset, bounds.Bottom - inset, corner, corner, _paint);
+            _paint.SetStyle(Paint.Style.Fill);
+        }
+        SetColor((_pressed & control.Key) != 0 ? _look.Card : isMain ? _look.OnAction : _look.OnSlot);
+        _paint.SetTypeface(control.Name.Length > 1 ? Ui.Plain : Ui.Titles);
+        _paint.TextSize = bounds.Height() * (control.Name.Length > 1 ? 0.42f : 0.44f) * Ui.FontScale(control.Name.Length == 1);
         canvas.DrawText(control.Name, control.X, control.Y - (_paint.Ascent() + _paint.Descent()) / 2, _paint);
     }
 
     private void DrawPad(Canvas canvas, Control pad)
     {
-        float radius = pad.Width / 2, arm = radius * 0.36f, corner = radius * 0.1f;
-        DrawArm(-arm, -radius, arm, -arm, GameKeys.Up);
-        DrawArm(-arm, arm, arm, radius, GameKeys.Down);
-        DrawArm(-radius, -arm, -arm, arm, GameKeys.Left);
-        DrawArm(arm, -arm, radius, arm, GameKeys.Right);
-        SetColor(Ui.Raised);
-        canvas.DrawRect(pad.X - arm, pad.Y - arm, pad.X + arm, pad.Y + arm, _paint);
+        float radius = pad.Width / 2, arm = radius * 0.36f, corner = _look.Style == MenuStyle.GameBoy ? 0 : radius * 0.1f;
+        using var cross = new Path();
+        using var across = new Path();
+        cross.AddRoundRect(pad.X - arm, pad.Y - radius, pad.X + arm, pad.Y + radius, corner, corner, Path.Direction.Cw!);
+        across.AddRoundRect(pad.X - radius, pad.Y - arm, pad.X + radius, pad.Y + arm, corner, corner, Path.Direction.Cw!);
+        cross.InvokeOp(across, Path.Op.Union!);
+        SetColor(_look.Slot);
+        canvas.DrawPath(cross, _paint);
+        LightArm(-arm, -radius, arm, -arm, GameKeys.Up);
+        LightArm(-arm, arm, arm, radius, GameKeys.Down);
+        LightArm(-radius, -arm, -arm, arm, GameKeys.Left);
+        LightArm(arm, -arm, radius, arm, GameKeys.Right);
 
-        void DrawArm(float left, float top, float right, float bottom, GameKeys key)
+        void LightArm(float left, float top, float right, float bottom, GameKeys key)
         {
-            SetColor((_pressed & key) != 0 ? Ui.Good : Ui.Raised);
-            canvas.DrawRoundRect(pad.X + left, pad.Y + top, pad.X + right, pad.Y + bottom, corner, corner, _paint);
+            if ((_pressed & key) == 0)
+                return;
+            canvas.Save();
+            canvas.ClipRect(pad.X + left, pad.Y + top, pad.X + right, pad.Y + bottom);
+            SetColor(_look.Accent);
+            canvas.DrawPath(cross, _paint);
+            canvas.Restore();
         }
     }
 
-    private void SetColor(Color color)
+    private void SetColor(uint color, float share = 1)
     {
-        _paint.Color = color;
-        _paint.Alpha = (int)(Opacity * 255);
+        _paint.Color = Ui.Shade(color);
+        _paint.Alpha = (int)(Opacity * share * 255);
     }
 
     private sealed class Control(string name, GameKeys key, float baseWidth, float baseHeight)

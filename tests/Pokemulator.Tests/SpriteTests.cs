@@ -75,6 +75,37 @@ public class SpriteTests
         Assert.Null(new Picture(2, 1, [0, 0]).Trim());
     }
 
+    [Fact]
+    public void Reads_pictures_from_a_game()
+    {
+        var front = new byte[64 * 64];
+        front[10 * 64 + 20] = 1; // Two dots, three across and one down from each other.
+        front[11 * 64 + 23] = 2;
+        var icon = new byte[32 * 32];
+        icon[31 * 32 + 31] = 2;
+        ushort[] normal = [0x7FFF, 0x001F, 0x03E0, .. new ushort[13]], shiny = [0x7FFF, 0x7C00, 0x03E0, .. new ushort[13]];
+        var rom = new FakeRom();
+        rom.SetSprite(FakeRom.Mudkip, front, icon, normal, shiny);
+        string directory = Directory.CreateTempSubdirectory("sprites").FullName;
+        try
+        {
+            using SpriteBook book = SpriteBook.Open(rom.Save(directory))!;
+            Picture picture = book.Front(new SpriteKey(FakeRom.Mudkip))!;
+            const int red = unchecked((int)0xFFFF0000), green = unchecked((int)0xFF00FF00), blue = unchecked((int)0xFF0000FF);
+            Assert.Equal((4, 2), (picture.Width, picture.Height));
+            Assert.Equal([red, 0, 0, 0, 0, 0, 0, green], picture.Pixels);
+            Assert.Equal(blue, book.Front(new SpriteKey(FakeRom.Mudkip, IsShiny: true))!.Pixels[0]);
+            Assert.Equal([green], book.Icon(new SpriteKey(FakeRom.Mudkip))!.Pixels);
+            Assert.Same(Picture.Egg, book.Icon(new SpriteKey(FakeRom.Mudkip, IsEgg: true)));
+            Assert.Null(book.Front(new SpriteKey(FakeRom.Pikachu)));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        Assert.Null(SpriteBook.Open("no such file"));
+    }
+
     /// <summary>
     /// Checks a real copy and, with POKEMULATOR_SPRITE_SHEET set to a file name, draws all its Pokemon there to look at.
     /// The picture is the game's own, so it stays on the computer it was made on.

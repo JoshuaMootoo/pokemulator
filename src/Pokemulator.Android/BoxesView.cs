@@ -8,15 +8,13 @@ namespace Pokemulator.Android;
 internal sealed class BoxesView : ScrollView
 {
     private readonly BoxScreen _screen;
+    private readonly Sprites _sprites;
     private readonly LinearLayout _rows;
 
-    public BoxesView(Context context, BoxScreen screen) : base(context)
+    public BoxesView(Context context, BoxScreen screen, Sprites sprites) : base(context)
     {
-        _screen = screen;
-        _rows = new LinearLayout(context) { Orientation = Orientation.Vertical };
-        int pad = context.Dp(12);
-        _rows.SetPadding(pad, pad, pad, pad);
-        AddView(_rows);
+        (_screen, _sprites) = (screen, sprites);
+        AddView(_rows = Ui.Column(context));
         Show();
     }
 
@@ -26,17 +24,16 @@ internal sealed class BoxesView : ScrollView
     {
         Context context = Context!;
         _rows.RemoveAllViews();
-        _rows.AddView(Ui.Label(context, "Your party", 14, Ui.Good, bold: true));
+        _rows.AddView(Ui.Heading(context, "Your party"));
         AddEntries(_screen.Party);
 
-        var header = new LinearLayout(context);
-        header.SetGravity(GravityFlags.CenterVertical);
-        TextView title = Ui.Label(context, _screen.Title, 14, Ui.Good, bold: true);
+        LinearLayout header = Ui.Row(context);
+        TextView title = Ui.Heading(context, _screen.Title);
         title.Gravity = GravityFlags.Center;
-        header.AddView(Turn("◀", "Previous box", -1), Ui.Linear(context.Dp(48), context.Dp(44)));
+        header.AddView(Turn(["...k", "..kk", ".kkk", "kkkk", ".kkk", "..kk", "...k"], "Previous box", -1), Ui.Linear(context.Dp(48), context.Dp(44)));
         header.AddView(title, Ui.Linear(0, Ui.Wrap, 1));
-        header.AddView(Turn("▶", "Next box", 1), Ui.Linear(context.Dp(48), context.Dp(44)));
-        _rows.AddView(header, Ui.Linear(Ui.Fill, Ui.Wrap, 0, context.Dp(6)));
+        header.AddView(Turn(Core.Look.PixelArt.Cursor, "Next box", 1), Ui.Linear(context.Dp(48), context.Dp(44)));
+        _rows.AddView(header, Ui.Below(context.Dp(10)));
         if (_screen.Note is { } note)
             _rows.AddView(Ui.Label(context, note, 13, Ui.Muted));
         if (_screen.Boxed.Count == 0)
@@ -44,16 +41,11 @@ internal sealed class BoxesView : ScrollView
         AddEntries(_screen.Boxed);
     }
 
-    private Button Turn(string arrow, string description, int by)
+    private ImageButton Turn(IReadOnlyList<string> arrow, string description, int by) => Ui.DrawnButton(Context!, arrow, description, () =>
     {
-        Button button = Ui.Button(Context!, arrow, () =>
-        {
-            _screen.Turn(by);
-            Show();
-        });
-        button.ContentDescription = description;
-        return button;
-    }
+        _screen.Turn(by);
+        Show();
+    }, ButtonKind.Slot);
 
     /// <summary>Two to a row, so that a full box is not too long.</summary>
     private void AddEntries(IReadOnlyList<BoxScreen.Entry> entries)
@@ -64,10 +56,9 @@ internal sealed class BoxesView : ScrollView
             var row = new LinearLayout(context);
             foreach (BoxScreen.Entry entry in pair)
             {
-                Button button = Ui.Button(context, entry.Text, () => Tapped?.Invoke(entry));
-                if (entry.IsDead)
-                    button.SetTextColor(Ui.Bad);
-                row.AddView(button, Ui.Linear(0, context.Dp(48), 1, context.Dp(2)));
+                string detail = entry.IsEgg ? "" : entry.IsDead ? "Dead" : $"Level {entry.Level}";
+                row.AddView(PokemonRow.Create(context, _sprites.Icon(entry.Sprite), entry.Name, detail, entry.IsDead, () => Tapped?.Invoke(entry)),
+                    Ui.Linear(0, context.Dp(50), 1, context.Dp(2)));
             }
             if (pair.Length == 1)
                 row.AddView(new View(context), Ui.Linear(0, 1, 1, context.Dp(2)));

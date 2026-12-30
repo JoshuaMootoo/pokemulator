@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Gen3;
 
@@ -20,6 +21,8 @@ internal sealed class FakeRom
     private readonly MemoryStream _script = new();
     private uint _freeText = RomBase + 0x700000;
     private int _partyCount;
+    private uint[]? _spriteTables;
+    private int _spriteCount;
 
     public FakeRom(bool lowerCaseNames = false, GameLayout? layout = null)
     {
@@ -27,13 +30,14 @@ internal sealed class FakeRom
         if (!_layout.Family.SaveMoves)
             (_save1, _save2, _storage) = (_layout.SaveBlock1, _layout.SaveBlock2, _layout.PokemonStorage);
 
-        // Branch over the header to the player program.
-        Put32(RomBase, 0xEA00002E);
+        // Branch over the header, and the list of tables after it, to the player program.
+        const int program = 0x200;
+        Put32(RomBase, 0xEA000000 | (program - 8) / 4);
         "POKEMON EMER"u8.CopyTo(_rom.AsSpan(0xA0));
         System.Text.Encoding.ASCII.GetBytes(_layout.Code + "01").CopyTo(_rom, 0xAC);
         _rom[0xBC] = _layout.Revisions[^1];
         _rom[0xB2] = 0x96;
-        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "player.bin")).CopyTo(_rom, 0xC0);
+        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "player.bin")).CopyTo(_rom, program);
 
         foreach ((int species, string name) in new[]
         {
@@ -120,6 +124,60 @@ internal sealed class FakeRom
         uint address = _freeText;
         _freeText += (uint)(size + 3) & ~3u;
         return address;
+    }
+
+    /// <summary>Gives a Pokemon pictures: one 64 by 64 for battles and one 32 by 32 for the party screen.</summary>
+    /// <param name="front">Which of the 16 colours each pixel has. Zero is see-through.</param>
+    public void SetSprite(int species, byte[] front, byte[] icon, ushort[] palette, ushort[] shinyPalette)
+    {
+        if (_spriteTables is null)
+        {
+            const int species440 = 440;
+            _spriteTables = [.. new[] { 8, 8, 8, 8, 4, 1, 8 }.Select(size => Allocate(species440 * size))];
+            foreach ((int at, uint table) in new[] { 0x128, 0x12C, 0x130, 0x134, 0x138, 0x13C, 0x140 }.Zip(_spriteTables))
+                Put32(RomBase + (uint)at, table);
+        }
+        uint[] tables = _spriteTables;
+        Put32(tables[0] + (uint)species * 8, Add(Pack(Tile(front, 64))));
+        Put32(tables[2] + (uint)species * 8, Add(Pack(MemoryMarshal.AsBytes<ushort>(palette))));
+        Put32(tables[3] + (uint)species * 8, Add(Pack(MemoryMarshal.AsBytes<ushort>(shinyPalette))));
+        Put32(tables[4] + (uint)species * 4, Add(Tile(icon, 32)));
+        // The games share six palettes among all the icons, so here a seventh Pokemon would change the first one's colours.
+        int shared = _spriteCount++ % 6;
+        SetHeaderByte((int)(tables[5] - RomBase) + species, (byte)shared);
+        Put32(tables[6] + (uint)shared * 8, Add(MemoryMarshal.AsBytes<ushort>(palette).ToArray()));
+
+        uint Add(byte[] data)
+        {
+            uint address = Allocate(data.Length);
+            data.CopyTo(_rom, address - RomBase);
+            return address;
+        }
+
+        // In squares of 8 by 8, with two pixels to a byte.
+        static byte[] Tile(byte[] pixels, int width)
+        {
+            var data = new byte[pixels.Length / 2];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                int x = i % width, y = i / width, to = (y / 8 * (width / 8) + x / 8) * 64 + y % 8 * 8 + x % 8;
+                data[to / 2] |= (byte)(pixels[i] << to % 2 * 4);
+            }
+            return data;
+        }
+
+        // In the form of the console's compression, without making anything smaller.
+        static byte[] Pack(ReadOnlySpan<byte> data)
+        {
+            var packed = new List<byte> { 0x10, (byte)data.Length, (byte)(data.Length >> 8), 0 };
+            for (int i = 0; i < data.Length; i++)
+            {
+                if (i % 8 == 0)
+                    packed.Add(0);
+                packed.Add(data[i]);
+            }
+            return [.. packed];
+        }
     }
 
     public void SetHeaderByte(int offset, byte value) => _rom[offset] = value;

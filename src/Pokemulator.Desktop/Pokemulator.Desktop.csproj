@@ -29,6 +29,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="notices" />
+    <AvaloniaResource Include="../Shared/fonts/*.ttf" Link="Fonts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="icon.ico" LogicalName="icon" />
   </ItemGroup>
   <!-- The emulator cores: prebuilt for Windows, or on other systems from native/build. See the README. -->

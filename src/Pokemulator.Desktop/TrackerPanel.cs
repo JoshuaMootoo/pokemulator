@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Desktop;
@@ -9,10 +10,13 @@ namespace Pokemulator.Desktop;
 /// <summary>Beside the game: where you are, your party, and the full Nuzlocke record.</summary>
 internal sealed class TrackerPanel : DockPanel
 {
+    private static readonly string[] Opened = ["kkkkkkk", ".kkkkk.", "..kkk..", "...k..."];
+
     private readonly GameSession _session;
     private readonly Settings _settings;
     private readonly Dialogs _dialogs;
-    private readonly TextBlock _area = Ui.Label("", 16, bold: true), _encounter = Ui.Label("");
+    private readonly Sprites _sprites;
+    private readonly TextBlock _area = Ui.Label("", 16, title: true), _encounter = Ui.Label("");
     private readonly TextBlock _summary = Ui.Label("");
     private readonly UniformTabs _tabs;
     private readonly StackPanel _rows = new() { Spacing = 5, Margin = new Thickness(0, 0, 14, 0) };
@@ -21,26 +25,30 @@ internal sealed class TrackerPanel : DockPanel
     private IReadOnlyList<PartyMember> _shown = [];
     private string? _shownArea;
 
-    public TrackerPanel(GameSession session, Settings settings, Dialogs dialogs)
+    public TrackerPanel(GameSession session, Settings settings, Dialogs dialogs, Sprites sprites)
     {
         _session = session;
         _settings = settings;
         _dialogs = dialogs;
-        Width = 340;
-        Party = new PartyList { Margin = new Thickness(0, 10) };
+        _sprites = sprites;
+        Width = 430;
+        Party = new PartyList(sprites);
         _tabs = new UniformTabs(Refresh);
         _scroll = new ScrollViewer { Content = _rows, Margin = new Thickness(0, 8, 0, 0) };
 
-        AddTop(new Border
+        AddTop(new MenuFrame(Ui.Column(3, _area, _encounter, _summary)));
+        AddTop(new MenuFrame(Party, 13) { Margin = new Thickness(0, 8) });
+        var record = new DockPanel();
+        SetDock(_tabs, Dock.Top);
+        record.Children.AddRange([_tabs, _scroll]);
+        Children.Add(new MenuFrame(record, 13));
+        // The party gives way in a short window, so that some of the record always shows.
+        SizeChanged += (_, e) => Party.Height = Math.Clamp(e.NewSize.Height * 0.38, 150, 330);
+        sprites.Ready += () =>
         {
-            Background = Ui.Panel,
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(12, 8),
-            Child = Ui.Column(3, _area, _encounter, _summary),
-        });
-        AddTop(Party);
-        AddTop(_tabs);
-        Children.Add(_scroll);
+            Party.InvalidateVisual();
+            Refresh();
+        };
         Refresh();
         Update();
 
@@ -91,20 +99,35 @@ internal sealed class TrackerPanel : DockPanel
     private Control BuildRow(ReportRow row)
     {
         bool isOpen = row.Area is { } a && _open.Contains(a);
-        string arrow = row.Area is null ? "" : isOpen ? "▾ " : "▸ ";
-        StackPanel content = Ui.Column(1, Ui.Label(arrow + row.Title.Text, colour: Ui.BrushOf(row.Title.Tone)), Ui.Label(row.Detail, 12, Ui.Muted));
+        bool isDead = row.Title.Tone == Tone.Bad;
+        StackPanel text = Ui.Column(1, Ui.Label(row.Title.Text, 14, Ui.BrushOf(row.Title.Tone)));
+        if (row.Detail.Length > 0)
+            text.Children.Add(Ui.Label(row.Detail, 12, Ui.Muted));
+        text.VerticalAlignment = VerticalAlignment.Center;
+        Control head = text;
+        if (row.IsHere)
+            head = Ui.Beside(head, new Border
+            {
+                Child = Ui.Label("Here", 12, Ui.BrushOf(Ui.Look.OnSlot)),
+                Background = Ui.BrushOf(Ui.Look.Slot),
+                CornerRadius = new CornerRadius(Ui.Corner),
+                Padding = new Thickness(8, 3),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        if (row.Sprite is { } sprite && _sprites.Icon(sprite, isDead) is { } picture)
+            head = Ui.Beside(head, new SpriteImage(picture, 44), row.Area is null ? Dock.Left : Dock.Right);
+        if (row.Area is not null)
+            head = Ui.Beside(head, new PixelIcon(isOpen ? Opened : PixelArt.Cursor, _ => Ui.Accent, 14).With(i => i.VerticalAlignment = VerticalAlignment.Center), Dock.Left);
+        StackPanel content = Ui.Column(1, head);
         if (isOpen)
         {
-            content.Children.AddRange(row.Lines.Select(Ui.Label));
+            content.Children.AddRange(row.Lines.Select(line => line.Sprite is { } met && _sprites.Icon(met) is { } icon
+                ? Ui.Beside(Ui.Label(line).With(l => l.VerticalAlignment = VerticalAlignment.Center), new SpriteImage(icon, 32), Dock.Left) : (Control)Ui.Label(line)));
             if (row.HasEncounter)
-                content.Children.Add(Ui.Button("Clear this encounter", () => ConfirmClear(row.Area!.Value, row.AreaName!)).With(b =>
-                {
-                    b.Background = Ui.Panel;
-                    b.Margin = new Thickness(0, 8, 0, 0);
-                }));
+                content.Children.Add(Ui.Button("Clear this encounter", () => ConfirmClear(row.Area!.Value, row.AreaName!)).With(b => b.Margin = new Thickness(0, 8, 0, 0)));
         }
         if (row.Area is null && row.PokemonKey is null)
-            return new Border { Child = content, Background = Ui.Raised, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7) };
+            return new Border { Child = content, Background = Ui.Row, CornerRadius = new CornerRadius(Ui.Corner), Padding = new Thickness(10, 7) };
 
         return Ui.ButtonAround(content, () =>
         {
@@ -116,11 +139,7 @@ internal sealed class TrackerPanel : DockPanel
             if (!_open.Remove(row.Area!.Value))
                 _open.Add(row.Area.Value);
             Refresh();
-        }).With(b =>
-        {
-            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            b.Padding = new Thickness(10, 7);
-        });
+        }, ButtonKind.Row).With(b => b.Padding = new Thickness(10, 7));
     }
 
     private void ConfirmClear(int area, string name) => _dialogs.Message("Clear this encounter?",
@@ -150,7 +169,8 @@ internal sealed class TrackerPanel : DockPanel
         {
             Children.Clear();
             foreach (TrackerTab tab in Enum.GetValues<TrackerTab>())
-                Children.Add(Ui.Button(tab.ToString(), () => { Selected = tab; Build(); _changed(); }, tab == Selected ? Ui.Good : Ui.Muted));
+                Children.Add(Ui.Button(tab.ToString(), () => { Selected = tab; Build(); _changed(); }, tab == Selected ? ButtonKind.Slot : ButtonKind.Row)
+                    .With(b => b.HorizontalContentAlignment = HorizontalAlignment.Center));
         }
     }
 }

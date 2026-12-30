@@ -13,10 +13,10 @@ public sealed record Gen4Pokemon : Pokemon
 
     internal const int Growth = PokemonCipher.Growth, Moves = PokemonCipher.Moves, Names = PokemonCipher.Names, Origins = PokemonCipher.Origins;
 
-    private const int IvsOffset = Moves + 0x10;
+    private const int IvsOffset = Moves + 0x10, FormOffset = Moves + 0x18;
     private const uint EggFlag = 1u << 30;
     private const int NicknameSize = (NicknameLength + 1) * 2;
-    private const int ShinyValues = 8, Shedinja = 292;
+    private const int ShinyValues = 8, Shedinja = 292, Unown = 201;
 
     public required uint Personality { get; init; }
     public required uint OriginalTrainerId { get; init; }
@@ -32,6 +32,11 @@ public sealed record Gen4Pokemon : Pokemon
 
     /// <remarks>Shedinja is created as a copy of the Ninjask it came from, so it needs its own key.</remarks>
     public override string Key => $"{Personality:X8}-{OriginalTrainerId:X8}{(Species == Shedinja ? "-S" : "")}";
+
+    /// <summary>The form it is stored with.</summary>
+    private int StoredForm { get; init; }
+
+    protected override int Form => Species == Unown ? StoredForm : 0;
 
     /// <summary>Returns false for an empty place, and when the data does not add up because the game is still writing it.</summary>
     public static bool TryDecode(ReadOnlySpan<byte> data, out Gen4Pokemon? pokemon)
@@ -55,6 +60,7 @@ public sealed record Gen4Pokemon : Pokemon
             Personality = BinaryPrimitives.ReadUInt32LittleEndian(plain),
             OriginalTrainerId = BinaryPrimitives.ReadUInt32LittleEndian(plain[(Growth + 4)..]),
             Species = species,
+            StoredForm = plain[FormOffset] >> 3,
             Nickname = Gen4Text.Decode(plain.Slice(Names, NicknameSize)),
             IsEgg = (BinaryPrimitives.ReadUInt32LittleEndian(plain[IvsOffset..]) & EggFlag) != 0,
             Level = inParty ? plain[PokemonCipher.LevelOffset] : 0,

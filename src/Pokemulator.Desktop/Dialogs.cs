@@ -41,11 +41,11 @@ internal sealed class Dialogs : Panel
                     Close(shade);
                 else if (button.Clicked())
                     Close(shade);
-            }, button.IsMain ? Ui.Good : null).With(b => b.MinWidth = 84));
+            }, button.IsMain ? ButtonKind.Main : ButtonKind.Slot).With(b => b.MinWidth = 96));
         }
 
         var layout = new DockPanel();
-        TextBlock heading = Ui.Label(title, 17, bold: true);
+        TextBlock heading = Ui.Heading(title, 17);
         heading.Margin = new Thickness(0, 0, 0, 12);
         row.Margin = new Thickness(0, 14, 0, 0);
         DockPanel.SetDock(heading, Dock.Top);
@@ -57,12 +57,8 @@ internal sealed class Dialogs : Panel
         content.Margin = scrolls ? new Thickness(0, 0, 14, 0) : default; // Room for the scroll bar.
         layout.Children.Add(scrolls ? new ScrollViewer { Content = content } : content);
 
-        shade.Child = new Border
+        shade.Child = new MenuFrame(layout, 22)
         {
-            Child = layout,
-            Background = Ui.Panel,
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(20),
             Margin = new Thickness(20),
             MaxWidth = width,
             HorizontalAlignment = HorizontalAlignment.Center,

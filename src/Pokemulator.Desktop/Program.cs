@@ -1,8 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
 namespace Pokemulator.Desktop;
@@ -32,8 +30,8 @@ internal sealed class App : Application
 {
     public override void Initialize()
     {
-        RequestedThemeVariant = ThemeVariant.Dark;
-        Styles.Add(new FluentTheme { Palettes = { [ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#2F9A72") } } });
+        Styles.Add(new FluentTheme());
+        Ui.Wear(Ui.Look);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -50,7 +48,7 @@ internal sealed class App : Application
         Height = 120,
         CanResize = false,
         WindowStartupLocation = WindowStartupLocation.CenterScreen,
-        Background = Ui.Background,
+        Background = Ui.Page,
         Content = Ui.Label("Pokemulator is already open.", 15).With(l =>
         {
             l.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;

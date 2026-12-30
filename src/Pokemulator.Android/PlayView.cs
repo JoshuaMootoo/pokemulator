@@ -10,16 +10,18 @@ internal sealed class PlayView : ViewGroup
     private readonly PlayContents _contents;
     private readonly GameView _game;
     private readonly View _buttons, _toolbar, _tracker;
-    private readonly View? _party;
+    private readonly View? _party, _status;
 
-    public PlayView(Context context, PlayContents contents, GameView game, View buttons, View toolbar, View? party, View tracker) : base(context)
+    public PlayView(Context context, PlayContents contents, GameView game, View buttons, View toolbar, View? party, View tracker, View? status) : base(context)
     {
-        (_contents, _game, _buttons, _toolbar, _party, _tracker) = (contents, game, buttons, toolbar, party, tracker);
+        (_contents, _game, _buttons, _toolbar, _party, _tracker, _status) = (contents, game, buttons, toolbar, party, tracker, status);
         // From back to front.
         AddView(game);
         AddView(buttons);
         if (party is not null)
             AddView(party);
+        if (status is not null)
+            AddView(status);
         AddView(toolbar);
         AddView(tracker);
     }
@@ -31,6 +33,7 @@ internal sealed class PlayView : ViewGroup
         PlayLayout layout = PlayLayout.For(width, height, _contents);
         Measure(_game, width, height);
         Measure(_buttons, layout.Buttons.Width, layout.Buttons.Height);
+        Measure(_status, layout.Status.Width, layout.Status.Height);
         Measure(_party, layout.Party.Width, layout.Party.Height);
         Measure(_tracker, layout.Tracker.Width, layout.Tracker.Height);
         _toolbar.Measure(
@@ -49,9 +52,11 @@ internal sealed class PlayView : ViewGroup
         _game.Layout(0, 0, width, height);
         _game.Arrange(layout.Screens);
         Place(_buttons, layout.Buttons);
+        Place(_status, layout.Status);
         Place(_party, layout.Party);
         Place(_tracker, layout.Tracker);
-        _toolbar.Layout(width - _toolbar.MeasuredWidth, 0, width, _toolbar.MeasuredHeight); // Sideways it is only as wide as it needs to be.
+        int top = (int)layout.Toolbar.Top;
+        _toolbar.Layout(width - _toolbar.MeasuredWidth, top, width, top + _toolbar.MeasuredHeight); // Sideways it is only as wide as it needs to be.
 
         static void Place(View? view, Area area) =>
             view?.Layout((int)area.Left, (int)area.Top, (int)area.Left + view.MeasuredWidth, (int)area.Top + view.MeasuredHeight);

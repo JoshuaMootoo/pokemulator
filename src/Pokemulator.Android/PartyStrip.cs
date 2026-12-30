@@ -5,15 +5,27 @@ using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
 
-/// <summary>Your party at a glance, in a row or a column. Tap one for its details, or drag it onto another to swap them.</summary>
-internal sealed class PartyStrip(Context context, bool vertical) : View(context)
+/// <summary>
+/// Your party at a glance: two rows of three, one row where there is little height, or a column beside the game. Tap one for
+/// its details, or drag it onto another to swap them.
+/// </summary>
+internal sealed class PartyStrip : View
 {
     private const int Slots = 6;
 
-    private readonly Paint _paint = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
+    private readonly bool _isColumn;
+    private readonly Func<PartyMember, Bitmap?> _pictureOf;
+    private readonly Paint _paint = new(PaintFlags.AntiAlias);
     private IReadOnlyList<PartyMember> _party = [];
     private string? _touchedKey;
-    private float _drag;
+    private float _dragX, _dragY, _grabX, _grabY;
+
+    public PartyStrip(Context context, bool isColumn, Func<PartyMember, Bitmap?> pictureOf) : base(context)
+    {
+        (_isColumn, _pictureOf) = (isColumn, pictureOf);
+        Background = new FrameDrawable(context);
+        _paint.SetTypeface(Ui.Plain);
+    }
 
     public event Action<PartyMember>? Tapped;
     public event Action<PartyMember, PartyMember>? Swapped;
@@ -31,26 +43,32 @@ internal sealed class PartyStrip(Context context, bool vertical) : View(context)
     {
         if (e is null || !Enabled)
             return false;
-        PartyMember? under = MemberAt((vertical ? e.GetY() : e.GetX()));
+        float x = e.GetX(), y = e.GetY();
+        int under = SlotAt(x, y);
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
-                _touchedKey = under?.Key;
-                _drag = (vertical ? e.GetY() : e.GetX());
+                _touchedKey = under < _party.Count && under >= 0 ? _party[under].Key : null;
+                if (_touchedKey is not null)
+                {
+                    RectF slot = PlaceOf(under);
+                    (_grabX, _grabY) = (slot.Left - x, slot.Top - y);
+                }
+                (_dragX, _dragY) = (x, y);
                 break;
             case MotionEventActions.Move:
-                _drag = (vertical ? e.GetY() : e.GetX());
+                (_dragX, _dragY) = (x, y);
                 break;
             case MotionEventActions.Up:
                 // By key, because the party can change under the finger.
                 PartyMember? touched = _party.FirstOrDefault(p => p.Key == _touchedKey);
                 _touchedKey = null;
-                if (touched is not null && under is not null)
+                if (touched is not null && under >= 0 && under < _party.Count)
                 {
-                    if (touched == under)
+                    if (touched == _party[under])
                         Tapped?.Invoke(touched);
                     else
-                        Swapped?.Invoke(touched, under);
+                        Swapped?.Invoke(touched, _party[under]);
                 }
                 break;
             case MotionEventActions.Cancel:
@@ -63,99 +81,116 @@ internal sealed class PartyStrip(Context context, bool vertical) : View(context)
 
     protected override void OnDraw(Canvas canvas)
     {
-        PartyMember? target = _touchedKey is null ? null : MemberAt(_drag);
-        for (int i = 0; i < Slots; i++)
-        {
-            PartyMember? member = i < _party.Count ? _party[i] : null;
-            bool held = member is not null && member.Key == _touchedKey;
-            DrawSlot(canvas, SlotStart(i), member, held || (member is not null && member == target));
-        }
-        if (_touchedKey is not null && target?.Key != _touchedKey && _party.FirstOrDefault(p => p.Key == _touchedKey) is { } dragged)
-            DrawSlot(canvas, _drag - SlotLength / 2, dragged, highlighted: true);
-    }
-
-    private float Gap => Context!.Dp(4);
-    private float SlotLength => ((vertical ? Height : Width) - Gap * (Slots + 1)) / Slots;
-    private float SlotStart(int slot) => Gap + slot * (SlotLength + Gap);
-
-    private PartyMember? MemberAt(float along)
-    {
-        int slot = (int)MathF.Floor((along - Gap / 2) / (SlotLength + Gap));
-        return slot >= 0 && slot < _party.Count ? _party[slot] : null;
-    }
-
-    private void DrawSlot(Canvas canvas, float start, PartyMember? member, bool highlighted)
-    {
-        if (vertical)
-            DrawRow(canvas, start, member, highlighted);
-        else
-            DrawColumn(canvas, start, member, highlighted);
-    }
-
-    private void DrawColumn(Canvas canvas, float left, PartyMember? member, bool highlighted)
-    {
-        float gap = Gap, slot = SlotLength, centre = left + slot / 2, corner = Context!.Dp(6);
-        _paint.Color = highlighted ? Ui.Raised : Ui.Panel;
-        canvas.DrawRoundRect(left, gap, left + slot, Height - gap, corner, corner, _paint);
-        if (member is null)
+        int target = _touchedKey is null ? -1 : SlotAt(_dragX, _dragY);
+        for (int i = 0; i < _party.Count && i < Slots; i++)
+            DrawMember(canvas, PlaceOf(i), _party[i], isLit: _party[i].Key == _touchedKey || i == target);
+        if (_touchedKey is null || _party.ToList().FindIndex(p => p.Key == _touchedKey) is not (>= 0 and var held) || held == target)
             return;
+        RectF place = PlaceOf(held);
+        place.OffsetTo(_dragX + _grabX, _dragY + _grabY);
+        DrawMember(canvas, place, _party[held], isLit: true);
+    }
 
-        _paint.Color = member.IsDead ? Ui.Bad : Ui.Text;
-        _paint.TextSize = Context!.Dp(11);
-        float widest = slot - gap * 2, width = _paint.MeasureText(member.Name);
-        if (width > widest)
-            _paint.TextSize *= widest / width;
-        canvas.DrawText(member.Name, centre, Height * 0.38f, _paint);
+    private int Columns
+    {
+        get
+        {
+            const int least = 28; // For a name with a bar under it.
+            if (!_isColumn)
+                return Height > Context!.Dp(80) ? Slots / 2 : Slots;
+            return PlaceOf(0, columns: 1).Height() < Context!.Dp(least) ? 2 : 1;
+        }
+    }
+
+    private RectF PlaceOf(int slot) => PlaceOf(slot, Columns);
+
+    private RectF PlaceOf(int slot, int columns)
+    {
+        int rows = Slots / columns;
+        float edge = Context!.Dp(columns == Slots ? 9 : 11), gap = Context!.Dp(columns == Slots ? 2 : 5);
+        float width = (Width - edge * 2 - gap * (columns - 1)) / columns, height = (Height - edge * 2 - gap * (rows - 1)) / rows;
+        float left = edge + slot % columns * (width + gap), top = edge + slot / columns * (height + gap);
+        return new RectF(left, top, left + width, top + height);
+    }
+
+    /// <summary>The nearest one.</summary>
+    private int SlotAt(float x, float y)
+    {
+        if (x < 0 || y < 0 || x > Width || y > Height)
+            return -1;
+        return Enumerable.Range(0, Slots).MinBy(i => Math.Abs(PlaceOf(i).CenterX() - x) + Math.Abs(PlaceOf(i).CenterY() - y));
+    }
+
+    private void DrawMember(Canvas canvas, RectF at, PartyMember member, bool isLit)
+    {
+        if (isLit)
+        {
+            _paint.Color = Ui.Shade(Ui.Look.Row);
+            canvas.DrawRoundRect(at, Context!.Dp(Ui.Corner), Context!.Dp(Ui.Corner), _paint);
+        }
+        Color level = member.IsDead ? Ui.Bad : member.AtLevelCap ? Ui.Warning : Ui.Muted;
+        Color name = member.IsDead ? Ui.Bad : Ui.Text;
+        float dp = Context!.Dp(100) / 100f;
+        int columns = Columns;
+        if (columns == Slots)
+        {
+            // Hardly any room: the picture with the name and HP under it.
+            float size = at.Height() - 15 * dp;
+            SpriteDrawing.Draw(canvas, _pictureOf(member), at.CenterX() - size / 2, at.Top, size, member.IsDead);
+            Write(canvas, member.Name, at.CenterX(), at.Bottom - 6 * dp, 10, name, at.Width(), Paint.Align.Center!);
+            if (!member.IsEgg)
+                DrawHealth(canvas, member, at.Left + 2 * dp, at.Bottom - 4 * dp, at.Width() - 4 * dp, 3 * dp);
+            return;
+        }
+
+        float picture = Math.Min(at.Height(), columns == 1 ? 72 * dp : at.Width() * 0.36f);
+        SpriteDrawing.Draw(canvas, _pictureOf(member), at.Left, at.CenterY() - picture / 2, picture, member.IsDead);
+        float left = at.Left + picture + (columns == 1 ? 8 : 5) * dp, width = at.Right - left, middle = at.CenterY();
+        string levelText = member.IsDead ? "Dead" : $"Lv {member.Level}";
         if (member.IsEgg)
-            return;
-
-        _paint.Color = member.IsDead ? Ui.Bad : member.AtLevelCap ? Ui.Warning : Ui.Muted;
-        _paint.TextSize = Context!.Dp(10);
-        canvas.DrawText(member.IsDead ? "Dead" : $"Lv {member.Level}", centre, Height * 0.62f, _paint);
-
-        DrawHealth(canvas, member, left + gap, Height * 0.74f, widest, highlighted);
-    }
-
-    /// <summary>With room to spare beside the name, this one has the HP in numbers too.</summary>
-    private void DrawRow(Canvas canvas, float top, PartyMember? member, bool highlighted)
-    {
-        float gap = Gap, height = SlotLength, left = gap, right = Width - gap, corner = Context!.Dp(6), pad = gap * 2;
-        _paint.Color = highlighted ? Ui.Raised : Ui.Panel;
-        canvas.DrawRoundRect(left, top, right, top + height, corner, corner, _paint);
-        if (member is null)
-            return;
-
-        float upper = Math.Min(Context!.Dp(13), height * 0.32f), lower = Math.Min(Context!.Dp(11), height * 0.27f);
-        _paint.TextSize = lower;
-        string level = member.IsEgg ? "" : $"Lv {member.Level}";
-        float levelWidth = _paint.MeasureText(level);
-        _paint.Color = member.AtLevelCap ? Ui.Warning : Ui.Muted;
-        _paint.TextAlign = Paint.Align.Right;
-        canvas.DrawText(level, right - pad, top + height * 0.38f, _paint);
-
-        _paint.TextAlign = Paint.Align.Left;
-        _paint.Color = member.IsDead ? Ui.Bad : Ui.Text;
-        _paint.TextSize = upper;
-        float room = right - left - pad * 3 - levelWidth, width = _paint.MeasureText(member.Name);
-        if (width > room)
-            _paint.TextSize *= room / width;
-        canvas.DrawText(member.Name, left + pad, top + height * 0.38f, _paint);
-        if (!member.IsEgg)
         {
-            _paint.TextSize = lower;
-            _paint.Color = member.IsDead ? Ui.Bad : Ui.Muted;
-            canvas.DrawText(member.IsDead ? "Dead" : $"{member.Hp} / {member.MaxHp} HP", left + pad, top + height * 0.7f, _paint);
-            DrawHealth(canvas, member, left + pad, top + height * 0.82f, right - left - pad * 2, highlighted);
+            Write(canvas, member.Name, left, middle + 5 * dp, columns == 1 ? 14 : 12, name, width);
+            return;
         }
-        _paint.TextAlign = Paint.Align.Center;
+        if (columns == 1)
+        {
+            bool saysHp = at.Height() >= 46 * dp;
+            float line = middle - (saysHp ? 7 : 1) * dp;
+            float levelWidth = Write(canvas, levelText, at.Right, line, 12, level, width / 2, Paint.Align.Right!);
+            Write(canvas, member.Name, left, line, 14, name, width - levelWidth - 6 * dp);
+            DrawHealth(canvas, member, left, line + 7 * dp, width, 6 * dp);
+            if (saysHp)
+                Write(canvas, $"{member.Hp} / {member.MaxHp} HP", left, middle + 20 * dp, 12, Ui.Muted, width);
+            return;
+        }
+        Write(canvas, member.Name, left, middle - 5 * dp, 12, name, width);
+        Write(canvas, member.IsDead ? levelText : $"{levelText}  {member.Hp}/{member.MaxHp}", left, middle + 9 * dp, 10.5f, level, width);
+        DrawHealth(canvas, member, left, middle + 13 * dp, width, 4 * dp);
     }
 
-    private void DrawHealth(Canvas canvas, PartyMember member, float barLeft, float barTop, float widest, bool highlighted)
+    /// <summary>Makes the text smaller where it does not fit. Returns how wide it is.</summary>
+    /// <param name="y">Where the letters stand.</param>
+    private float Write(Canvas canvas, string text, float x, float y, float size, Color color, float room, Paint.Align? align = null)
     {
-        float health = member.MaxHp > 0 ? Math.Clamp((float)member.Hp / member.MaxHp, 0, 1) : 0, barBottom = barTop + Context!.Dp(4);
-        _paint.Color = highlighted ? Ui.Panel : Ui.Raised;
-        canvas.DrawRect(barLeft, barTop, barLeft + widest, barBottom, _paint);
-        _paint.Color = health > 0.5f ? Ui.Good : health > 0.2f ? Ui.Warning : Ui.Bad;
-        canvas.DrawRect(barLeft, barTop, barLeft + widest * health, barBottom, _paint);
+        _paint.Color = color;
+        _paint.TextAlign = align ?? Paint.Align.Left;
+        _paint.TextSize = Context!.Dp(size * 10) / 10f * Ui.FontScale(title: false);
+        float width = _paint.MeasureText(text);
+        if (width > room)
+        {
+            _paint.TextSize *= room / width;
+            width = room;
+        }
+        canvas.DrawText(text, x, y, _paint);
+        return width;
+    }
+
+    private void DrawHealth(Canvas canvas, PartyMember member, float left, float top, float width, float height)
+    {
+        float health = member.MaxHp > 0 ? Math.Clamp((float)member.Hp / member.MaxHp, 0, 1) : 0;
+        _paint.Color = Ui.Shade(Ui.Look.Track);
+        canvas.DrawRect(left, top, left + width, top + height, _paint);
+        _paint.Color = Ui.Shade(Ui.Look.Health(health));
+        canvas.DrawRect(left, top, left + width * health, top + height, _paint);
     }
 }

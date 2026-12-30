@@ -9,7 +9,7 @@ namespace Pokemulator.Core.Nds;
 /// </summary>
 internal sealed class NdsRom : IDisposable
 {
-    /// <summary>Where the main program of every Pokemon game is loaded.</summary>
+    /// <summary>Where the main program of every Gen 4 game is loaded.</summary>
     public const uint ProgramStart = 0x02000000;
 
     private const int HeaderSize = 0x200;
@@ -33,25 +33,30 @@ internal sealed class NdsRom : IDisposable
 
     public int Revision => _header[0x1E];
 
-    /// <summary>The main program, as it is in memory at <see cref="ProgramStart"/>.</summary>
+    /// <summary>Where the main program is loaded, which is a little later in the Gen 5 games.</summary>
+    public uint ProgramAddress => BinaryPrimitives.ReadUInt32LittleEndian(_header.AsSpan(0x28));
+
+    /// <summary>The main program, as it is in memory at <see cref="ProgramAddress"/>.</summary>
     public byte[] ReadProgram()
     {
         int offset = Word(0x20), size = Word(0x2C);
         byte[] program = Read(offset, size);
 
         // A few words after the program point to its own description, which says where the compressed part ends.
-        const uint footerMark = 0xDEC00621;
-        const int compressedEnd = 0x14;
-        byte[] footer = Read(offset + size, 12);
-        if (BinaryPrimitives.ReadUInt32LittleEndian(footer) != footerMark)
-            return program;
-        int description = BinaryPrimitives.ReadInt32LittleEndian(footer.AsSpan(4));
+        // The Gen 5 games leave those out, but the description ends with the same mark.
+        const uint mark = 0xDEC00621;
+        const int compressedEnd = 0x14, markInDescription = 0x1C;
+        byte[] footer = Read(offset + size, 12), markBytes = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(markBytes, mark);
+        int description = footer.AsSpan().StartsWith(markBytes)
+            ? BinaryPrimitives.ReadInt32LittleEndian(footer.AsSpan(4))
+            : program.AsSpan().IndexOf(markBytes) - markInDescription;
         if (description < 0 || description + compressedEnd + 4 > program.Length)
             return program;
         uint end = BinaryPrimitives.ReadUInt32LittleEndian(program.AsSpan(description + compressedEnd));
         if (end == 0)
             return program;
-        int length = (int)(end - BinaryPrimitives.ReadUInt32LittleEndian(_header.AsSpan(0x28)));
+        int length = (int)(end - ProgramAddress);
         return length > 0 && length <= program.Length ? BackwardsCompression.Expand(program.AsSpan(0, length)) : program;
     }
 

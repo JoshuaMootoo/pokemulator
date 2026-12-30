@@ -26,8 +26,8 @@ internal sealed class RulesView : LinearLayout
         _bosses = bosses;
 
         var presets = new LinearLayout(context);
-        presets.AddView(Ui.Button(context, "Use a preset", ChoosePreset), Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
-        presets.AddView(Ui.Button(context, "Save as a preset", SavePreset), Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
+        presets.AddView(Ui.Button(context, "Use a preset", ChoosePreset), Ui.Linear(0, context.Dp(44), 1, context.Dp(3)));
+        presets.AddView(Ui.Button(context, "Save as a preset", SavePreset), Ui.Linear(0, context.Dp(44), 1, context.Dp(3)));
         AddView(presets);
         if (unavailable.Count > 0)
             AddView(Ui.Label(context, $"This copy of the game cannot be made to enforce some rules, so keeping them is up to you: {string.Join(", ", unavailable)}.", 13, Ui.Muted));
@@ -43,10 +43,8 @@ internal sealed class RulesView : LinearLayout
 
         AddHeading("Your own rules");
         AddView(Ui.Label(context, "For anything else, such as only using one type. They are shown in the tracker's history.", 13, Ui.Muted));
-        _notes = new EditText(context) { Hint = "Write them here", TextSize = 15 };
+        _notes = Ui.Field(context, null, "Write them here");
         _notes.InputType = InputTypes.ClassText | InputTypes.TextFlagMultiLine | InputTypes.TextFlagCapSentences;
-        _notes.SetTextColor(Ui.Text);
-        _notes.SetHintTextColor(Ui.Muted);
         AddView(_notes);
         Show(rules);
     }
@@ -67,14 +65,13 @@ internal sealed class RulesView : LinearLayout
     }
 
     private void AddHeading(string text) =>
-        AddView(Ui.Label(Context!, text, 14, Ui.Good, bold: true), Ui.Linear(Ui.Wrap, Ui.Wrap, 0, Context!.Dp(6)));
+        AddView(Ui.Heading(Context!, text), Ui.Below(Context!.Dp(14)));
 
     private void AddChoice(RuleChoice choice)
     {
         if (choice.Options.Count == 0)
         {
-            var check = new CheckBox(Context) { Text = choice.Label };
-            check.SetTextColor(Ui.Text);
+            CheckBox check = Ui.Check(Context!, choice.Label, on: false);
             check.Click += (_, _) => Change(choice.With(_rules, check.Checked ? 1 : 0));
             AddView(check);
             _refreshers.Add(() =>
@@ -85,31 +82,22 @@ internal sealed class RulesView : LinearLayout
             return;
         }
 
-        Button button = Ui.Button(Context!, "", () => new AlertDialog.Builder(Context).SetTitle(choice.Label)!
-            .SetSingleChoiceItems([.. choice.Options], choice.Read(_rules), (dialog, picked) =>
-            {
-                Change(choice.With(_rules, picked.Which));
-                ((AlertDialog)dialog!).Dismiss();
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!.Show());
+        var button = new DropDown(Context!, choice.Label, [.. choice.Options], picked => Change(choice.With(_rules, picked)));
         LinearLayout row = AddRow(choice.Label, button);
         _refreshers.Add(() =>
         {
-            int chosen = choice.Read(_rules);
-            button.Text = chosen >= 0 && chosen < choice.Options.Count ? choice.Options[chosen] : "Other";
-            button.ContentDescription = $"{choice.Label}: {button.Text}";
+            button.Chosen = choice.Read(_rules);
             row.Visibility = choice.IsShown(_rules) ? ViewStates.Visible : ViewStates.Gone;
         });
     }
 
     private LinearLayout AddRow(string label, Button button)
     {
-        var row = new LinearLayout(Context);
-        row.SetGravity(GravityFlags.CenterVertical);
+        LinearLayout row = Ui.Row(Context!);
         LayoutParams text = Ui.Linear(0, Ui.Wrap, 1);
         text.SetMargins(Context!.Dp(6), 0, Context!.Dp(8), 0);
-        row.AddView(Ui.Label(Context!, label), text);
-        row.AddView(button, Ui.Linear(Context!.Dp(130), Context!.Dp(44)));
+        row.AddView(Ui.Label(Context!, label, 15), text);
+        row.AddView(button, Ui.Linear(Context!.Dp(140), Context!.Dp(44)));
         AddView(row, Ui.Linear(Ui.Fill, Ui.Wrap, 0, Context!.Dp(3)));
         return row;
     }
@@ -135,38 +123,27 @@ internal sealed class RulesView : LinearLayout
 
     private void ChooseBossLevels()
     {
-        var list = new LinearLayout(Context) { Orientation = Orientation.Vertical };
-        int pad = Context!.Dp(20);
-        list.SetPadding(pad, Context!.Dp(8), pad, 0);
-        list.AddView(Ui.Label(Context!, "Leave one empty to use the level shown in grey.", 13, Ui.Muted));
+        LinearLayout list = Ui.Column(Context!);
+        list.AddView(Ui.Label(Context!, "Leave one empty to use the fainter level shown there.", 13, Ui.Muted));
         NuzlockeRules usual = _rules with { OwnCaps = null };
         EditText[] levels = [.. _bosses!.Select((boss, i) =>
         {
-            var level = new EditText(Context)
-            {
-                Text = _rules.OwnCapFor(i)?.ToString(),
-                Hint = usual.CapFor(i, boss.TopLevel).ToString(),
-                InputType = InputTypes.ClassNumber,
-                Gravity = GravityFlags.Center,
-            };
-            level.SetTextColor(Ui.Text);
-            level.SetHintTextColor(Ui.Muted);
+            EditText level = Ui.Field(Context!, _rules.OwnCapFor(i)?.ToString(), usual.CapFor(i, boss.TopLevel).ToString());
+            level.InputType = InputTypes.ClassNumber;
+            level.Gravity = GravityFlags.Center;
             level.SetFilters([new InputFilterLengthFilter(3)]);
-            var row = new LinearLayout(Context);
-            row.SetGravity(GravityFlags.CenterVertical);
+            LinearLayout row = Ui.Row(Context!);
             row.AddView(Ui.Label(Context!, $"{i + 1}. {boss.Name}", 15), Ui.Linear(0, Ui.Wrap, 1));
             row.AddView(level, Ui.Linear(Context!.Dp(80), Ui.Wrap));
             list.AddView(row);
             return level;
         })];
-        var scroll = new ScrollView(Context);
-        scroll.AddView(list);
-        new AlertDialog.Builder(Context).SetTitle("Level cap for each boss")!.SetView(scroll)!
-            .SetPositiveButton("Done", (_, _) => Change(_rules with
+        new MenuDialog(Context!, "Level cap for each boss").Content(Ui.Scrolling(list))
+            .Main("Done", () => Change(_rules with
             {
                 OwnCaps = NuzlockeRules.JoinCaps(levels.Select(l => int.TryParse(l.Text, out int level) && level > 0 ? Math.Min(level, 100) : (int?)null)),
-            }))!
-            .SetNegativeButton("Cancel", (_, _) => { })!.Show();
+            }))
+            .OrCancel().Show();
     }
 
     // Presets
@@ -175,32 +152,28 @@ internal sealed class RulesView : LinearLayout
     {
         IReadOnlyList<RulePreset> own = _preferences.Presets;
         RulePreset[] all = [.. RulePreset.BuiltIn, .. own];
-        AlertDialog.Builder dialog = new AlertDialog.Builder(Context).SetTitle("Use a preset")!
-            .SetItems([.. all.Select(p => p.Name)], (_, picked) => Show(all[picked.Which].Rules with { OwnCaps = _rules.OwnCaps }))!
-            .SetNegativeButton("Cancel", (_, _) => { })!;
+        MenuDialog dialog = new MenuDialog(Context!, "Use a preset")
+            .Items(all.Select(p => p.Name), picked => Show(all[picked].Rules with { OwnCaps = _rules.OwnCaps }))
+            .OrCancel();
         if (own.Count > 0)
-            dialog.SetNeutralButton("Delete one", (_, _) => DeletePreset(own));
+            dialog.Other("Delete one", () => DeletePreset(own));
         dialog.Show();
     }
 
-    private void DeletePreset(IReadOnlyList<RulePreset> own) => new AlertDialog.Builder(Context).SetTitle("Delete a preset")!
-        .SetItems([.. own.Select(p => p.Name)], (_, picked) => _preferences.Presets = [.. own.Where((_, i) => i != picked.Which)])!
-        .SetNegativeButton("Cancel", (_, _) => { })!.Show();
+    private void DeletePreset(IReadOnlyList<RulePreset> own) => new MenuDialog(Context!, "Delete a preset")
+        .Items(own.Select(p => p.Name), picked => _preferences.Presets = [.. own.Where((_, i) => i != picked)])
+        .OrCancel().Show();
 
     private void SavePreset()
     {
-        var name = new EditText(Context) { Hint = "Name", InputType = InputTypes.ClassText | InputTypes.TextFlagCapSentences };
-        name.SetTextColor(Ui.Text);
-        name.SetHintTextColor(Ui.Muted);
-        var frame = new FrameLayout(Context!);
-        frame.SetPadding(Context!.Dp(20), Context!.Dp(8), Context!.Dp(20), 0);
-        frame.AddView(name);
-        new AlertDialog.Builder(Context).SetTitle("Save as a preset")!.SetView(frame)!
-            .SetPositiveButton("Save", (_, _) =>
+        EditText name = Ui.Field(Context!, null, "Name");
+        name.InputType = InputTypes.ClassText | InputTypes.TextFlagCapSentences;
+        new MenuDialog(Context!, "Save as a preset").Content(name)
+            .Main("Save", () =>
             {
                 if (name.Text?.Trim() is { Length: > 0 } text)
                     _preferences.Presets = RulePreset.Add(_preferences.Presets, text, Rules);
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!.Show();
+            })
+            .OrCancel().Show();
     }
 }

@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Pokemulator.Core.Backups;
@@ -11,6 +12,7 @@ using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Input;
 using Pokemulator.Core.Library;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 
@@ -37,6 +39,7 @@ internal sealed class MainWindow : Window
     private AudioOutput? _audio;
     private GameView? _view;
     private TrackerPanel? _tracker;
+    private Sprites? _sprites;
     private Control? _toolbar;
     private TextBlock? _speed;
     private MenuFlyout? _speeds;
@@ -48,9 +51,7 @@ internal sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "Pokemulator";
-        Background = Ui.Background;
-        FontSize = 13;
-        MinWidth = 640;
+        MinWidth = 760;
         MinHeight = 480;
         (Width, Height) = (1180, 760);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -77,6 +78,7 @@ internal sealed class MainWindow : Window
         _pollTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(8), DispatcherPriority.Input, (_, _) => PollControllers());
         _updateTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => _tracker?.Update());
 
+        Application.Current!.PlatformSettings!.ColorValuesChanged += (_, _) => WearLook();
         Attempt(_library.FinishInterruptedRestore);
         ShowLibrary();
         _pollTimer.Start();
@@ -214,6 +216,7 @@ internal sealed class MainWindow : Window
                 case InputAction.Menu: ShowMenu(); break;
                 case InputAction.States: ShowStates(); break;
                 case InputAction.Tracker: ToggleTracker(); break;
+                case InputAction.SwapScreens: _view?.Swap(); break;
             }
         }
     }
@@ -246,61 +249,61 @@ internal sealed class MainWindow : Window
     {
         Title = "Pokemulator";
         IReadOnlyList<Game> games = _library.Games, waiting = _library.Waiting;
-        StackPanel list = Ui.Column(8, Beside(Ui.Label("Pokemulator", 28, bold: true), Ui.SettingsButton("Default rules", ShowDefaultRules)));
-        list.Children.Add(Ui.Label(games.Count == 0
-            ? "Add your own copy of a Pokemon game to start. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies and Pokemon Unbound work too."
-            : "Choose a game", 14, Ui.Muted));
-        if (games.Count > 1)
-            list.Children.Add(OrderPicker());
-        foreach (GameGroup group in games.Arrange(_settings.Order))
+        Game? last = games.MaxBy(g => g.LastPlayed);
+        WearLookFor(last);
+        var view = new LibraryView(games, waiting, last, _settings.Order);
+        view.Picked += Play;
+        view.RulesClicked += game =>
         {
-            if (group.Heading is { } heading)
-                list.Children.Add(Ui.Label(heading, 14, Ui.Good, bold: true).With(l => l.Margin = new Thickness(0, 6, 0, 0)));
-            foreach (Game game in group.Games)
-            {
-                Button play = Large(Ui.Button(game.Name, () => Play(game)));
-                list.Children.Add(game.IsTracked ? Beside(play, Ui.SettingsButton($"Rules for {game.Name}", () => ShowRulesFor(game))) : play);
-            }
-        }
-        list.Children.Add(Large(Ui.Button("Add a game", AddGame, Ui.Good)));
-        if (waiting.Count > 0)
-            list.Children.Add(Ui.Label($"Restored and waiting for you to add the game again: {string.Join(", ", waiting.Select(g => g.Name))}", colour: Ui.Warning));
-
-        list.Children.Add(Ui.Label("Backups", 17, bold: true).With(l => l.Margin = new Thickness(0, 16, 0, 0)));
-        list.Children.Add(Ui.Label("Backups work between your phone and this PC, so you can carry a run from one to the other.", colour: Ui.Muted));
-        if (games.Count + waiting.Count > 0)
-            list.Children.Add(Large(Ui.Button("Back up everything", () => BackUp([.. games, .. waiting], $"Pokemulator backup {DateTime.Now:yyyy-MM-dd}.zip", _settings.Export()))));
-        list.Children.Add(Large(Ui.Button("Restore a backup", ChooseBackup)));
-
-        list.MaxWidth = 520;
-        list.Margin = new Thickness(24);
-        _screen.Content = new ScrollViewer { Content = list };
-
-        static Button Large(Button button) => button.With(b => b.Padding = new Thickness(12, 13));
-
-        static Control Beside(Control wide, Button small)
-        {
-            small.Margin = new Thickness(6, 0, 0, 0);
-            small.VerticalAlignment = VerticalAlignment.Stretch;
-            small.VerticalContentAlignment = wide.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(small, Dock.Right);
-            return new DockPanel { Children = { small, wide } };
-        }
-    }
-
-    private StackPanel OrderPicker()
-    {
-        var picker = new ComboBox
-        {
-            ItemsSource = GameOrders.All.Select(o => o.Label).ToList(),
-            SelectedIndex = GameOrders.All.ToList().FindIndex(o => o.Order == _settings.Order),
+            if (game is null)
+                ShowDefaultRules();
+            else
+                ShowRulesFor(game);
         };
-        picker.SelectionChanged += (_, _) =>
+        view.LookClicked += ShowLook;
+        view.AddClicked += AddGame;
+        view.OrderPicked += order =>
         {
-            _settings.Order = GameOrders.All[picker.SelectedIndex].Order;
+            _settings.Order = order;
             Dispatcher.UIThread.Post(ShowLibrary); // Not from inside the picker it replaces.
         };
-        return Ui.Row(8, Ui.Label("Sort by", colour: Ui.Muted).With(l => l.VerticalAlignment = VerticalAlignment.Center), picker);
+        view.BackUpClicked += () => BackUp([.. games, .. waiting], $"Pokemulator backup {DateTime.Now:yyyy-MM-dd}.zip", _settings.Export());
+        view.RestoreClicked += ChooseBackup;
+        _screen.Content = view;
+    }
+
+    // Look
+
+    /// <param name="game">The one being played, or the last one that was.</param>
+    private void WearLookFor(Game? game)
+    {
+        Ui.Wear(_settings.Look.For(game, Application.Current!.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark));
+        Background = Ui.Page;
+        Foreground = Ui.Text;
+        FontFamily = Ui.Plain;
+        FontSize = 13 * Ui.FontScale(title: false);
+    }
+
+    /// <summary>Builds the screen again in the look the player has chosen.</summary>
+    private void WearLook()
+    {
+        if (_session is null)
+            ShowLibrary();
+        else
+            ShowGame();
+    }
+
+    private void ShowLook()
+    {
+        var form = new LookForm(_settings.Look);
+        Action close = _dialogs.Show("Look", form, [new DialogButton("Done", IsMain: true)], width: 420);
+        form.Picked += look => Dispatcher.UIThread.Post(() => // Not from inside the picker it replaces.
+        {
+            _settings.Look = look;
+            WearLook();
+            ShowLook(); // Again, in the new colours.
+            close();
+        });
     }
 
     private void ShowDefaultRules() => EditRules("Default rules", _settings.DefaultRules, rules => _settings.DefaultRules = rules,
@@ -486,24 +489,9 @@ internal sealed class MainWindow : Window
             ShowLibrary();
             ShowError($"The game stopped: {error.Message}");
         });
-        _tracker = new TrackerPanel(session, _settings, _dialogs) { IsVisible = _settings.ShowTracker && session.Tracker is not null };
-        _tracker.PokemonClicked += ShowPokemon;
-        _tracker.Party.Clicked += member =>
-        {
-            if (member.IsEgg)
-                Toast("It is still an egg.");
-            else
-                ShowPokemon(member.Key);
-        };
-        _tracker.Party.Swapped += SwapParty;
-        _toolbar = BuildToolbar(game);
-
-        var layout = new DockPanel();
-        DockPanel.SetDock(_toolbar, Dock.Top);
-        DockPanel.SetDock(_tracker, Dock.Right);
-        layout.Children.AddRange([_toolbar, _tracker, view]);
-        _screen.Content = layout;
-        FitToWindowState();
+        view.OneLarge = _settings.OneLargeScreen;
+        _sprites = new Sprites(game.RomPath);
+        ShowGame();
         Title = $"{game.Name} - Pokemulator";
 
         session.Start();
@@ -515,6 +503,33 @@ internal sealed class MainWindow : Window
         PauseOrResume();
     }
 
+    /// <summary>Puts the toolbar and tracker around the game that is open.</summary>
+    private void ShowGame()
+    {
+        if (_session is not { } session || _game is not { } game)
+            return;
+        WearLookFor(game);
+        _tracker = new TrackerPanel(session, _settings, _dialogs, _sprites!) { IsVisible = _settings.ShowTracker && session.Tracker is not null };
+        _tracker.PokemonClicked += ShowPokemon;
+        _tracker.Party.Clicked += member =>
+        {
+            if (member.IsEgg)
+                Toast("It is still an egg.");
+            else
+                ShowPokemon(member.Key);
+        };
+        _tracker.Party.Swapped += SwapParty;
+        _toolbar = BuildToolbar(game);
+
+        (_view!.Parent as Panel)?.Children.Remove(_view);
+        var layout = new DockPanel { Background = Ui.Page };
+        DockPanel.SetDock(_toolbar, Dock.Top);
+        DockPanel.SetDock(_tracker, Dock.Right);
+        layout.Children.AddRange([_toolbar, _tracker, _view]);
+        _screen.Content = layout;
+        FitToWindowState();
+    }
+
     private void CloseGame()
     {
         _updateTimer.Stop();
@@ -522,6 +537,8 @@ internal sealed class MainWindow : Window
         _session = null;
         session?.Dispose();
         _audio?.Dispose();
+        _sprites?.Dispose();
+        _sprites = null;
         (_audio, _view, _tracker, _toolbar, _speed, _game) = (null, null, null, null, null, null);
         _input.Release();
         KeepAwake.Set(false);
@@ -542,24 +559,23 @@ internal sealed class MainWindow : Window
 
     private Control BuildToolbar(Game game)
     {
-        _speed = Ui.Label("");
+        _speed = Ui.Label("", 14, Ui.OnBar);
         ShowSpeed();
         Button speed = null!;
-        speed = Ui.ButtonAround(_speed, () => ShowSpeeds(speed));
+        speed = Ui.ButtonAround(_speed, () => ShowSpeeds(speed), ButtonKind.Bar);
         ToolTip.SetTip(speed, "Change speed");
-        StackPanel buttons = Ui.Row(8, Ui.Button("Menu", ShowMenu), Ui.Button("States", ShowStates), speed, Ui.Button("Tracker", ToggleTracker),
-            Ui.Button("Full screen", ToggleFullScreen));
+        StackPanel buttons = Ui.Line(4, Button("Menu", ShowMenu), Button("States", ShowStates), speed, Button("Tracker", ToggleTracker),
+            Button("Full screen", ToggleFullScreen));
         ToolTip.SetTip(buttons.Children[^1], "F11 to go in and out");
-        TextBlock name = Ui.Label(game.Name, colour: Ui.Muted);
+        if (_session!.Console == GameConsole.Ds && _settings.OneLargeScreen)
+            buttons.Children.Add(Ui.DrawnButton(PixelArt.Swap, "Swap the DS's screens", () => _view?.Swap(), ButtonKind.Bar));
+        buttons.Children.Add(Ui.DrawnButton(PixelArt.Palette, "Theme and brightness", ShowLook, ButtonKind.Bar));
+        TextBlock name = Ui.OneLine(Ui.Label(game.Name, 14, Ui.OnBar, title: true));
         name.VerticalAlignment = VerticalAlignment.Center;
-        name.Margin = new Thickness(14, 0, 0, 0);
-        name.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
-        name.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
+        name.HorizontalAlignment = HorizontalAlignment.Right;
+        return new Border { Background = Ui.Bar, Padding = new Thickness(8, 6, 20, 6), Child = Ui.Beside(name, buttons, Dock.Left, gap: 14) };
 
-        var bar = new DockPanel { Margin = new Thickness(12, 10) };
-        DockPanel.SetDock(buttons, Dock.Left);
-        bar.Children.AddRange([buttons, name]);
-        return bar;
+        static Button Button(string text, Action clicked) => Ui.Button(text, clicked, ButtonKind.Bar);
     }
 
     private void ToggleFullScreen()
@@ -579,7 +595,10 @@ internal sealed class MainWindow : Window
             return;
         bool isFull = WindowState == WindowState.FullScreen;
         _toolbar.IsVisible = !isFull;
-        _tracker.Margin = new Thickness(12, isFull ? 12 : 0, 12, 12);
+        _tracker.Margin = new Thickness(0, 12, 12, 12);
+        _view!.Margin = new Thickness(isFull ? 0 : 12);
+        _view.IsFramed = !isFull;
+        _view.InvalidateVisual();
     }
 
     /// <summary>Lets the player pick a speed from a list by the button. The game carries on behind it.</summary>
@@ -608,11 +627,7 @@ internal sealed class MainWindow : Window
         ShowSpeed();
     }
 
-    private void ShowSpeed()
-    {
-        _speed!.Text = _session!.Speed.Label();
-        _speed.Foreground = _session.Speed != GameSpeed.Normal ? Ui.Good : Ui.Text;
-    }
+    private void ShowSpeed() => _speed!.Text = _session!.Speed.Label();
 
     private void ToggleTracker()
     {
@@ -645,7 +660,7 @@ internal sealed class MainWindow : Window
 
     private void ShowBoxes(BoxScreen screen)
     {
-        var form = new BoxesForm(screen);
+        var form = new BoxesForm(screen, _sprites!);
         form.Clicked += entry =>
         {
             Action close = () => { };
@@ -656,12 +671,12 @@ internal sealed class MainWindow : Window
                     Toast(problem);
                 form.Show();
                 _tracker?.Update();
-            })));
+            }, ButtonKind.Row)));
             DialogButton[] buttons = entry.IsEgg ? [DialogButton.Close]
                 : [new DialogButton("Details", () => { ShowPokemon(entry.Key); return true; }), DialogButton.Close];
             close = _dialogs.Show(entry.Text, choices, buttons, width: 380);
         };
-        _dialogs.Show("Boxes", form, [DialogButton.Close], width: 560);
+        _dialogs.Show("Boxes", form, [DialogButton.Close], width: 620);
     }
 
     private void ShowPokemon(string key)
@@ -692,7 +707,7 @@ internal sealed class MainWindow : Window
             buttons.Add(new DialogButton("Rename", () => { ShowRename(sheet); return true; }));
         buttons.Add(DialogButton.Close);
         _dialogs.Show(sheet is null ? nickname! : SheetReport.Title(sheet),
-            sheet is null ? Ui.Label("Not in your party or PC, so there are no details to show.", 14) : new PokemonSheetView(sheet), [.. buttons]);
+            sheet is null ? Ui.Label("Not in your party or PC, so there are no details to show.", 14) : new PokemonSheetView(sheet, _sprites!.Front(sheet.Pokemon.Sprite)), [.. buttons], width: 560);
     }
 
     private void ShowRename(PokemonSheet sheet)
@@ -775,6 +790,13 @@ internal sealed class MainWindow : Window
             Add("Nuzlocke rules", () => ShowRules("Nuzlocke rules", canCancel: true));
             Add("Encounter list settings", ShowEncounterSettings);
         }
+        Add("Look", ShowLook);
+        if (session.Console == GameConsole.Ds)
+            Add(_settings.OneLargeScreen ? "Show both DS screens large" : "Show one large DS screen", () =>
+            {
+                _view!.OneLarge = _settings.OneLargeScreen = !_settings.OneLargeScreen;
+                ShowGame();
+            });
         Add("Controls", ShowControls);
         Add(_settings.Muted ? "Turn sound on" : "Turn sound off", () => _audio!.Muted = _settings.Muted = !_settings.Muted);
         Add("Back up this game", () => BackUp([game], $"{game.Name} backup {DateTime.Now:yyyy-MM-dd}.zip", settings: null));
@@ -786,7 +808,7 @@ internal sealed class MainWindow : Window
         Add("Licences", ShowLicences);
         close = _dialogs.Show(game.Name, items, [DialogButton.Close], width: 380);
 
-        void Add(string text, Action action) => items.Children.Add(Ui.Button(text, () => { close(); action(); }));
+        void Add(string text, Action action) => items.Children.Add(Ui.Button(text, () => { close(); action(); }, ButtonKind.Row));
     }
 
     private async void ExportSave()
@@ -898,9 +920,9 @@ internal sealed class MainWindow : Window
     {
         var toast = new Border
         {
-            Child = Ui.Label(text, 14),
-            Background = Ui.Raised,
-            CornerRadius = new CornerRadius(8),
+            Child = Ui.Label(text, 14, Ui.OnBar),
+            Background = Ui.Bar,
+            CornerRadius = new CornerRadius(Ui.Corner),
             Padding = new Thickness(14, 9),
             MaxWidth = 420,
             HorizontalAlignment = HorizontalAlignment.Left,

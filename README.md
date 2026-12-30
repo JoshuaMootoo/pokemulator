@@ -92,6 +92,11 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 ## Playing
 
 - **Your games:** sort them by name, last played, game or generation.
+- **Look:** the palette button on the first screen, or Menu > Look. Theme is one list: match the game you are playing, or pick one
+  game's colours for everything. Brightness is light, dark or the same as your device, and the menus can follow the game's
+  console or always be in the style of the Game Boy, Game Boy Advance or DS.
+- **Pictures of Pokemon** come from the game file you added, so ROM hacks show their own. None are part of the app. A PC shows
+  the large ones, and a phone the party icons where the game has them.
 - **Speed:** tap it to pick 0.5x, 1x, 2x, 3x or 4x. A controller button or key for speed goes between 1x and the one you picked
   last.
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
@@ -131,7 +136,9 @@ is copied in like one you add yourself, and starts. The one you were playing is 
 
 ### DS games
 
-- Both screens show at once: one above the other upright, side by side sideways and unfolded. Touch the lower one to use the pen.
+- One screen is large and the other small. Tap the small one, press **Q** on a PC or press the right stick of a controller to swap
+  them. Touch the touch screen to use the pen while it is the large one.
+- Menu > Show both DS screens large puts one above the other upright, and side by side sideways and unfolded.
 - X and Y appear with the other buttons, and DS games have their own button layouts.
 - Wi-Fi, the microphone and DSi features are not supported.
 

@@ -39,6 +39,9 @@ internal sealed record Gen5Layout
     /// <summary>Holds a pointer to the object that everything else hangs from.</summary>
     public required uint GameSystem { get; init; }
 
+    /// <summary>Says which colours each icon uses.</summary>
+    public required uint IconPalettes { get; init; }
+
     /// <summary>Which piece of program runs battles.</summary>
     public required int BattleOverlay { get; init; }
 
@@ -137,6 +140,7 @@ internal sealed record Gen5Layout
         Title = "Pokemon Black",
         Version = 21,
         GameSystem = 0x02146248,
+        IconPalettes = 0x0209E474,
         BattleOverlay = 93,
         ItemOverlay = 91,
         BattleBagOverlay = 197,
@@ -166,6 +170,7 @@ internal sealed record Gen5Layout
         Title = "Pokemon White",
         Version = 20,
         GameSystem = 0x02146268,
+        IconPalettes = 0x0209E48C,
         Bosses = [Black.Bosses[0] with { Gyms = [.. Black.Bosses[0].Gyms.Take(7), [0x84]] }],
         Scripted = [.. UnovaPokemon, OneOff(556, 0xD15, 0xD17)],
         TradePlaces = [new(1, 46), new(3, 202), new(4, 686), new(5, 830), new(6, 764)],
@@ -237,6 +242,7 @@ internal sealed record Gen5Layout
         Title = "Pokemon Black 2",
         Version = 23,
         GameSystem = 0x021410F4,
+        IconPalettes = 0x0209054C,
         BattleOverlay = 167,
         ItemOverlay = 165,
         BattleBagOverlay = 286,
@@ -275,6 +281,7 @@ internal sealed record Gen5Layout
         Title = "Pokemon White 2",
         Version = 22,
         GameSystem = 0x02141134,
+        IconPalettes = 0x02090578,
         Grottoes = SequelGrottoes with { Start = 0 },
         Scripted =
         [

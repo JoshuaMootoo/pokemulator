@@ -15,7 +15,7 @@ public class Gen4Tests
     ];
 
     /// <summary>Writes a Pokemon in the game's encrypted form, separately from the decoder it tests.</summary>
-    private static byte[] Make(uint personality, int species, string nickname, int level, int hp, int item = 0)
+    private static byte[] Make(uint personality, int species, string nickname, int level, int hp, int item = 0, int form = 0)
     {
         var data = new byte[236];
         BinaryPrimitives.WriteUInt32LittleEndian(data, personality);
@@ -23,6 +23,7 @@ public class Gen4Tests
         BinaryPrimitives.WriteUInt16LittleEndian(blocks['A'], (ushort)species);
         BinaryPrimitives.WriteUInt16LittleEndian(blocks['A'].AsSpan(2), (ushort)item);
         BinaryPrimitives.WriteUInt32LittleEndian(blocks['A'].AsSpan(4), 77);
+        blocks['B'][0x18] = (byte)(form << 3);
         blocks['C'].AsSpan(0, 22).Fill(0xFF);
         Gen4Text.Encode(nickname).CopyTo(blocks['C'], 0);
         byte[] shuffled = [.. Layouts[(personality >> 13 & 31) % 24].SelectMany(c => blocks[c])];
@@ -111,6 +112,20 @@ public class Gen4Tests
         {
             Assert.True(Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon));
             Assert.Equal((387, "TURTWIG", 12, 33, 40), (pokemon!.Species, pokemon.Nickname, pokemon.Level, pokemon.Hp, pokemon.MaxHp));
+        }
+    }
+
+    [Fact]
+    public void Reads_which_letter_an_unown_is()
+    {
+        const int unown = 201, shellos = 422;
+        Assert.Equal(27, FormOf(unown));
+        Assert.Equal(0, FormOf(shellos)); // Other forms have no pictures yet.
+
+        static int FormOf(int species)
+        {
+            Assert.True(Gen4Pokemon.TryDecode(Make(5, species, "FORM", 12, 33, form: 27), out Gen4Pokemon? pokemon));
+            return pokemon!.Sprite.Form;
         }
     }
 
