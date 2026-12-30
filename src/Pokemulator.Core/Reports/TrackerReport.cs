@@ -1,6 +1,7 @@
 using System.Globalization;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Games;
+using Pokemulator.Core.Sprites;
 using Pokemulator.Core.Tracking;
 
 namespace Pokemulator.Core.Reports;
@@ -23,9 +24,11 @@ public enum TrackerTab { Pokemon, Encounters, History }
 /// <param name="PokemonKey">Set when the entry is a Pokemon, to open its details.</param>
 /// <param name="Area">Set when the entry is an area.</param>
 /// <param name="HasEncounter">Whether the area's encounter is used, and so can be cleared.</param>
+/// <param name="Sprite">The Pokemon it is about, if there is one.</param>
+/// <param name="IsHere">Whether the player is in the area.</param>
 /// <param name="Lines">What the entry shows once opened.</param>
 public sealed record ReportRow(ReportLine Title, string Detail, string? PokemonKey = null, int? Area = null, string? AreaName = null,
-    bool HasEncounter = false)
+    bool HasEncounter = false, SpriteKey? Sprite = null, bool IsHere = false)
 {
     public IReadOnlyList<ReportLine> Lines { get; init; } = [];
 }
@@ -105,7 +108,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
             from += "\nNot in your party or PC any more";
         }
         Tone tone = pokemon.IsDead ? Tone.Bad : pokemon.IsAway ? Tone.Muted : pokemon.Origin == PokemonOrigin.RuleBreak ? Tone.Warning : Tone.Normal;
-        return new ReportRow(new ReportLine(title, tone), from, PokemonKey: pokemon.Key);
+        return new ReportRow(new ReportLine(title, tone), from, PokemonKey: pokemon.Key, Sprite: new SpriteKey(pokemon.Species, IsShiny: pokemon.IsShiny));
     }
 
     private static IReadOnlyList<ReportRow> DescribeAreas(NuzlockeRun run, int? here, GameData data, EncounterList list, bool showSpecial, bool hideGifts)
@@ -173,8 +176,8 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         }
 
         string name = data.AreaName(area);
-        return new ReportRow(new ReportLine($"{name}{(isHere ? "  ·  you are here" : "")}", tone), status, Area: area, AreaName: name,
-            HasEncounter: used is not null) { Lines = lines };
+        return new ReportRow(new ReportLine(name, tone), status, Area: area, AreaName: name,
+            HasEncounter: used is not null, Sprite: used is null ? null : new SpriteKey(used.Species, IsShiny: used.IsShiny), IsHere: isHere) { Lines = lines };
 
         string Describe(Encounter encounter) => $"{encounter.Status switch
         {
@@ -186,7 +189,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         void AddSpecies(int species, string detail, string? note)
         {
             bool owned = run.Owns(species, data);
-            lines.Add(new ReportLine($"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Tone.Muted : Tone.Normal));
+            lines.Add(new ReportLine($"{data.SpeciesName(species)}  ·  {detail}{(owned ? "  ·  duplicate" : "")}", owned ? Tone.Muted : Tone.Normal, Sprite: new SpriteKey(species)));
             AddNote(note);
         }
 

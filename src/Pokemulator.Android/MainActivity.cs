@@ -11,6 +11,7 @@ using Pokemulator.Core.Games;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Input;
 using Pokemulator.Core.Library;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 using Orientation = Android.Widget.Orientation;
@@ -38,12 +39,14 @@ public sealed class MainActivity : Activity
     private GamepadView? _gamepad;
     private PartyStrip? _party;
     private SidePanel? _side;
+    private StatusBar? _status;
+    private Sprites? _sprites;
     private ScreenShape _shape;
     private TrackerPanel? _tracker;
     private ViewGroup? _trackerHost;
     private Preferences _preferences = null!;
     private bool _muted;
-    private readonly List<AlertDialog> _dialogs = [];
+    private readonly List<MenuDialog> _dialogs = [];
     private bool _working;
     private int? _area;
     private FrameLayout? _root;
@@ -95,7 +98,7 @@ public sealed class MainActivity : Activity
             Toast("Pokemulator is busy. Try again in a moment.");
             return;
         }
-        foreach (AlertDialog dialog in _dialogs.ToArray())
+        foreach (MenuDialog dialog in _dialogs.ToArray())
             dialog.Dismiss(); // They are about the game being closed.
         _dialogs.Clear();
         Game? previous = _game;
@@ -217,6 +220,7 @@ public sealed class MainActivity : Activity
                 case InputAction.Menu: ShowMenu(); break;
                 case InputAction.States: ShowStates(); break;
                 case InputAction.Tracker: ToggleTracker(); break;
+                case InputAction.SwapScreens: SwapScreens(); break;
             }
         }
     }
@@ -237,14 +241,14 @@ public sealed class MainActivity : Activity
     private void ShowController()
     {
         var view = new ControllerView(this, _preferences.Controller, _preferences.HideButtonsForController);
-        ShowPaused(new AlertDialog.Builder(this).SetTitle("Controller")!.SetView(view)!
-            .SetPositiveButton("Save", (_, _) =>
+        ShowPaused(new MenuDialog(this, "Controller").Content(view)
+            .Main("Save", () =>
             {
                 _preferences.Controller = _bindings = view.Bindings;
                 _preferences.HideButtonsForController = view.HideButtons;
                 _controller = new ControllerState(_bindings);
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!);
+            })
+            .OrCancel());
     }
 
     // On-screen buttons
@@ -324,72 +328,89 @@ public sealed class MainActivity : Activity
 
     private void ShowLibrary()
     {
-        int pad = this.Dp(20);
-        var list = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        list.SetPadding(pad, pad, pad, pad);
-        list.SetFitsSystemWindows(true);
-        var header = new LinearLayout(this);
-        header.SetGravity(GravityFlags.CenterVertical);
-        header.AddView(Ui.Label(this, "Pokemulator", 26, bold: true), Ui.Linear(0, Ui.Wrap, 1));
-        header.AddView(Ui.SettingsButton(this, "Default rules", ShowDefaultRules), Ui.Linear(this.Dp(48), this.Dp(48)));
-        list.AddView(header);
-
         IReadOnlyList<Game> games = _library.Games;
-        list.AddView(Ui.Label(this, games.Count == 0
-                ? "Add your own copy of a Pokemon game to start. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies and Pokemon Unbound work too."
-                : "Choose a game", 15, Ui.Muted), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
-        if (games.Count > 1)
-            list.AddView(Ui.Button(this, $"Sort by: {GameOrders.All.First(o => o.Order == _preferences.Order).Label}", ChooseOrder),
-                Ui.Linear(Ui.Wrap, this.Dp(40), 0, this.Dp(4)));
-        foreach (GameGroup group in games.Arrange(_preferences.Order))
+        Game? last = games.MaxBy(g => g.LastPlayed);
+        WearLook(last);
+        var view = new LibraryView(this, games, _library.Waiting, last, _preferences.Order);
+        view.Picked += Play;
+        view.RulesClicked += game =>
         {
-            if (group.Heading is { } heading)
-                list.AddView(Ui.Label(this, heading, 14, Ui.Good, bold: true), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(6)));
-            foreach (Game game in group.Games)
-            {
-                var row = new LinearLayout(this);
-                row.AddView(Ui.Button(this, game.Name, () => Play(game)), Ui.Linear(0, Ui.Fill, 1));
-                if (game.IsTracked)
-                {
-                    LinearLayout.LayoutParams beside = Ui.Linear(this.Dp(56), Ui.Fill);
-                    beside.LeftMargin = this.Dp(6);
-                    row.AddView(Ui.SettingsButton(this, $"Rules for {game.Name}", () => ShowRulesFor(game)), beside);
-                }
-                list.AddView(row, Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
-            }
-        }
-
-        Button add = Ui.Button(this, "Add a game", () => PickFile(PickRom));
-        add.SetTextColor(Ui.Good);
-        list.AddView(add, Ui.Linear(Ui.Fill, this.Dp(56), 0, this.Dp(4)));
-
-        IReadOnlyList<Game> waiting = _library.Waiting;
-        if (waiting.Count > 0)
-            list.AddView(Ui.Label(this, $"Restored and waiting for you to add the game again: {string.Join(", ", waiting.Select(g => g.Name))}", 14, Ui.Warning),
-                Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(4)));
-
-        list.AddView(Ui.Label(this, "Backups", 18, bold: true), Ui.Linear(Ui.Fill, Ui.Wrap, 0, this.Dp(12)));
-        if (games.Count + waiting.Count > 0)
-            list.AddView(Ui.Button(this, "Back up everything", () => CreateFile($"Pokemulator backup {DateTime.Now:yyyy-MM-dd}.zip", "application/zip", CreateFullBackup)),
-                Ui.Linear(Ui.Fill, this.Dp(48), 0, this.Dp(4)));
-        list.AddView(Ui.Button(this, "Restore a backup", () => PickFile(PickBackup)), Ui.Linear(Ui.Fill, this.Dp(48), 0, this.Dp(4)));
-
-        var scroll = new ScrollView(this);
-        scroll.AddView(list);
-        SetContentView(scroll);
+            if (game is null)
+                ShowDefaultRules();
+            else
+                ShowRulesFor(game);
+        };
+        view.LookClicked += ShowLook;
+        view.AddClicked += () => PickFile(PickRom);
+        view.SortClicked += ChooseOrder;
+        view.BackupsClicked += ShowBackups;
+        SetScreen(view, Ui.Bar);
     }
 
-    private void ChooseOrder()
+    /// <param name="behind">Shows around the phone's own bars.</param>
+    private FrameLayout SetScreen(View view, global::Android.Graphics.Color behind)
     {
-        int chosen = GameOrders.All.ToList().FindIndex(o => o.Order == _preferences.Order);
-        ShowPaused(new AlertDialog.Builder(this).SetTitle("Sort games by")!
-            .SetSingleChoiceItems([.. GameOrders.All.Select(o => o.Label)], chosen, (dialog, choice) =>
+        var root = new FrameLayout(this);
+        root.SetBackgroundColor(behind);
+        root.SetFitsSystemWindows(true);
+        root.AddView(view, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
+        SetContentView(root);
+#pragma warning disable CA1422 // From Android 15 the screen always goes on behind the phone's bars, and this does nothing.
+        Window!.SetStatusBarColor(behind);
+        Window.SetNavigationBarColor(behind);
+#pragma warning restore CA1422
+        return root;
+    }
+
+    private void ShowBackups()
+    {
+        var items = new List<(string Label, Action Action)> { ("Restore a backup", () => PickFile(PickBackup)) };
+        if (_library.Games.Count + _library.Waiting.Count > 0)
+            items.Insert(0, ("Back up everything", () => CreateFile($"Pokemulator backup {DateTime.Now:yyyy-MM-dd}.zip", "application/zip", CreateFullBackup)));
+        ShowPaused(new MenuDialog(this, "Backups").Items(items.Select(i => i.Label), picked => items[picked].Action()).Other("Close"));
+    }
+
+    private void ChooseOrder() => ShowPaused(new MenuDialog(this, "Sort games by")
+        .Items(GameOrders.All.Select(o => o.Label), picked =>
+        {
+            _preferences.Order = GameOrders.All[picked].Order;
+            ShowLibrary();
+        }, GameOrders.All.ToList().FindIndex(o => o.Order == _preferences.Order))
+        .OrCancel());
+
+    // Look
+
+    /// <param name="game">The one being played, or the last one that was.</param>
+    private void WearLook(Game? game) => Ui.Wear(this, _preferences.Look.For(game, (Resources!.Configuration!.UiMode & UiMode.NightMask) == UiMode.NightYes));
+
+    private void ShowLook()
+    {
+        LookChoice look = _preferences.Look;
+        LinearLayout content = Ui.Column(this);
+        MenuDialog? dialog = null;
+        AddChoice("Theme", [.. LookChoice.Themes.Select(t => t.Label)], LookChoice.Themes.ToList().FindIndex(t => t.Theme == look.Theme),
+            i => look with { Theme = LookChoice.Themes[i].Theme }, i => LookChoice.Themes[i].Theme is { } theme ? new ThemeDrawable(this, theme) : null);
+        AddChoice("Brightness", [.. LookChoice.Brightnesses.Select(b => b.Label)], LookChoice.Brightnesses.ToList().FindIndex(b => b.Brightness == look.Brightness),
+            i => look with { Brightness = LookChoice.Brightnesses[i].Brightness });
+        AddChoice("Menu style", [.. LookChoice.Styles.Select(s => s.Label)], LookChoice.Styles.ToList().FindIndex(s => s.Style == look.Style),
+            i => look with { Style = LookChoice.Styles[i].Style });
+        dialog = new MenuDialog(this, "Look").Content(Ui.Scrolling(content)).Main("Done");
+        ShowPaused(dialog);
+
+        void AddChoice(string name, string[] labels, int chosen, Func<int, LookChoice> with, Func<int, global::Android.Graphics.Drawables.Drawable?>? pictureOf = null)
+        {
+            content.AddView(Ui.Label(this, name, 14, Ui.Muted), Ui.Below(content.ChildCount == 0 ? 0 : this.Dp(12)));
+            content.AddView(new DropDown(this, name, labels, picked =>
             {
-                _preferences.Order = GameOrders.All[choice.Which].Order;
-                ((AlertDialog)dialog!).Dismiss();
-                ShowLibrary();
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!);
+                _preferences.Look = with(picked);
+                if (_session is null)
+                    ShowLibrary();
+                else
+                    ShowGame();
+                ShowLook(); // Again, in the new colours.
+                dialog!.Dismiss(); // After, so that the game stays paused.
+            }, pictureOf) { Chosen = chosen }, Ui.Below(this.Dp(4), this.Dp(46)));
+        }
     }
 
     private void ShowDefaultRules() => EditRules("Default rules", _preferences.DefaultRules, rules => _preferences.DefaultRules = rules,
@@ -459,7 +480,8 @@ public sealed class MainActivity : Activity
     private void RunWithMessage(string message, Action work, Action done, Action? failed = null)
     {
         _working = true;
-        AlertDialog wait = new AlertDialog.Builder(this).SetMessage(message)!.SetCancelable(false)!.Show()!;
+        MenuDialog wait = new MenuDialog(this).Message(message).Required();
+        wait.Show();
         Task.Run(work).ContinueWith(task => RunOnUiThread(() =>
         {
             if (IsDestroyed)
@@ -501,8 +523,8 @@ public sealed class MainActivity : Activity
                 .AppendJoin(", ", replaced).Append(". Back them up first if you want to keep them.");
 
         bool restoring = false;
-        AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle("Restore this backup?")!.SetMessage(message.ToString())!
-            .SetPositiveButton(replaced.Length > 0 ? "Replace" : "Restore", (_, _) =>
+        MenuDialog dialog = ShowPaused(new MenuDialog(this, "Restore this backup?").Message(message.ToString())
+            .Main(replaced.Length > 0 ? "Replace" : "Restore", () =>
             {
                 restoring = true;
                 RunWithMessage("Restoring...", () =>
@@ -520,8 +542,8 @@ public sealed class MainActivity : Activity
                     ShowLibrary();
                     Toast("Backup restored.");
                 });
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!);
+            })
+            .OrCancel());
         dialog.DismissEvent += (_, _) =>
         {
             if (!restoring)
@@ -555,6 +577,11 @@ public sealed class MainActivity : Activity
             ShowLibrary();
             ShowError($"The game stopped: {error.Message}");
         });
+        _sprites = new Sprites(this, game.RomPath, () =>
+        {
+            _party?.Invalidate();
+            _tracker?.Refresh();
+        });
         ShowGame();
         _session.Start();
         _handler.PostDelayed(RefreshParty, RefreshMilliseconds);
@@ -579,6 +606,9 @@ public sealed class MainActivity : Activity
         _area = null;
         _gamepad = null;
         _side = null;
+        _status = null;
+        _sprites?.Dispose();
+        _sprites = null;
         _layoutEditor = null;
         _touchKeys = GameKeys.None;
         _controller.Release();
@@ -588,6 +618,7 @@ public sealed class MainActivity : Activity
 
     private void ShowGame()
     {
+        WearLook(_game);
         Configuration screen = Resources!.Configuration!;
         _shape = PlayLayout.ShapeOf(screen.SmallestScreenWidthDp, screen.Orientation == global::Android.Content.Res.Orientation.Landscape);
         bool trackerWasOpen = _tracker is not null;
@@ -596,14 +627,19 @@ public sealed class MainActivity : Activity
         SendKeys();
 
         ButtonLayout arrangement = _preferences.GetButtons(_shape, IsDs);
-        var game = new GameView(this, _session!.Width, _session.Height, IsDs, arrangement,
-            _shape == ScreenShape.Sideways ? global::Android.Graphics.Color.Black : Ui.Background);
+        bool isSideways = _shape == ScreenShape.Sideways;
+        var game = new GameView(this, _session!.Width, _session.Height, IsDs, _preferences.OneLargeScreen, arrangement,
+            isSideways ? new global::Android.Graphics.Paint { Color = global::Android.Graphics.Color.Black } : PageDrawable.PaintFor(this))
+        {
+            IsSwapped = _gameView?.IsSwapped ?? false,
+        };
         game.Touched += pen => _session.Pen = pen;
         _gamepad = new GamepadView(this, _shape, _session.Console, _session.HasShoulderButtons, arrangement,
-            point => game.IsOnTouchScreen(InGame(point)));
+            point => game.IsOnTouchScreen(InGame(point)), point => game.IsOnSwap(InGame(point)));
+        _gamepad.SwapTapped += SwapScreens;
         _gamepad.PenMoved += point => game.MovePen(point is null ? null : InGame(point));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
-        _party = new PartyStrip(this, vertical: _shape == ScreenShape.Large);
+        _party = new PartyStrip(this, isColumn: _shape == ScreenShape.Large, member => _sprites!.Icon(member.Sprite));
         _party.Tapped += ShowPokemon;
         _party.Swapped += (first, second) => SwapParty(first, second);
         _toolbar = BuildToolbar();
@@ -611,13 +647,11 @@ public sealed class MainActivity : Activity
 
         bool showParty = _session.Tracker is not null && _shape != ScreenShape.Sideways;
         _side = showParty && _shape == ScreenShape.Large ? new SidePanel(this, _party, ToggleTracker) : null;
-        var contents = new PlayContents(_shape, Resources.DisplayMetrics!.Density, _session.Width, _session.Height, IsDs, showParty);
-        FrameLayout root = _root = new FrameLayout(this);
-        root.AddView(new PlayView(this, contents, game, _gamepad, _toolbar, _side is not null ? _side : showParty ? _party : null, _trackerHost),
-            new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
-        root.SetFitsSystemWindows(true);
+        _status = showParty && _side is null ? new StatusBar(this) : null;
+        var contents = new PlayContents(_shape, Resources.DisplayMetrics!.Density, _session.Width, _session.Height, IsDs, showParty, _preferences.OneLargeScreen);
         _gameView = game;
-        SetContentView(root);
+        _root = SetScreen(new PlayView(this, contents, game, _gamepad, _toolbar, _side is not null ? _side : showParty ? _party : null, _trackerHost, _status),
+            isSideways ? global::Android.Graphics.Color.Black : Ui.Bar);
         if (trackerWasOpen)
             ToggleTracker();
 
@@ -625,36 +659,46 @@ public sealed class MainActivity : Activity
         global::Android.Graphics.PointF InGame(global::Android.Graphics.PointF point) => new(point.X + _gamepad!.Left, point.Y + _gamepad.Top);
     }
 
-    private LinearLayout BuildToolbar()
+    private void SwapScreens()
     {
-        var bar = new LinearLayout(this);
-        bar.SetGravity(GravityFlags.CenterVertical);
-        int margin = this.Dp(4);
-        _speed = Ui.Button(this, _session!.Speed.Label(), ShowSpeeds);
-        _speed.ContentDescription = "Change speed";
-        bar.AddView(Ui.Button(this, "Tracker", ToggleTracker), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
-        bar.AddView(_speed, Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
-        bar.AddView(Ui.Button(this, "States", ShowStates), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
-        bar.AddView(Ui.Button(this, "Menu", ShowMenu), Ui.Linear(Ui.Wrap, Ui.Fill, 1, margin));
-        return bar;
+        if (IsDs && _preferences.OneLargeScreen && _gameView is { } view)
+            view.IsSwapped = !view.IsSwapped;
     }
 
-    /// <summary>Lets the player pick a speed from a list by the button. The game carries on behind it.</summary>
+    private LinearLayout BuildToolbar()
+    {
+        LinearLayout bar = Ui.Row(this);
+        bool overGame = _shape == ScreenShape.Sideways;
+        if (!overGame)
+            bar.SetBackgroundColor(Ui.Bar);
+        _speed = Add(_session!.Speed.Label(), ShowSpeeds);
+        _speed.ContentDescription = "Change speed";
+        bar.RemoveView(_speed);
+        Add("Tracker", ToggleTracker);
+        bar.AddView(_speed);
+        Add("States", ShowStates);
+        Add("Menu", ShowMenu);
+        return bar;
+
+        Button Add(string text, Action clicked)
+        {
+            Button button = Ui.Button(this, text, clicked, overGame ? ButtonKind.Slot : ButtonKind.Bar);
+            bar.AddView(button, Ui.Linear(overGame ? Ui.Wrap : 0, Ui.Fill, overGame ? 0 : 1, overGame ? this.Dp(4) : 0));
+            return button;
+        }
+    }
+
+    /// <summary>Lets the player pick a speed. The game carries on behind the list.</summary>
     private void ShowSpeeds()
     {
         ReleaseButtons();
-        var menu = new PopupMenu(this, _speed);
-        for (int i = 0; i < GameSpeeds.All.Count; i++)
-            menu.Menu!.Add(0, i, i, GameSpeeds.All[i].Label)!.SetChecked(GameSpeeds.All[i].Speed == _session!.Speed);
-        menu.Menu!.SetGroupCheckable(0, true, true);
-        menu.MenuItemClick += (_, e) =>
+        new MenuDialog(this, "Speed").Items(GameSpeeds.All.Select(s => s.Label), picked =>
         {
             if (_session is null)
                 return;
-            _session.Speed = GameSpeeds.All[e.Item!.ItemId].Speed;
+            _session.Speed = GameSpeeds.All[picked].Speed;
             ShowSpeed();
-        };
-        menu.Show();
+        }, GameSpeeds.All.ToList().FindIndex(s => s.Speed == _session!.Speed)).Show();
     }
 
     private void ToggleSpeed()
@@ -671,7 +715,7 @@ public sealed class MainActivity : Activity
             return;
         _trackerHost.RemoveAllViews();
         ReleaseButtons();
-        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences) : null;
+        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences, _sprites!) : null;
         if (_tracker is not null)
         {
             _tracker.PokemonTapped += ShowPokemon;
@@ -696,6 +740,7 @@ public sealed class MainActivity : Activity
             return;
         _party?.Show(PartyMember.ReadAll(session));
         _side?.Show(session);
+        _status?.Show(session);
         if (session.Latest?.Area != _area)
         {
             _area = session.Latest?.Area;
@@ -717,7 +762,7 @@ public sealed class MainActivity : Activity
     private void ShowParty()
     {
         GameSession session = _session!;
-        var view = new PartyView(this);
+        var view = new PartyView(this, _sprites!);
         view.Tapped += ShowPokemon;
         view.Swapped += (first, second) =>
         {
@@ -725,28 +770,28 @@ public sealed class MainActivity : Activity
                 view.Show(PartyMember.ReadAll(session));
         };
         view.Show(PartyMember.ReadAll(session));
-        ShowPaused(new AlertDialog.Builder(this).SetTitle("Party")!.SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
+        ShowPaused(new MenuDialog(this, "Party").Content(view).Other("Close"));
     }
 
     private void ShowBoxes(BoxScreen screen)
     {
-        var view = new BoxesView(this, screen);
+        var view = new BoxesView(this, screen, _sprites!);
         view.Tapped += entry =>
         {
             IReadOnlyList<BoxScreen.Choice> choices = screen.ChoicesFor(entry);
-            AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetTitle(entry.Text)!
-                .SetItems([.. choices.Select(c => c.Label)], (_, picked) =>
+            MenuDialog dialog = new MenuDialog(this, entry.Text)
+                .Items(choices.Select(c => c.Label), picked =>
                 {
-                    if (screen.Do(choices[picked.Which]) is { } problem)
+                    if (screen.Do(choices[picked]) is { } problem)
                         Toast(problem);
                     view.Show();
-                })!
-                .SetPositiveButton("Close", (_, _) => { })!;
+                })
+                .Other("Close");
             if (!entry.IsEgg)
-                dialog.SetNegativeButton("Details", (_, _) => ShowPokemon(entry.Key));
+                dialog.Other("Details", () => ShowPokemon(entry.Key));
             ShowPaused(dialog);
         };
-        ShowPaused(new AlertDialog.Builder(this).SetTitle("Boxes")!.SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
+        ShowPaused(new MenuDialog(this, "Boxes").Content(view).Other("Close"));
     }
 
     private void ShowPokemon(PartyMember member)
@@ -767,16 +812,16 @@ public sealed class MainActivity : Activity
         if (sheet is null && tracked is null)
             return;
 
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetPositiveButton("Close", (_, _) => { })!;
-        if (sheet is null)
-            dialog.SetTitle(tracked!.Nickname)!.SetMessage("Not in your party or PC, so there are no details to show.");
-        else
-            dialog.SetTitle(SheetReport.Title(sheet))!.SetView(new PokemonView(this, sheet))!
-                .SetNegativeButton("Rename", (_, _) => ShowRename(sheet));
+        MenuDialog dialog = sheet is null
+            ? new MenuDialog(this, tracked!.Nickname).Message("Not in your party or PC, so there are no details to show.")
+            : new MenuDialog(this, SheetReport.Title(sheet)).Content(new PokemonView(this, sheet, _sprites!.Front(sheet.Pokemon.Sprite)));
+        dialog.Other("Close");
+        if (sheet is not null)
+            dialog.Other("Rename", () => ShowRename(sheet));
         if (tracked is not null)
         {
             bool dead = tracked.IsDead;
-            dialog.SetNeutralButton(dead ? "Mark alive" : "Mark dead", (_, _) =>
+            dialog.Other(dead ? "Mark alive" : "Mark dead", () =>
             {
                 session.Synchronized(() => session.Tracker!.SetDead(key, !dead));
                 _tracker?.Refresh();
@@ -788,22 +833,16 @@ public sealed class MainActivity : Activity
     private void ShowRename(PokemonSheet sheet)
     {
         GameSession session = _session!;
-        var name = new EditText(this) { Text = sheet.Pokemon.Nickname, Hint = sheet.Species };
+        EditText name = Ui.Field(this, sheet.Pokemon.Nickname, sheet.Species);
         name.SetSingleLine();
         name.SetSelectAllOnFocus(true);
         name.SetFilters([new global::Android.Text.InputFilterLengthFilter(Pokemon.NicknameLength)]);
-        var content = new FrameLayout(this);
-        int pad = this.Dp(20);
-        content.SetPadding(pad, this.Dp(8), pad, 0);
-        content.AddView(name);
 
-        AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle($"Rename {sheet.Pokemon.Nickname}")!
-            .SetMessage($"Up to {Pokemon.NicknameLength} characters. Leave it empty to go back to {sheet.Species}.")!
-            .SetView(content)!
-            .SetPositiveButton("Rename", (_, _) => { })!
-            .SetNegativeButton("Cancel", (_, _) => { })!);
-        // Replaces the default click, which would close the dialog even when the name cannot be used.
-        dialog.GetButton((int)DialogButtonType.Positive)!.Click += (_, _) =>
+        MenuDialog dialog = new MenuDialog(this, $"Rename {sheet.Pokemon.Nickname}")
+            .Message($"Up to {Pokemon.NicknameLength} characters. Leave it empty to go back to {sheet.Species}.")
+            .Content(name).Main("Rename").OrCancel();
+        // Stays open when the name cannot be used.
+        dialog.MainClicked = () =>
         {
             string wanted = name.Text!.Trim();
             if (!session.CanEncode(wanted))
@@ -816,6 +855,7 @@ public sealed class MainActivity : Activity
             dialog.Dismiss();
             _tracker?.Refresh();
         };
+        ShowPaused(dialog);
     }
 
     // Save states
@@ -825,15 +865,13 @@ public sealed class MainActivity : Activity
         if (_session is not { } session)
             return;
         var view = new StatesView(this, session);
-        AlertDialog dialog = ShowPaused(new AlertDialog.Builder(this).SetTitle("Save states")!
-            .SetView(view)!.SetPositiveButton("Close", (_, _) => { })!);
+        MenuDialog dialog = ShowPaused(new MenuDialog(this, "Save states").Content(view).Other("Close"));
         view.SaveClicked += (slot, used) =>
         {
             if (!used)
                 Save(slot);
             else
-                ShowPaused(new AlertDialog.Builder(this).SetMessage($"Replace the state in slot {slot}?")!
-                    .SetPositiveButton("Replace", (_, _) => Save(slot))!.SetNegativeButton("Cancel", (_, _) => { })!);
+                ShowPaused(new MenuDialog(this).Message($"Replace the state in slot {slot}?").Main("Replace", () => Save(slot)).OrCancel());
         };
         view.LoadClicked += slot => Attempt(() =>
         {
@@ -859,6 +897,7 @@ public sealed class MainActivity : Activity
             return;
         var items = new List<(string Label, Action Action)>
         {
+            ("Look", ShowLook),
             ("Screen layout", EditLayout),
             ("Controller", ShowController),
             ("Encounter list settings", ShowSettings),
@@ -872,6 +911,12 @@ public sealed class MainActivity : Activity
         };
         if (session.Tracker is not null)
             items.Insert(0, ("Nuzlocke rules", () => ShowRules("Nuzlocke rules")));
+        if (IsDs)
+            items.Insert(items.FindIndex(i => i.Label == "Screen layout"), (_preferences.OneLargeScreen ? "Show both DS screens large" : "Show one large DS screen", () =>
+            {
+                _preferences.OneLargeScreen = !_preferences.OneLargeScreen;
+                ShowGame();
+            }));
         if (session.Latest?.Party.Count > 0)
         {
             if (new BoxScreen(session) is { IsAvailable: true } boxes)
@@ -879,17 +924,14 @@ public sealed class MainActivity : Activity
             items.Insert(0, ("Party", ShowParty));
         }
 
-        ShowPaused(new AlertDialog.Builder(this)
-            .SetTitle(_game!.Name)!
-            .SetAdapter(new MenuAdapter(this, [.. items.Select(i => i.Label)]), (_, e) => items[e.Which].Action())!);
+        ShowPaused(new MenuDialog(this, _game!.Name).Items(items.Select(i => i.Label), picked => items[picked].Action()));
     }
 
     /// <summary>Shows a dialog with the game paused until it, and any opened from it, are closed.</summary>
-    private AlertDialog ShowPaused(AlertDialog.Builder builder)
+    private MenuDialog ShowPaused(MenuDialog dialog)
     {
         GameSession? session = _session;
         session?.Pause();
-        AlertDialog dialog = builder.Create()!;
         _dialogs.Add(dialog);
         dialog.DismissEvent += (_, _) =>
         {
@@ -910,10 +952,7 @@ public sealed class MainActivity : Activity
     private void ShowSettings()
     {
         GameSession session = _session!;
-        var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        int pad = this.Dp(20);
-        content.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
-
+        LinearLayout content = Ui.Column(this);
         var choices = new RadioGroup(this);
         foreach ((EncounterList value, string label) in new[]
         {
@@ -922,36 +961,26 @@ public sealed class MainActivity : Activity
             (EncounterList.Hidden, "Hide, and show only my own encounters"),
         })
         {
-            var choice = new RadioButton(this) { Text = label, Id = (int)value + 1 };
-            choice.SetTextColor(Ui.Text);
-            choices.AddView(choice);
+            choices.AddView(Ui.Tinted(new RadioButton(this) { Text = label, Id = (int)value + 1 }));
         }
         choices.Check((int)_preferences.Encounters + 1);
         content.AddView(choices);
-        var special = new CheckBox(this) { Text = "Include gifts, trades and one-off battles", Checked = _preferences.ShowSpecial };
-        special.SetTextColor(Ui.Text);
+        CheckBox special = Ui.Check(this, "Include gifts, trades and one-off battles", _preferences.ShowSpecial);
         content.AddView(special);
-        var hideGifts = new CheckBox(this)
-        {
-            Text = "Hide which Pokemon gifts, eggs and trades are until I get them",
-            Checked = _preferences.HideGifts,
-            Enabled = special.Checked,
-        };
-        hideGifts.SetTextColor(Ui.Text);
+        CheckBox hideGifts = Ui.Check(this, "Hide which Pokemon gifts, eggs and trades are until I get them", _preferences.HideGifts);
+        hideGifts.Enabled = special.Checked;
         special.CheckedChange += (_, change) => hideGifts.Enabled = change.IsChecked;
         content.AddView(hideGifts);
 
-        var scroll = new ScrollView(this);
-        scroll.AddView(content);
-        ShowPaused(new AlertDialog.Builder(this).SetTitle("Encounter list settings")!.SetView(scroll)!
-            .SetPositiveButton("Save", (_, _) =>
+        ShowPaused(new MenuDialog(this, "Encounter list settings").Content(Ui.Scrolling(content))
+            .Main("Save", () =>
             {
                 _preferences.Encounters = (EncounterList)(choices.CheckedRadioButtonId - 1);
                 _preferences.ShowSpecial = special.Checked;
                 _preferences.HideGifts = hideGifts.Checked;
                 _tracker?.Refresh();
-            })!
-            .SetNegativeButton("Cancel", (_, _) => { })!);
+            })
+            .OrCancel());
     }
 
     /// <summary>Shows the rules for the current run, or the next one if none has started.</summary>
@@ -972,30 +1001,20 @@ public sealed class MainActivity : Activity
         IReadOnlyList<string>? unavailable = null, IReadOnlyList<Boss>? bosses = null, bool canCancel = true)
     {
         var view = new RulesView(this, rules, _preferences, unavailable ?? [], bosses);
-        int pad = this.Dp(16);
-        view.SetPadding(pad, this.Dp(8), pad, this.Dp(8));
         if (about is not null)
             view.AddView(Ui.Label(this, about, 14, Ui.Muted), 0);
-        var scroll = new ScrollView(this);
-        scroll.AddView(view);
-
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).SetTitle(title)!.SetView(scroll)!
-            .SetCancelable(canCancel)!
-            .SetPositiveButton(canCancel ? "Save" : "Start", (_, _) => save(view.Rules))!;
-        if (canCancel)
-            dialog.SetNegativeButton("Cancel", (_, _) => { });
-        ShowPaused(dialog);
+        MenuDialog dialog = new MenuDialog(this, title).Content(Ui.Scrolling(view)).Main(canCancel ? "Save" : "Start", () => save(view.Rules));
+        ShowPaused(canCancel ? dialog.OrCancel() : dialog.Required());
     }
 
-    private void ConfirmRestart() => ShowPaused(new AlertDialog.Builder(this)
-        .SetMessage("Restart the game? Anything since your last in-game save is lost. Your Nuzlocke record is kept.")!
-        .SetPositiveButton("Restart", (_, _) => _session?.Reset())!
-        .SetNegativeButton("Cancel", (_, _) => { })!);
+    private void ConfirmRestart() => ShowPaused(new MenuDialog(this)
+        .Message("Restart the game? Anything since your last in-game save is lost. Your Nuzlocke record is kept.")
+        .Main("Restart", () => _session?.Reset()).OrCancel());
 
     private void ShowLicences()
     {
         using var reader = new StreamReader(Assets!.Open("THIRD_PARTY_NOTICES.md"));
-        ShowPaused(new AlertDialog.Builder(this).SetMessage(reader.ReadToEnd())!.SetPositiveButton("Close", (_, _) => { })!);
+        ShowPaused(new MenuDialog(this, "Licences").Message(reader.ReadToEnd()).Other("Close"));
     }
 
     private void Attempt(Action action)
@@ -1010,8 +1029,7 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void ShowError(string message) =>
-        new AlertDialog.Builder(this).SetMessage(message)!.SetPositiveButton("OK", (_, _) => { })!.Show();
+    private void ShowError(string message) => new MenuDialog(this).Message(message).Main("OK").Show();
 
     private void Toast(string text) => global::Android.Widget.Toast.MakeText(this, text, ToastLength.Short)!.Show();
 }

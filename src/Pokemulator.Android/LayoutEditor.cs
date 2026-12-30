@@ -15,9 +15,7 @@ internal sealed class LayoutEditor : LinearLayout
     {
         Orientation = Orientation.Vertical;
         Clickable = true; // Keeps touches from reaching what is behind.
-        Background = Ui.Rounded(context, Ui.Panel);
-        int pad = context.Dp(12);
-        SetPadding(pad, pad, pad, pad);
+        Ui.Framed(this);
 
         TextView help = Ui.Label(context, "Drag a button or the game's picture to move it, or tap one to change its size. Drag this text to move this panel.", 13, Ui.Muted);
         help.Touch += MovePanel;
@@ -43,7 +41,7 @@ internal sealed class LayoutEditor : LinearLayout
         var buttons = new LinearLayout(context);
         AddButton("Reset", () => { gamepad.ResetLayout(); game.ClearSelection(); ShowValues(); });
         AddButton("Cancel", cancel);
-        AddButton("Save", save).SetTextColor(Ui.Good);
+        AddButton("Save", save, ButtonKind.Main);
         AddView(buttons, Ui.Linear(Ui.Fill, Ui.Wrap));
 
         void ShowValues()
@@ -54,12 +52,8 @@ internal sealed class LayoutEditor : LinearLayout
             opacity.Progress = ToStep(gamepad.Opacity, ButtonLayout.FaintestOpacity, 1);
         }
 
-        Button AddButton(string text, Action clicked)
-        {
-            Button button = Ui.Button(context, text, clicked);
-            buttons.AddView(button, Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
-            return button;
-        }
+        void AddButton(string text, Action clicked, ButtonKind kind = ButtonKind.Slot) =>
+            buttons.AddView(Ui.Button(context, text, clicked, kind), Ui.Linear(0, context.Dp(42), 1, context.Dp(3)));
     }
 
     /// <summary>The panel covers part of what is being arranged, so it can be moved out of the way.</summary>
@@ -75,7 +69,8 @@ internal sealed class LayoutEditor : LinearLayout
     private (TextView Label, SeekBar Bar) AddSlider()
     {
         TextView label = Ui.Label(Context!, "", 13);
-        var bar = new SeekBar(Context) { Max = Steps };
+        var tint = global::Android.Content.Res.ColorStateList.ValueOf(Ui.Accent);
+        var bar = new SeekBar(Context) { Max = Steps, ProgressTintList = tint, ThumbTintList = tint, ProgressBackgroundTintList = tint };
         LinearLayout.LayoutParams layout = Ui.Linear(Ui.Fill, Ui.Wrap);
         layout.TopMargin = Context!.Dp(8);
         AddView(label, layout);

@@ -24,6 +24,7 @@ internal static class Controls
         [(int)Key.A] = InputAction.L, [(int)Key.S] = InputAction.R,
         [(int)Key.Enter] = InputAction.Start, [(int)Key.Back] = InputAction.Select,
         [(int)Key.Tab] = InputAction.Speed, [(int)Key.Escape] = InputAction.Menu,
+        [(int)Key.Q] = InputAction.SwapScreens,
         [(int)Key.F2] = InputAction.Tracker, [(int)Key.F5] = InputAction.States,
 
         [Pad + (int)SDL_GAMEPAD_BUTTON_DPAD_UP] = InputAction.Up, [Pad + (int)SDL_GAMEPAD_BUTTON_DPAD_DOWN] = InputAction.Down,
@@ -35,6 +36,7 @@ internal static class Controls
         [Pad + (int)SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = InputAction.L, [Pad + (int)SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = InputAction.R,
         [Pad + (int)SDL_GAMEPAD_BUTTON_START] = InputAction.Start, [Pad + (int)SDL_GAMEPAD_BUTTON_BACK] = InputAction.Select,
         [LeftTrigger] = InputAction.Menu, [RightTrigger] = InputAction.Speed,
+        [Pad + (int)SDL_GAMEPAD_BUTTON_RIGHT_STICK] = InputAction.SwapScreens,
     });
 
     /// <summary>Whether a key can be given an action. F11 always changes full screen, and Windows keeps its own keys.</summary>

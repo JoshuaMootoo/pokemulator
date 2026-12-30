@@ -5,8 +5,8 @@
     <OutputType>Exe</OutputType>
     <ApplicationId>com.joshuamootoo.pokemulator</ApplicationId>
     <ApplicationTitle>Pokemulator</ApplicationTitle>
-    <ApplicationVersion>18</ApplicationVersion>
-    <ApplicationDisplayVersion>0.16.0</ApplicationDisplayVersion>
+    <ApplicationVersion>19</ApplicationVersion>
+    <ApplicationDisplayVersion>0.17.0</ApplicationDisplayVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
@@ -21,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Pokemulator.Core/Pokemulator.Core.csproj" />
+    <AndroidAsset Include="../Shared/fonts/*.ttf" Link="Assets/fonts/%(Filename)%(Extension)" />
     <AndroidAsset Include="../../THIRD_PARTY_NOTICES.md" Link="Assets/THIRD_PARTY_NOTICES.md" />
   </ItemGroup>
 </Project>

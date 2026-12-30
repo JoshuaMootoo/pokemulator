@@ -1,5 +1,4 @@
 using Android.Content;
-using Android.Graphics;
 using Android.Views;
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Reports;
@@ -14,23 +13,17 @@ internal sealed class SidePanel : LinearLayout
     public SidePanel(Context context, PartyStrip party, Action openTracker) : base(context)
     {
         Orientation = Orientation.Vertical;
-        var summary = new LinearLayout(context) { Orientation = Orientation.Vertical, Background = Ui.Rounded(context, Ui.Panel) };
-        int pad = context.Dp(8);
-        summary.SetPadding(pad, pad / 2, pad, pad / 2);
-        summary.AddView(_area = Line(14, Ui.Text, bold: true));
-        summary.AddView(_encounter = Line(12, Ui.Muted));
-        summary.AddView(_run = Line(12, Ui.Muted));
+        LinearLayout summary = Ui.Framed(Ui.Column(context), 13);
+        summary.AddView(_area = Ui.OneLine(Ui.Label(context, "", 14, title: true)));
+        summary.AddView(_encounter = Ui.OneLine(Ui.Label(context, "", 12)), Ui.Below(context.Dp(3)));
+        summary.AddView(_run = Ui.OneLine(Ui.Label(context, "", 12, Ui.Muted)));
         summary.Click += (_, _) => openTracker();
-        AddView(summary, Ui.Linear(Ui.Fill, Ui.Wrap, 0, context.Dp(4)));
-        AddView(party, Ui.Linear(Ui.Fill, 0, 1));
-
-        TextView Line(float size, Color color, bool bold = false)
-        {
-            TextView line = Ui.Label(context, "", size, color, bold);
-            line.SetSingleLine();
-            line.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
-            return line;
-        }
+        int gap = context.Dp(6);
+        SetPadding(0, gap, gap, gap);
+        AddView(summary, Ui.Linear(Ui.Fill, Ui.Wrap));
+        LayoutParams rest = Ui.Below(gap, 0);
+        rest.Weight = 1;
+        AddView(party, rest);
     }
 
     public override bool DispatchTouchEvent(MotionEvent? e) => Enabled && base.DispatchTouchEvent(e);
@@ -38,15 +31,9 @@ internal sealed class SidePanel : LinearLayout
     public void Show(GameSession session)
     {
         RunStatus status = RunStatus.Read(session);
-        Set(_area, status.Area);
-        Set(_encounter, status.Encounter.Text);
-        Set(_run, status.Run);
+        StatusBar.Set(_area, status.Area);
+        StatusBar.Set(_encounter, status.Encounter.Text);
+        StatusBar.Set(_run, status.Run);
         _encounter.SetTextColor(Ui.ColorOf(status.Encounter.Tone));
-
-        static void Set(TextView view, string text)
-        {
-            if (view.Text != text)
-                view.Text = text;
-        }
     }
 }

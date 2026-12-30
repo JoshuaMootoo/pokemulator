@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Pokemulator.Core.Input;
 
 namespace Pokemulator.Desktop;
@@ -64,8 +63,7 @@ internal sealed class ControlsForm : StackPanel
             var line = new DockPanel();
             DockPanel.SetDock(name, Dock.Left);
             line.Children.AddRange([name, value]);
-            Button row = Ui.ButtonAround(line, () => Change(action == _changing ? null : action));
-            row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            Button row = Ui.ButtonAround(line, () => Change(action == _changing ? null : action), ButtonKind.Row);
             row.Focusable = false; // Otherwise pressing Enter or Space for one would click it as well.
             _rows.Children.Add(row);
         }

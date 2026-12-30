@@ -21,11 +21,13 @@ internal static class ControllerButtons
         [(int)Keycode.ButtonL1] = InputAction.L, [(int)Keycode.ButtonR1] = InputAction.R,
         [(int)Keycode.ButtonStart] = InputAction.Start, [(int)Keycode.ButtonSelect] = InputAction.Select,
         [(int)Keycode.ButtonL2] = InputAction.Menu, [(int)Keycode.ButtonR2] = InputAction.Speed,
+        [(int)Keycode.ButtonThumbr] = InputAction.SwapScreens,
 
         [(int)Keycode.X] = InputAction.A, [(int)Keycode.Z] = InputAction.B,
         [(int)Keycode.D] = InputAction.X, [(int)Keycode.C] = InputAction.Y,
         [(int)Keycode.A] = InputAction.L, [(int)Keycode.S] = InputAction.R,
         [(int)Keycode.Enter] = InputAction.Start, [(int)Keycode.Del] = InputAction.Select,
+        [(int)Keycode.Q] = InputAction.SwapScreens,
     });
 
     /// <summary>Whether a key can be given an action. The phone's own buttons keep their jobs.</summary>

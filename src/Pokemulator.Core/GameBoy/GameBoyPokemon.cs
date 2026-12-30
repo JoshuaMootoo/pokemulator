@@ -18,6 +18,15 @@ internal sealed record GameBoyPokemon : Pokemon
     public override string Key => $"{Dvs:X4}-{OriginalTrainerId:X4}-{EvolutionLine}";
 
     public override bool IsShiny => CanBeShiny && (Dvs & 0x2FFF) == 0x2AAA;
+
+    protected override int Form
+    {
+        get
+        {
+            const int unown = 201;
+            return CanBeShiny && Species == unown ? ((Dvs >> 13 & 3) << 6 | (Dvs >> 9 & 3) << 4 | (Dvs >> 5 & 3) << 2 | Dvs >> 1 & 3) / 10 : 0;
+        }
+    }
 }
 
 /// <summary>Where each generation keeps things inside the block of data for one Pokemon.</summary>

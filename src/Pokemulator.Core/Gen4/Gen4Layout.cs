@@ -88,6 +88,9 @@ internal sealed record Gen4Layout
     public required uint FieldSystem { get; init; }
     public required uint BattleApplication { get; init; }
 
+    /// <summary>Says which colours each icon uses.</summary>
+    public required uint IconPalettes { get; init; }
+
     public required uint MapHeaders { get; init; }
     public required int MapCount { get; init; }
 
@@ -192,6 +195,7 @@ internal sealed record Gen4Layout
         SaveData = 0x021C0794,
         FieldSystem = 0x021C07DC,
         BattleApplication = 0x020EA358,
+        IconPalettes = 0x020F0780,
         MapHeaders = 0x020E601C,
         MapCount = 593,
         SaveBody = 0x14,
@@ -289,6 +293,7 @@ internal sealed record Gen4Layout
         SaveData = 0x021C59C8,
         FieldSystem = 0x021C5A08,
         BattleApplication = 0x020F2D94,
+        IconPalettes = 0x020F8074,
         MapHeaders = 0x020EEDBC,
         MapCount = 559,
         SaveBody = 0x214,
@@ -367,6 +372,7 @@ internal sealed record Gen4Layout
         SaveData = 0x021D2228,
         FieldSystem = 0x021D4158,
         BattleApplication = 0x020FA484,
+        IconPalettes = 0x020FFC10,
         MapHeaders = 0x020F6BE0,
         MapCount = 540,
         SaveBody = 0x10,

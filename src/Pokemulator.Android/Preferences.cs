@@ -1,6 +1,7 @@
 using Android.Content;
 using Pokemulator.Core.Input;
 using Pokemulator.Core.Library;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 
@@ -29,6 +30,20 @@ internal sealed class Preferences(Context context)
     {
         get => _store.GetBoolean("hideGifts", false);
         set => _store.Edit()!.PutBoolean("hideGifts", value)!.Apply();
+    }
+
+    /// <summary>The theme, brightness and style of the menus.</summary>
+    public LookChoice Look
+    {
+        get => LookChoice.Parse(_store.GetString(LookKey, null));
+        set => _store.Edit()!.PutString(LookKey, value.ToString())!.Apply();
+    }
+
+    /// <summary>Whether a DS game has one large screen, with the other small beside the buttons.</summary>
+    public bool OneLargeScreen
+    {
+        get => _store.GetBoolean(OneLargeKey, true);
+        set => _store.Edit()!.PutBoolean(OneLargeKey, value)!.Apply();
     }
 
     /// <summary>How the first screen lists the games.</summary>
@@ -82,6 +97,8 @@ internal sealed class Preferences(Context context)
             ["encounters"] = Encounters.ToString(),
             ["special"] = ShowSpecial.ToString(),
             ["hideGifts"] = HideGifts.ToString(),
+            [LookKey] = Look.ToString(),
+            [OneLargeKey] = OneLargeScreen.ToString(),
             [OrderKey] = Order.ToString(),
             [RulesKey] = DefaultRules.ToText(),
             [PresetsKey] = RulePreset.ToText(Presets),
@@ -104,6 +121,10 @@ internal sealed class Preferences(Context context)
             ShowSpecial = special;
         if (bool.TryParse(settings.GetValueOrDefault("hideGifts"), out bool hideGifts))
             HideGifts = hideGifts;
+        if (settings.GetValueOrDefault(LookKey) is { } look)
+            Look = LookChoice.Parse(look);
+        if (bool.TryParse(settings.GetValueOrDefault(OneLargeKey), out bool oneLarge))
+            OneLargeScreen = oneLarge;
         if (Enum.TryParse(settings.GetValueOrDefault(OrderKey), out GameOrder order) && Enum.IsDefined(order))
             Order = order;
         if (settings.GetValueOrDefault(RulesKey) is { } rules)
@@ -119,7 +140,7 @@ internal sealed class Preferences(Context context)
         edit.Apply();
     }
 
-    private const string OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets";
+    private const string OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets", LookKey = "look", OneLargeKey = "oneLargeScreen";
 
     private static readonly string[] TextKeys =
     [

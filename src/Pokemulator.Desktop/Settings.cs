@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Pokemulator.Core.Input;
 using Pokemulator.Core.Library;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 using Pokemulator.Core.Tracking;
 
@@ -11,10 +12,10 @@ namespace Pokemulator.Desktop;
 internal sealed class Settings
 {
     // These are shared with the phone app, whose settings are otherwise its own.
-    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts", OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets";
+    private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts", OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets", LookKey = "look", OneLargeKey = "oneLargeScreen";
     private const string ControlsKey = "pcControls", MutedKey = "pcMuted", TrackerKey = "pcTracker", WindowKey = "pcWindow";
 
-    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, OrderKey, RulesKey, PresetsKey, ControlsKey, MutedKey, TrackerKey];
+    private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, OrderKey, RulesKey, PresetsKey, LookKey, OneLargeKey, ControlsKey, MutedKey, TrackerKey];
 
     private readonly string _path;
     private readonly Dictionary<string, string> _values;
@@ -43,6 +44,12 @@ internal sealed class Settings
 
     /// <summary>Whether the encounter list keeps what a gift, egg or trade gives secret until the player has it.</summary>
     public bool HideGifts { get => GetBool(HideGiftsKey, false); set => Set(HideGiftsKey, value.ToString()); }
+
+    /// <summary>The theme, brightness and style of the menus.</summary>
+    public LookChoice Look { get => LookChoice.Parse(_values.GetValueOrDefault(LookKey)); set => Set(LookKey, value.ToString()); }
+
+    /// <summary>Whether a DS game has one large screen, with the other small beside it.</summary>
+    public bool OneLargeScreen { get => GetBool(OneLargeKey, true); set => Set(OneLargeKey, value.ToString()); }
 
     /// <summary>How the first screen lists the games.</summary>
     public GameOrder Order

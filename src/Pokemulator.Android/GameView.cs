@@ -9,7 +9,8 @@ using Pokemulator.Core.Input;
 namespace Pokemulator.Android;
 
 /// <summary>
-/// Shows the game picture, or a DS game's two screens, of which the lower one can be touched. It lies behind everything else
+/// Shows the game picture, or a DS game's two screens, of which the lower one can be touched. With one large, the other is
+/// small and beside the buttons, and tapping it swaps them. It lies behind everything else
 /// and is as big as all of it, so that the player can put the picture anywhere.
 /// </summary>
 internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
@@ -18,12 +19,15 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     private readonly int _gameHeight;
     private readonly Bitmap _bitmap;
     private readonly Paint _paint = new() { FilterBitmap = false };
-    private readonly Paint _outline = new() { Color = Ui.Good };
+    private readonly Paint _outline = new() { Color = Ui.Accent };
     private readonly Lock _gate = new();
     private readonly List<Rect> _screens = [];
-    private readonly bool _hasTouchScreen;
+    private readonly bool _hasTouchScreen, _oneLarge;
     private readonly ButtonLayout _layout;
-    private readonly Color _background;
+    private readonly Paint _page;
+    private readonly PixelDrawable _swapMark;
+    private readonly Paint _swapBadge = new(PaintFlags.AntiAlias);
+    private bool _isSwapped;
     private IReadOnlyList<Area> _places = [];
     private bool _editing;
     private int? _selected;
@@ -33,11 +37,16 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     private bool _ready;
 
     /// <param name="layout">Holds the player's own places for the picture, next to those of the buttons.</param>
-    public GameView(Context context, int gameWidth, int gameHeight, bool hasTouchScreen, ButtonLayout layout, Color background) : base(context)
+    /// <param name="oneLarge">Whether only one of a DS game's screens is large.</param>
+    /// <param name="page">Paints what is behind the picture.</param>
+    public GameView(Context context, int gameWidth, int gameHeight, bool hasTouchScreen, bool oneLarge, ButtonLayout layout, Paint page) : base(context)
     {
         _hasTouchScreen = hasTouchScreen;
+        _oneLarge = oneLarge && hasTouchScreen;
         _layout = layout;
-        _background = background;
+        _page = page;
+        _swapBadge.Color = Ui.Shade(Ui.Look.Slot);
+        _swapMark = new PixelDrawable(Core.Look.PixelArt.Swap, _ => Ui.Shade(Ui.Look.OnSlot), context.Dp(18));
         _gameWidth = gameWidth;
         _gameHeight = gameHeight;
         _bitmap = Bitmap.CreateBitmap(gameWidth, gameHeight, Bitmap.Config.Argb8888!);
@@ -51,6 +60,21 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
 
     /// <summary>Raised while editing when a screen is touched, or an empty place.</summary>
     public event Action? SelectionChanged;
+
+    /// <summary>Whether the DS's lower screen is the large one.</summary>
+    public bool IsSwapped
+    {
+        get => _isSwapped;
+        set
+        {
+            MovePen(null);
+            lock (_gate)
+            {
+                _isSwapped = value;
+                Present();
+            }
+        }
+    }
 
     /// <summary>While on, the picture is dragged instead of played.</summary>
     public bool Editing
@@ -67,6 +91,8 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     {
         null => null,
         _ when !_hasTouchScreen => "the game",
+        0 when _oneLarge => "the large screen",
+        _ when _oneLarge => "the small screen",
         0 => "the top screen",
         _ => "the touch screen",
     };
@@ -153,9 +179,8 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         ScreenPoint? pen = null;
         lock (_gate)
         {
-            if (point is not null && _screens.Count > 1)
+            if (point is not null && TouchScreen is { } lower)
             {
-                Rect lower = _screens[1];
                 int screenHeight = _gameHeight / 2;
                 pen = new ScreenPoint(
                     Math.Clamp((int)((point.X - lower.Left) * _gameWidth / lower.Width()), 0, _gameWidth - 1),
@@ -169,8 +194,18 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
     public bool IsOnTouchScreen(PointF point)
     {
         lock (_gate)
-            return _screens.Count > 1 && _screens[1].Contains((int)point.X, (int)point.Y);
+            return TouchScreen is { } lower && lower.Contains((int)point.X, (int)point.Y);
     }
+
+    /// <summary>Whether a point in this view is on the small screen, which swaps the two.</summary>
+    public bool IsOnSwap(PointF point)
+    {
+        lock (_gate)
+            return _oneLarge && _screens.Count > 1 && _screens[1].Contains((int)point.X, (int)point.Y);
+    }
+
+    /// <summary>Where the lower screen is, or null when it is too small to touch.</summary>
+    private Rect? TouchScreen => _screens.Count < 2 ? null : !_oneLarge ? _screens[1] : _isSwapped ? _screens[0] : null;
 
     public override bool OnTouchEvent(MotionEvent? e)
     {
@@ -186,6 +221,9 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         var point = new PointF(e.GetX(), e.GetY());
         switch (e.ActionMasked)
         {
+            case MotionEventActions.Down when IsOnSwap(point):
+                IsSwapped = !IsSwapped;
+                return false;
             case MotionEventActions.Down when !IsOnTouchScreen(point):
                 return false;
             case MotionEventActions.Up or MotionEventActions.Cancel:
@@ -224,7 +262,7 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         Refresh();
     }
 
-    private static string NameOf(int screen) => screen == 0 ? "Screen" : "TouchScreen";
+    private string NameOf(int screen) => _oneLarge ? screen == 0 ? "Large" : "Small" : screen == 0 ? "Screen" : "TouchScreen";
 
     private void PlaceScreens()
     {
@@ -250,10 +288,15 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
             return;
         try
         {
-            canvas.DrawColor(_background);
+            canvas.DrawPaint(_page);
             int screenHeight = _gameHeight / Math.Max(1, _screens.Count);
             for (int i = 0; i < _screens.Count; i++)
-                canvas.DrawBitmap(_bitmap, new Rect(0, i * screenHeight, _gameWidth, (i + 1) * screenHeight), _screens[i], _paint);
+            {
+                int half = _oneLarge && _isSwapped ? 1 - i : i;
+                canvas.DrawBitmap(_bitmap, new Rect(0, half * screenHeight, _gameWidth, (half + 1) * screenHeight), _screens[i], _paint);
+            }
+            if (_oneLarge && _screens.Count > 1)
+                DrawSwapMark(canvas, _screens[1]);
             if (_selected is { } selected && selected < _screens.Count)
                 canvas.DrawRect(_screens[selected], _outline);
         }
@@ -261,6 +304,15 @@ internal sealed class GameView : SurfaceView, ISurfaceHolderCallback
         {
             Holder.UnlockCanvasAndPost(canvas);
         }
+    }
+
+    private void DrawSwapMark(Canvas canvas, Rect small)
+    {
+        int size = Context!.Dp(26);
+        var corner = new Rect(small.Right - size, small.Bottom - size, small.Right, small.Bottom);
+        canvas.DrawRect(corner, _swapBadge);
+        _swapMark.Bounds = corner;
+        _swapMark.Draw(canvas);
     }
 
     private ByteBuffer Wrap(nint address)

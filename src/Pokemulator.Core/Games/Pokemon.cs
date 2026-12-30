@@ -1,3 +1,5 @@
+using Pokemulator.Core.Sprites;
+
 namespace Pokemulator.Core.Games;
 
 /// <summary>What every generation knows about a Pokemon.</summary>
@@ -16,4 +18,10 @@ public abstract record Pokemon
     public int Hp { get; init; }
     public int MaxHp { get; init; }
     public abstract bool IsShiny { get; }
+
+    /// <summary>For Unown, which letter, with A as zero.</summary>
+    protected virtual int Form => 0;
+
+    /// <summary>Which picture shows it.</summary>
+    public SpriteKey Sprite => new(Species, Form, IsShiny, IsEgg);
 }

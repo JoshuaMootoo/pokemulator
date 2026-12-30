@@ -1,5 +1,6 @@
 using Pokemulator.Core.Emulation;
 using Pokemulator.Core.Games;
+using Pokemulator.Core.Sprites;
 
 namespace Pokemulator.Core.Reports;
 
@@ -19,7 +20,7 @@ public sealed class BoxScreen
     }
 
     /// <summary>One Pokemon, in the party or a box.</summary>
-    public sealed record Entry(string Key, string Name, int Level, bool IsDead, bool IsEgg, bool InParty)
+    public sealed record Entry(string Key, string Name, int Level, bool IsDead, bool IsEgg, bool InParty, SpriteKey Sprite)
     {
         public string Text => IsEgg ? Name : $"{Name}  ·  {(IsDead ? "dead" : $"level {Level}")}";
     }
@@ -57,12 +58,12 @@ public sealed class BoxScreen
     {
         _boxes = _session.ReadStorage();
         Selected = Math.Clamp(Selected, 0, Math.Max(0, _boxes.Count - 1));
-        Party = [.. PartyMember.ReadAll(_session).Select(p => new Entry(p.Key, p.Name, p.Level, p.IsDead, p.IsEgg, InParty: true))];
+        Party = [.. PartyMember.ReadAll(_session).Select(p => new Entry(p.Key, p.Name, p.Level, p.IsDead, p.IsEgg, InParty: true, p.Sprite))];
         List<Entry> boxed = [];
         if (IsAvailable)
         {
             _session.Synchronized(() => boxed.AddRange(_boxes[Selected].Slots.OfType<Pokemon>().Select(p =>
-                new Entry(p.Key, p.IsEgg ? "Egg" : p.Nickname, p.Level, _session.Tracker?.Run?.Find(p.Key)?.IsDead ?? false, p.IsEgg, InParty: false))));
+                new Entry(p.Key, p.IsEgg ? "Egg" : p.Nickname, p.Level, _session.Tracker?.Run?.Find(p.Key)?.IsDead ?? false, p.IsEgg, InParty: false, p.Sprite))));
         }
         Boxed = boxed;
     }

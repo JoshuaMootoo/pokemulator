@@ -17,19 +17,16 @@ internal sealed class ControllerView : ScrollView
     public ControllerView(Context context, ControllerBindings bindings, bool hideButtons) : base(context)
     {
         Bindings = bindings;
-        var content = new LinearLayout(context) { Orientation = Orientation.Vertical };
-        int pad = context.Dp(16);
-        content.SetPadding(pad, context.Dp(8), pad, context.Dp(8));
+        LinearLayout content = Ui.Column(context);
         AddView(content);
 
         string? name = ControllerButtons.ConnectedName();
         content.AddView(Ui.Label(context, name is null ? "No controller connected. Pair one in your phone's Bluetooth settings, or plug it in."
             : $"Connected: {name}", 13, name is null ? Ui.Muted : Ui.Good));
-        _hide = new CheckBox(context) { Text = "Hide the on-screen buttons while I use a controller", Checked = hideButtons };
-        _hide.SetTextColor(Ui.Text);
+        _hide = Ui.Check(context, "Hide the on-screen buttons while I use a controller", hideButtons);
         content.AddView(_hide);
-        content.AddView(Ui.Label(context, "Tap one to change it", 14, Ui.Good, bold: true), Ui.Linear(Ui.Wrap, Ui.Wrap, 0, context.Dp(6)));
-        _rows = new LinearLayout(context) { Orientation = Orientation.Vertical };
+        content.AddView(Ui.Heading(context, "Tap one to change it"), Ui.Linear(Ui.Wrap, Ui.Wrap, 0, context.Dp(6)));
+        _rows = Ui.Column(context);
         content.AddView(_rows);
         content.AddView(Ui.Button(context, "Reset all", () => { Bindings = ControllerButtons.Defaults; Refresh(); }),
             Ui.Linear(Ui.Fill, context.Dp(40), 0, context.Dp(6)));
@@ -46,7 +43,7 @@ internal sealed class ControllerView : ScrollView
         foreach (InputAction action in Enum.GetValues<InputAction>())
         {
             string buttons = string.Join(", ", Bindings.CodesFor(action).Select(ControllerButtons.NameOf));
-            Button row = Ui.Button(Context!, $"{action.Describe()}:  {(buttons.Length == 0 ? "not set" : buttons)}", () => Change(action));
+            Button row = Ui.Button(Context!, $"{action.Describe()}:  {(buttons.Length == 0 ? "not set" : buttons)}", () => Change(action), ButtonKind.Row);
             row.Gravity = GravityFlags.CenterVertical | GravityFlags.Start;
             _rows.AddView(row, Ui.Linear(Ui.Fill, Context!.Dp(42), 0, Context!.Dp(2)));
         }
@@ -80,9 +77,7 @@ internal sealed class ControllerView : ScrollView
         {
             _chosen = chosen;
             RequestWindowFeature((int)WindowFeatures.NoTitle);
-            var content = new LinearLayout(context) { Orientation = Orientation.Vertical, Background = Ui.Rounded(context, Ui.Panel) };
-            int pad = context.Dp(20);
-            content.SetPadding(pad, pad, pad, pad);
+            LinearLayout content = Ui.Framed(Ui.Column(context), 18);
             content.AddView(Ui.Label(context, $"Press a controller button for: {action.Describe()}", 16));
             var buttons = new LinearLayout(context);
             buttons.AddView(Ui.Button(context, "Leave unset", () => Choose(null)), Ui.Linear(0, context.Dp(40), 1, context.Dp(3)));
