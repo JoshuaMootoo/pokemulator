@@ -52,6 +52,9 @@ public sealed record NuzlockeRules
     /// <summary>No gifts, trades or eggs after the starter. Recorded when broken.</summary>
     public bool NoGifts { get; set; }
 
+    /// <summary>No two living Pokemon in the party share a first type. Recorded when broken.</summary>
+    public bool UniqueTypes { get; set; }
+
     /// <summary>Pokemon stop gaining experience at the next boss's top level.</summary>
     public bool LevelCap { get; set; }
 

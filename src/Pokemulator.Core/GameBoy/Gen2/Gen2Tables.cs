@@ -34,6 +34,7 @@ internal sealed class Gen2Tables
         {
             Title = layout.Title,
             RegionName = "Johto",
+            ReadFirstType = species => TypeName(memory.ReadU8(BaseStatsOf(species) + 7)),
             BadgeCount = JohtoGyms.Length + KantoGyms.Length,
             Encounters = LoadEncounters(),
             BossesByDifficulty = [LoadBosses()],

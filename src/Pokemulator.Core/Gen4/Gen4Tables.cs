@@ -39,6 +39,7 @@ internal sealed class Gen4Tables
         {
             Title = layout.Title,
             RegionName = layout.RegionName,
+            ReadFirstType = species => Gen4Sheet.FirstTypeOf(this, species),
             BadgeCount = layout.Gyms.Count + (layout.SecondRegion?.Gyms.Count ?? 0),
             Encounters = Gen4Encounters.Load(rom, layout, program, AreaOf, WildEncountersOf, ScriptsOf, IsOutdoors),
             BossesByDifficulty = [ReadBosses(rom, layout, Names(layout.Files.TrainerNames))],

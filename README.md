@@ -49,6 +49,7 @@ beside a game does the same without opening it, and the cog at the top sets the 
 | No items in battle | Everything except Poke Balls is refused, or only healing, or only X items, in every battle or just against trainers |
 | Set mode | The game's battle style option is kept on Set |
 | Nickname everything, no gifts | Recorded as rule breaks, not blocked |
+| No two party Pokemon with the same first type | Recorded when a battle starts, not blocked. Dead Pokemon, eggs and the PC do not count. Types are read from your ROM, so Pidgey is Normal and randomised types work |
 
 The first three can also just warn you: the app then records a break instead of preventing it. You can save a set of rules as a
 preset to use again, and write down rules of your own that the app cannot check. They are shown in the tracker's history.

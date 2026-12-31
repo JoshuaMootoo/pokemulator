@@ -48,6 +48,12 @@ public sealed class GameData
     public string SpeciesName(int species) =>
         (uint)species < _species.Length ? _species[species] : $"Unknown ({species})";
 
+    /// <summary>Gives the name of a species' first type.</summary>
+    public required Func<int, string> ReadFirstType { get; init; }
+
+    /// <summary>The first of a species' types, or its only one. Read from the ROM, as randomisers can change it.</summary>
+    public string FirstTypeOf(int species) => ReadFirstType(species);
+
     public string AreaName(int area) =>
         area == Roaming ? $"Roaming {RegionName}"
         : HasArea(area) ? _areas[area] : $"Area {area}";

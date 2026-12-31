@@ -224,6 +224,9 @@ internal static class SheetReader
     private static string MoveName(IGameMemory memory, GameLayout layout, int move) =>
         Name(memory, layout.MoveNames, move, layout.Family.Sizes.Moves, Tables.MoveNameLength, Tables.MoveNameLength);
 
+    public static string FirstTypeOf(IGameMemory memory, GameLayout layout, int species) =>
+        TypeName(memory, layout, memory.ReadU8(layout.SpeciesInfo + (uint)(species * Tables.SpeciesInfoSize) + 6));
+
     private static string TypeName(IGameMemory memory, GameLayout layout, int type) =>
         Name(memory, layout.TypeNames, type, layout.Family.Sizes.Types, Tables.TypeNameLength, Tables.TypeNameLength) switch
         {

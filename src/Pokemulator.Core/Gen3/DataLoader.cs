@@ -12,6 +12,7 @@ internal static class DataLoader
         {
             Title = layout.Title,
             RegionName = layout.Family.RegionName,
+            ReadFirstType = species => SheetReader.FirstTypeOf(memory, layout, species),
             BossesByDifficulty = LevelCaps.Load(memory, layout),
             Encounters = EncounterGuide.Load(memory, layout),
         };
