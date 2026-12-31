@@ -53,6 +53,9 @@ internal sealed record Gen5Layout
 
     /// <summary>In the description of a battle: whether there is room for another Pokemon, among other things.</summary>
     public required uint BattleFlags { get; init; }
+
+    /// <summary>How long a message in battle can be. Nothing else that the battle's main part has is this long.</summary>
+    public required int BattleTextRoom { get; init; }
     public required uint EventFlags { get; init; }
 
     /// <summary>Where the item used last in battle is, among what the game remembers of the bag.</summary>
@@ -146,6 +149,7 @@ internal sealed record Gen5Layout
         BattleBagOverlay = 197,
         LastItem = 0x28,
         BattleFlags = 0x82,
+        BattleTextRoom = 512,
         EventFlags = 0x27C,
         AreaMask = 0xFF,
         Files = new(Species: 70, Areas: 89, Moves: 203, MoveDescriptions: 202, Items: 54, Abilities: 182, AbilityDescriptions: 183,
@@ -248,6 +252,7 @@ internal sealed record Gen5Layout
         BattleBagOverlay = 286,
         LastItem = 0x2E,
         BattleFlags = 0x9C,
+        BattleTextRoom = 768,
         EventFlags = 0x35E,
         DifficultyPart = 0x45,
         AreaMask = 0x3FF,
