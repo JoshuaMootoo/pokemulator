@@ -52,7 +52,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
     private static TrackerReport Describe(NuzlockeRun run, NuzlockeTracker tracker, GameSnapshot? game, GameData data,
         TrackerTab tab, EncounterList list, bool showSpecial, bool hideGifts)
     {
-        string summary = $"{(run.HasFailed ? "Run over" : run.PlayerName)}  ·  {run.Badges} {(run.Badges == 1 ? "badge" : "badges")}  ·  {run.DeathCount} dead";
+        string summary = $"Run {run.Number}  ·  {(run.HasFailed ? "Over" : run.IsCompleted ? "Complete" : run.PlayerName)}  ·  {run.DescribeProgress()}";
         if (game is not null && tracker.CurrentCap(game) is { } cap)
             summary += $"\nLevel cap {cap.TopLevel}, set by {cap.Name}";
 
@@ -72,9 +72,9 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
 
     private static Tone ToneOf(RunEventKind kind) => kind switch
     {
-        RunEventKind.Died or RunEventKind.RunFailed or RunEventKind.RuleBroken => Tone.Bad,
-        RunEventKind.Missed or RunEventKind.EncounterSkipped or RunEventKind.RulesChanged => Tone.Warning,
-        RunEventKind.Caught or RunEventKind.BadgeEarned => Tone.Good,
+        RunEventKind.Died or RunEventKind.RunFailed or RunEventKind.WhitedOut or RunEventKind.RuleBroken => Tone.Bad,
+        RunEventKind.Missed or RunEventKind.EncounterSkipped or RunEventKind.RulesChanged or RunEventKind.RunContinued => Tone.Warning,
+        RunEventKind.Caught or RunEventKind.BadgeEarned or RunEventKind.RunCompleted => Tone.Good,
         _ => Tone.Normal,
     };
 

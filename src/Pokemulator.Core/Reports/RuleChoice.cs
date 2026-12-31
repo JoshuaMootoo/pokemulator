@@ -22,6 +22,8 @@ public sealed record RuleChoice(string Label, IReadOnlyList<string> Options, Fun
         ("Fainting",
         [
             Watched("Fainted Pokemon stay fainted", WatchedRules.DeadStayDead, r => r.DeadStayDead, (r, on) => r with { DeadStayDead = on }),
+            new("When you white out", ["New run", "Only count it", "Off"],
+                r => (int)r.Whiteouts, (r, i) => r with { Whiteouts = (WhiteoutRule)i }, _ => true),
         ]),
         ("Catching",
         [
@@ -49,6 +51,7 @@ public sealed record RuleChoice(string Label, IReadOnlyList<string> Options, Fun
         ("Warnings only",
         [
             Tick("Nickname everything", r => r.Nicknames, (r, on) => r with { Nicknames = on }),
+            Tick("No two party Pokemon with the same first type", r => r.UniqueTypes, (r, on) => r with { UniqueTypes = on }),
             Tick("No gifts, trades or eggs after your starter", r => r.NoGifts, (r, on) => r with { NoGifts = on }),
         ]),
         ("Save states",

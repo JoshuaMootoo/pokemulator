@@ -30,6 +30,7 @@ internal sealed class Gen1Tables
         {
             Title = layout.Title,
             RegionName = "Kanto",
+            ReadFirstType = species => TypeName(memory.ReadU8(BaseStatsOf(species) + 6)),
             Encounters = LoadEncounters(),
             BossesByDifficulty = [LoadBosses()],
         };

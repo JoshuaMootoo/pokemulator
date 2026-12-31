@@ -39,4 +39,16 @@ internal static class DemoGame
             .EndBattle(850, BattleOutcome.Won)
             .SetBadges(900, 1);
     }
+
+    /// <summary>The same playthrough, which then ends in a whiteout.</summary>
+    public static FakeRom CreateWhiteout()
+    {
+        FakeRom rom = Create(randomised: false);
+        return rom
+            .StartBattle(1000, BattleTypes.Trainer, PokemonBytes.Make(4004, 5, Zigzagoon, "ZIGZAGOON"))
+            .SetHp(1050, 0, 0)
+            .SetHp(1050, 1, 0)
+            .EndBattle(1100, BattleOutcome.Lost)
+            .SetHp(1160, 0, 20);
+    }
 }

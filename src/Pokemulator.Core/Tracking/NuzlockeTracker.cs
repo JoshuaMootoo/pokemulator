@@ -13,6 +13,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     private const int SamplesBeforeStarting = 15;
     private const int SamplesBeforeReceiving = 15;
     private const int SamplesBeforeDeath = 2;
+    private const int SamplesBeforeWhiteout = 4;
+    private const int SamplesBeforeCompleting = 15;
     private const int SamplesBetweenBoxes = 60; // Five seconds.
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -21,7 +23,9 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     private readonly HashSet<string> _nearlyFaintedWalking = [];
     private readonly List<Death> _unexplained = [];
     private readonly HashSet<string> _missing = [];
-    private int _startSamples, _samplesSinceBoxes;
+    private string? _sharedTypes;
+    private int _startSamples, _samplesSinceBoxes, _whiteoutSamples, _completedSamples;
+    private bool _whiteoutIsKnown;
     private uint _candidateTrainer;
     private Battle? _battle;
     private Battle? _lastBattle;
@@ -44,13 +48,26 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         if (!IsExhibition(game))
         {
             TrackDeaths(game);
+            TrackWhiteouts(game);
             if (game.InOverworld)
                 TrackParty(game);
             if (game.PlayerIsFree)
                 TrackWhoIsAway(game, readBoxes);
         }
         TrackBadges(game);
+        TrackCompletion(game);
         SaveIfChanged();
+    }
+
+    /// <summary>Lets a run that a whiteout ended go on after all.</summary>
+    public void KeepPlaying()
+    {
+        // The game may have only just opened, and not have been read yet.
+        if ((Run ?? store.Latest) is not { HasFailed: true } run)
+            return;
+        run.HasFailed = false;
+        run.Events.Add(new RunEvent(_clock.GetUtcNow(), RunEventKind.RunContinued, "Carried on after whiting out."));
+        store.Save(run);
     }
 
     /// <summary>Records or undoes a death by hand.</summary>
@@ -125,6 +142,8 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         _changed = true;
         if (!settingUp)
             Log(RunEventKind.RulesChanged, RulesChangedText);
+        if (rules.Whiteouts != WhiteoutRule.EndsRun)
+            KeepPlaying();
         SaveIfChanged();
     }
 
@@ -173,6 +192,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             // Rules are the player's current choice, and having seen a place cannot be undone.
             then.Rules = now.Rules;
+            then.Number = now.Number;
             then.VisitedAreas = [.. then.VisitedAreas.Union(now.VisitedAreas)];
             Run = then;
             Log(RunEventKind.StateLoaded, $"Loaded the save state from {made}. This record went back with it.");
@@ -208,6 +228,11 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         {
             ResetWorkingState();
             Run = saved;
+            if (saved.Number == 0)
+            {
+                saved.Number = store.All.First(r => r.TrainerId == saved.TrainerId).Number;
+                _changed = true;
+            }
             // Records from before visits were kept can still tell some of where the player has been.
             if (saved.VisitedAreas.Count == 0)
                 saved.VisitedAreas.AddRange(saved.Encounters.Select(e => e.Area).Concat(saved.Pokemon.Select(p => p.Area)).Distinct());
@@ -223,6 +248,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         ResetWorkingState();
         Run = new NuzlockeRun
         {
+            Number = store.NextNumber,
             TrainerId = game.TrainerId,
             PlayerName = game.PlayerName,
             StartedAt = _clock.GetUtcNow(),
@@ -252,6 +278,10 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         _startSamples = 0;
         _missing.Clear();
         _samplesSinceBoxes = 0;
+        _sharedTypes = null;
+        _whiteoutSamples = 0;
+        _completedSamples = 0;
+        _whiteoutIsKnown = true; // The app may have closed right after one. Someone has to be seen standing first.
     }
 
     private void TrackBattle(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
@@ -262,7 +292,10 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             {
                 _battle = new Battle(game.BattleTypes, game.Area, new BattleLog(game.BattleText));
                 if (!IsExhibition(game))
+                {
                     CheckForDeadPartyMembers(game);
+                    CheckForSharedTypes(game);
+                }
             }
             if (_battle.IsWild && _battle.Wild is null && game.Enemy is { } enemy)
                 StartWildEncounter(_battle, enemy, game);
@@ -302,13 +335,53 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
                 CountInstead(finished, other);
             FinishWildEncounter(finished, game);
         }
-        if (game.BattleOutcome == BattleOutcome.Lost
-            && (finished.Types & (BattleTypes.Exhibition | BattleTypes.FirstBattle)) == 0
-            && !game.PartyIsBorrowed && !Run!.HasFailed)
+        if (game.BattleOutcome != BattleOutcome.Lost)
+            return;
+        _whiteoutIsKnown = true; // The party can still be at 0 HP for a while.
+        if ((finished.Types & (BattleTypes.Exhibition | BattleTypes.FirstBattle)) == 0 && !game.PartyIsBorrowed)
+            WhiteOut(finished.Area);
+    }
+
+    /// <summary>Notices the last one standing falling to poison, which happens outside battle.</summary>
+    private void TrackWhiteouts(GameSnapshot game)
+    {
+        if (game.InBattle)
+            return;
+        if (!game.Party.Any(p => !p.IsEgg) || game.Party.Any(p => !p.IsEgg && (p.Hp > 0 || p.MaxHp == 0)))
         {
-            Run.HasFailed = true;
-            Log(RunEventKind.RunFailed, $"Whited out at {data.AreaName(finished.Area)}. The run is over.");
+            _whiteoutIsKnown = false;
+            _whiteoutSamples = 0;
+            return;
         }
+        if (_whiteoutIsKnown || ++_whiteoutSamples < SamplesBeforeWhiteout)
+            return;
+        _whiteoutIsKnown = true;
+        WhiteOut(game.Area);
+    }
+
+    private void WhiteOut(int area)
+    {
+        // Nothing after the Champion can undo a win.
+        if (Run is not { HasFailed: false, IsCompleted: false } run || run.Rules.Whiteouts == WhiteoutRule.Ignored)
+            return;
+        run.Whiteouts++;
+        run.HasFailed = run.Rules.Whiteouts == WhiteoutRule.EndsRun;
+        if (run.HasFailed)
+            Log(RunEventKind.RunFailed, $"Whited out at {data.AreaName(area)}. The run is over.");
+        else
+            Log(RunEventKind.WhitedOut, $"Whited out at {data.AreaName(area)}, {run.Whiteouts} {(run.Whiteouts == 1 ? "time" : "times")} so far.");
+    }
+
+    private void TrackCompletion(GameSnapshot game)
+    {
+        // What follows the League, such as Kanto's gyms after Johto's, comes after these in the list of bosses.
+        const int gyms = 8, lastOfLeague = 9;
+        bool isChampion = game.Badges >= gyms && game.NextBoss is null or > lastOfLeague;
+        _completedSamples = isChampion && !Run!.IsCompleted && !Run.HasFailed ? _completedSamples + 1 : 0;
+        if (_completedSamples < SamplesBeforeCompleting)
+            return;
+        Run!.IsCompleted = true;
+        Log(RunEventKind.RunCompleted, "Beat the Champion. The run is complete!");
     }
 
     private void StartWildEncounter(Battle battle, Pokemon enemy, GameSnapshot game)
@@ -427,6 +500,28 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
                 Log(RunEventKind.RuleBroken, $"{dead.Nickname} is dead but went into battle with your party.");
             else if (member.Hp > 0 && CurrentCap(game) is { } cap && member.Level > cap.TopLevel)
                 Log(RunEventKind.RuleBroken, $"{member.Nickname} went into battle above the level cap of {cap.TopLevel}.");
+        }
+    }
+
+    /// <summary>Points out party members with the same first type, once for as long as it stays that way.</summary>
+    private void CheckForSharedTypes(GameSnapshot game)
+    {
+        if (!Run!.Rules.UniqueTypes)
+        {
+            _sharedTypes = null; // So that turning the rule back on points them out again.
+            return;
+        }
+        List<IGrouping<string, Pokemon>> shared = [.. game.Party.Where(p => !p.IsEgg && Run.Find(p.Key) is not { IsDead: true })
+            .GroupBy(p => data.FirstTypeOf(p.Species)).Where(g => g.Key.Length > 0 && g.Count() > 1)];
+        // In a fixed order, as reordering the party changes nothing.
+        string now = string.Join(' ', shared.SelectMany(g => g.Select(p => $"{g.Key}:{p.Key}")).Order(StringComparer.Ordinal));
+        if (now == _sharedTypes)
+            return;
+        _sharedTypes = now;
+        foreach (IGrouping<string, Pokemon> type in shared)
+        {
+            string[] names = [.. type.Select(p => p.Nickname)];
+            Log(RunEventKind.RuleBroken, $"{string.Join(", ", names[..^1])} and {names[^1]} have the same first type, {type.Key}.");
         }
     }
 

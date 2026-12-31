@@ -21,13 +21,14 @@ public sealed record BackupContents(int Version, DateTimeOffset CreatedAt, Dicti
 /// </summary>
 public static partial class Backup
 {
-    private const int CurrentVersion = 1;
+    private const int CurrentVersion = 2; // 2 has past runs, and records that older apps cannot read.
     private const string ContentsFile = "backup.json";
     private const long LargestFile = 64 * 1024 * 1024;
 
     // Everything the app keeps for a game, other than the ROM.
-    private static readonly string[] ProgressItems =
+    private static readonly string[] CurrentItems =
         [GameSession.SaveFileName, GameSession.SaveFileName + ".backup", GameSession.SuspendFileName, "runs", "states"];
+    private static readonly string[] ProgressItems = [.. CurrentItems, RunHistory.FolderName];
 
     private static readonly Lock Gate = new();
 
@@ -76,7 +77,12 @@ public static partial class Backup
             {
                 foreach ((BackupGame game, string directory) in contents.Games.Zip(directories))
                     Unpack(zip, game, NewFolder(directory));
-                directories.ForEach(Swap);
+                foreach ((BackupGame game, string directory) in contents.Games.Zip(directories))
+                {
+                    // A backup from before there were past runs should not delete those made since.
+                    bool hasPastRuns = game.Files.Keys.Any(f => f.StartsWith(RunHistory.FolderName + '/', StringComparison.Ordinal));
+                    Swap(directory, hasPastRuns ? ProgressItems : CurrentItems);
+                }
             }
             finally
             {
@@ -90,6 +96,38 @@ public static partial class Backup
     {
         lock (Gate)
             Settle(directory);
+    }
+
+    /// <summary>Replaces what a game is up to now, but not its past runs. If the app closes midway, all or none of it happens.</summary>
+    /// <param name="fill">Puts the new progress in an empty folder.</param>
+    internal static void Replace(string directory, Action<string> fill)
+    {
+        lock (Gate)
+        {
+            Settle(directory);
+            try
+            {
+                Directory.CreateDirectory(NewFolder(directory));
+                fill(NewFolder(directory));
+                Swap(directory, CurrentItems);
+            }
+            finally
+            {
+                Settle(directory);
+            }
+        }
+    }
+
+    /// <summary>Copies what a game is up to now, without its past runs.</summary>
+    internal static void Copy(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (string path in FindProgress(from).Where(p => !p.StartsWith(RunHistory.FolderName + '/', StringComparison.Ordinal)))
+        {
+            string target = Path.Combine(to, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(Path.Combine(from, path), target, overwrite: true);
+        }
     }
 
     private static void Unpack(ZipArchive zip, BackupGame game, string folder)
@@ -109,12 +147,13 @@ public static partial class Backup
     /// Puts unpacked progress in place. The folder holding the old progress is renamed once that has all been moved
     /// out, which tells <see cref="Settle"/> how far this got.
     /// </summary>
-    private static void Swap(string directory)
+    /// <param name="items">What is replaced.</param>
+    private static void Swap(string directory, string[] items)
     {
         try
         {
             Directory.CreateDirectory(LeavingFolder(directory));
-            MoveProgress(directory, LeavingFolder(directory));
+            MoveProgress(directory, LeavingFolder(directory), items);
             Directory.Move(LeavingFolder(directory), LeftFolder(directory));
         }
         finally
@@ -127,17 +166,17 @@ public static partial class Backup
     private static void Settle(string directory)
     {
         if (Directory.Exists(LeftFolder(directory)))
-            MoveProgress(NewFolder(directory), directory);
+            MoveProgress(NewFolder(directory), directory, ProgressItems);
         else
-            MoveProgress(LeavingFolder(directory), directory);
+            MoveProgress(LeavingFolder(directory), directory, ProgressItems);
         DeleteFolder(LeftFolder(directory));
         DeleteFolder(LeavingFolder(directory));
         DeleteFolder(NewFolder(directory));
     }
 
-    private static void MoveProgress(string from, string to)
+    private static void MoveProgress(string from, string to, string[] items)
     {
-        foreach (string item in ProgressItems)
+        foreach (string item in items)
         {
             string source = Path.Combine(from, item), target = Path.Combine(to, item);
             if (!Path.Exists(source))
@@ -237,7 +276,7 @@ public static partial class Backup
     [GeneratedRegex(@"\A[0-9A-F]{16}\z")]
     private static partial Regex GameId();
 
-    [GeneratedRegex(@"\A(battery\.sav(\.backup)?|suspend\.state|runs/(run-[0-9A-F]{8}|next-rules)\.json|states/(undo|slot-[0-9])/(info\.json|picture\.rgba|game\.state))\z")]
+    [GeneratedRegex(@"\A(past-runs/run-[1-9][0-9]{0,5}/)?(battery\.sav(\.backup)?|suspend\.state|runs/(run-[0-9A-F]{8}|next-rules)\.json|states/(undo|slot-[0-9])/(info\.json|picture\.rgba|game\.state))\z")]
     private static partial Regex ProgressPath();
 }
 

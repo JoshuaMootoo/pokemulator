@@ -1,3 +1,4 @@
+using Pokemulator.Core.Backups;
 using Pokemulator.Core.Games;
 using Pokemulator.Core.Tracking;
 
@@ -57,7 +58,7 @@ public sealed class GameSession : IDisposable
             (_reader, _enforcer) = game;
             UnavailableRules = _enforcer.Unavailable;
             _tapper = _reader.HasTouchMenus ? new MenuTapper(_reader.ReadMenu) : null;
-            Tracker = new NuzlockeTracker(_reader.Data, new RunStore(Path.Combine(directory, RunsFolderName), defaultRules));
+            Tracker = new NuzlockeTracker(_reader.Data, new RunHistory(directory).OpenStore(defaultRules));
             Tracker.EventLogged += entry => EventLogged?.Invoke(entry);
         }
         _thread = new Thread(Loop) { Name = "Emulator", IsBackground = true };

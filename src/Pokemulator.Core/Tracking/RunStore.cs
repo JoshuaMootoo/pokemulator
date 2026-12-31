@@ -7,7 +7,8 @@ namespace Pokemulator.Core.Tracking;
 
 /// <summary>Keeps each run as a JSON file, one per in-game trainer ID.</summary>
 /// <param name="defaults">The rules for a run nobody has picked any for.</param>
-public sealed class RunStore(string directory, NuzlockeRules? defaults = null)
+/// <param name="highestPastRun">Gives the number of the last run that was put away, or zero.</param>
+public sealed class RunStore(string directory, NuzlockeRules? defaults = null, Func<int>? highestPastRun = null)
 {
     public NuzlockeRun? Load(uint trainerId)
     {
@@ -40,9 +41,27 @@ public sealed class RunStore(string directory, NuzlockeRules? defaults = null)
     /// <summary>Whether any playthrough of this game has been recorded.</summary>
     public bool HasRuns => TrainerIds.Any();
 
+    /// <summary>Every playthrough recorded here, oldest first and numbered.</summary>
+    public IReadOnlyList<NuzlockeRun> All
+    {
+        get
+        {
+            List<NuzlockeRun> runs = [.. TrainerIds.ToList().Select(Load).OfType<NuzlockeRun>().OrderBy(r => r.StartedAt)];
+            int last = runs.Exists(r => r.Number == 0) ? highestPastRun?.Invoke() ?? 0 : 0;
+            foreach (NuzlockeRun run in runs)
+                last = run.Number = run.Number > 0 ? run.Number : last + 1;
+            return runs;
+        }
+    }
+
+    /// <summary>The number for a run that starts now.</summary>
+    public int NextNumber => Math.Max(All.Select(r => r.Number).DefaultIfEmpty().Max(), highestPastRun?.Invoke() ?? 0) + 1;
+
+    /// <summary>The playthrough something last happened in, even if it has failed.</summary>
+    public NuzlockeRun? Latest => All.MaxBy(r => r.LastPlayed);
+
     /// <summary>The playthrough something last happened in, unless it has failed. Null when the next one has yet to start.</summary>
-    public NuzlockeRun? Current => TrainerIds.ToList().Select(Load).OfType<NuzlockeRun>()
-        .MaxBy(r => r.Events.Count > 0 ? r.Events[^1].Time : r.StartedAt) is { HasFailed: false } run ? run : null;
+    public NuzlockeRun? Current => Latest is { HasFailed: false } run ? run : null;
 
     /// <summary>What a run starts with if no rules are picked for it.</summary>
     public NuzlockeRules Defaults => defaults ?? new NuzlockeRules();

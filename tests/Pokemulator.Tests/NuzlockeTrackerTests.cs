@@ -20,6 +20,11 @@ public sealed class NuzlockeTrackerTests : IDisposable
     public NuzlockeTrackerTests()
     {
         var rom = new FakeRom();
+        foreach ((int type, string name) in new[] { (0, "NORMAL"), (2, "FLYING"), (11, "WATER"), (13, "ELECTR") })
+            rom.SetTypeName(type, name);
+        rom.SetTypes(Mudkip, 11, 11);
+        rom.SetTypes(Marshtomp, 11, 2);
+        rom.SetTypes(Pikachu, 13, 11); // As a randomiser might.
         _data = GameReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory))))!.Data;
         _tracker = NewTracker();
     }
@@ -218,6 +223,63 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Send(Walking(Route101, _starter) with { BattleOutcome = BattleOutcome.Lost, BattleTypes = BattleTypes.Trainer }, 3);
         Assert.True(Run.HasFailed);
         Assert.Contains("Whited out at Route 103", Run.Events[^1].Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_whiteout_can_only_be_counted_or_be_ignored()
+    {
+        Begin();
+        _tracker.SetRules(new NuzlockeRules { Whiteouts = WhiteoutRule.Counted });
+        Lose();
+        Lose();
+        Assert.Equal((2, false), (Run.Whiteouts, Run.HasFailed));
+        _tracker.SetRules(new NuzlockeRules { Whiteouts = WhiteoutRule.Ignored });
+        Lose();
+        Assert.Equal(2, Run.Whiteouts);
+        _tracker.SetRules(new NuzlockeRules());
+        Lose();
+        Assert.Equal((3, true), (Run.Whiteouts, Run.HasFailed));
+        _tracker.KeepPlaying();
+        Assert.False(Run.HasFailed);
+        Assert.Equal(3, NewTrackerRun().Whiteouts);
+
+        void Lose()
+        {
+            Gen3Pokemon fainted = _starter with { Hp = 0 };
+            Send(Battling(Pokemon(900, Zigzagoon, "X"), Route103, BattleTypes.Trainer, fainted), 3);
+            Send(Walking(Route103, fainted) with { BattleOutcome = BattleOutcome.Lost, BattleTypes = BattleTypes.Trainer }, 30);
+            Send(Walking(Route101, _starter) with { BattleOutcome = BattleOutcome.Lost }, 3);
+        }
+
+        NuzlockeRun NewTrackerRun() => new RunStore(Path.Combine(_directory, "runs")).Latest!;
+    }
+
+    [Fact]
+    public void Falling_to_poison_while_walking_is_a_whiteout_too()
+    {
+        Begin();
+        Send(Walking(Route101, _starter with { Hp = 0 }), 30);
+        Assert.Equal((1, true), (Run.Whiteouts, Run.HasFailed));
+
+        _tracker = NewTracker(); // The app was closed, and the player answers before the game has been read.
+        _tracker.KeepPlaying();
+        Send(Walking(Route101, _starter with { Hp = 0 }), 30); // Still the same whiteout.
+        Send(Walking(Route101, _starter), 5);
+        Assert.Equal((1, false), (Run.Whiteouts, Run.HasFailed));
+    }
+
+    [Theory]
+    [InlineData(null, 8, true)]
+    [InlineData(10, 8, true)] // Kanto after Johto.
+    [InlineData(9, 8, false)]
+    [InlineData(null, 0, false)]
+    public void Beating_the_champion_completes_the_run(int? nextBoss, int badges, bool completed)
+    {
+        Begin();
+        Send(Walking(Route101, _starter) with { Badges = badges, NextBoss = nextBoss }, 40);
+        Assert.Equal(completed, Run.IsCompleted);
+        Send(Walking(Route101, _starter with { Hp = 0 }) with { Badges = badges, NextBoss = nextBoss }, 30);
+        Assert.Equal(!completed, Run.HasFailed);
     }
 
     [Fact]
@@ -478,6 +540,44 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Gen3Pokemon gift = Pokemon(500, Pikachu, "PIKACHU");
         Send(Walking(Route101, _starter, gift) with { PlayerIsFree = true }, 40);
         Assert.Equal(2, Run.Events.Count(e => e.Kind == RunEventKind.RuleBroken)); // The gift, and its missing name once.
+    }
+
+    [Fact]
+    public void Points_out_party_members_that_share_a_first_type()
+    {
+        _tracker.SetRules(new NuzlockeRules { UniqueTypes = true });
+        Begin();
+        Gen3Pokemon sparky = Pokemon(400, Pikachu, "Sparky"), marsh = Pokemon(401, Marshtomp, "Marsh"), ziggy = Pokemon(402, Zigzagoon, "Ziggy");
+
+        StartBattle(_starter, sparky, ziggy); // Only Sparky's second type is Water.
+        StartBattle(_starter, marsh with { IsEgg = true });
+        Assert.Empty(Breaks());
+
+        StartBattle(_starter, sparky, marsh);
+        StartBattle(marsh, _starter, sparky);
+        Assert.Equal("Muddy and Marsh have the same first type, Water.", Assert.Single(Breaks()));
+
+        StartBattle(_starter, sparky);
+        StartBattle(_starter, marsh);
+        Assert.Equal(2, Breaks().Count);
+
+        _tracker.SetDead(marsh.Key, true);
+        StartBattle(_starter, marsh with { Hp = 0 });
+        Assert.Equal(2, Breaks().Count);
+
+        _tracker.SetDead(marsh.Key, false);
+        _tracker.SetRules(new NuzlockeRules());
+        StartBattle(_starter, marsh);
+        Assert.Equal(2, Breaks().Count);
+
+        List<string> Breaks() => [.. Run.Events.Where(e => e.Kind == RunEventKind.RuleBroken).Select(e => e.Text)];
+
+        void StartBattle(params Gen3Pokemon[] party)
+        {
+            Send(Walking(Route101, party), 20);
+            Send(Battling(Pokemon(900, Zigzagoon, "X"), Route101, BattleTypes.Trainer, party), 3);
+            Send(Walking(Route101, party) with { BattleOutcome = BattleOutcome.Won, BattleTypes = BattleTypes.Trainer }, 3);
+        }
     }
 
     [Fact]

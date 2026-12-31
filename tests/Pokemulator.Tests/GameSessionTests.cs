@@ -40,6 +40,40 @@ public sealed class GameSessionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_directory, "runs", "run-1234ABCD.json")));
     }
 
+    [SkippableFact]
+    public void After_a_whiteout_the_game_starts_again_and_the_run_can_be_gone_back_to()
+    {
+        RequireCore();
+        string rom = DemoGame.CreateWhiteout().Save(_directory);
+        var history = new RunHistory(_directory);
+        using (var session = new GameSession(rom, _directory, new NoAudio()))
+        {
+            RunFrames(session, 1300);
+            Assert.Equal((1, 1, true), (session.Tracker!.Run!.Number, session.Tracker.Run.Whiteouts, session.Tracker.Run.HasFailed));
+            session.SaveState(1);
+        }
+        Assert.Equal(1, history.StartNext());
+
+        using (var session = new GameSession(rom, _directory, new NoAudio()))
+        {
+            RunFrames(session, 40);
+            Assert.Null(session.Tracker!.Run); // Back at the very start.
+            Assert.False(session.Tracker.NeedsRules);
+            Assert.Null(session.States.Read(1));
+            RunFrames(session, 600);
+            Assert.Equal((2, 0), (session.Tracker.Run!.Number, session.Tracker.Run.Whiteouts));
+        }
+
+        history.GoBackTo(1);
+        using (var session = new GameSession(rom, _directory, new NoAudio()))
+        {
+            RunFrames(session, 10);
+            Assert.Equal((1, 1), (session.Tracker!.Run!.Number, session.Tracker.Run.Badges));
+            Assert.NotNull(session.States.Read(1));
+        }
+        Assert.Equal([2, 1], history.Read().Select(r => r.Number));
+    }
+
     [SkippableTheory]
     [InlineData(0)]
     [InlineData(1)]
@@ -93,7 +127,7 @@ public sealed class GameSessionTests : IDisposable
         Assert.Equal("Waiting for your first Pokemon", Read(TrackerTab.Pokemon).Summary.Text);
         RunFrames(session, 1100);
 
-        Assert.Equal("JOSH  ·  1 badge  ·  1 dead", Read(TrackerTab.Pokemon).Summary.Text);
+        Assert.Equal("Run 1  ·  JOSH  ·  1 badge  ·  1 dead", Read(TrackerTab.Pokemon).Summary.Text);
         ReportRow dead = Read(TrackerTab.Pokemon).Rows[^1];
         Assert.Equal((new ReportLine("Biter (Poochyena), level 3", Tone.Bad), "Died at Route 102 against Zigzagoon"), (dead.Title, dead.Detail));
         ReportRow here = Read(TrackerTab.Encounters).Rows[0];

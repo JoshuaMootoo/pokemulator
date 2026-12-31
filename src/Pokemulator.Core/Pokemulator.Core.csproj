@@ -7,4 +7,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Pokemulator.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="changelog" />
+  </ItemGroup>
 </Project>
