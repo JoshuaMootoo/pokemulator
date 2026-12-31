@@ -39,6 +39,7 @@ internal sealed class Gen5Tables
         {
             Title = layout.Title,
             RegionName = "Unova",
+            ReadFirstType = species => Gen5Sheet.FirstTypeOf(this, species),
             BadgeCount = layout.Bosses[0].Gyms.Count,
             Encounters = Gen5Encounters.Load(rom, layout, this),
             BossesByDifficulty = [.. layout.Bosses.Select(b => ReadBosses(rom, layout, b, trainers))],

@@ -21,6 +21,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
     private readonly HashSet<string> _nearlyFaintedWalking = [];
     private readonly List<Death> _unexplained = [];
     private readonly HashSet<string> _missing = [];
+    private string? _sharedTypes;
     private int _startSamples, _samplesSinceBoxes;
     private uint _candidateTrainer;
     private Battle? _battle;
@@ -252,6 +253,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         _startSamples = 0;
         _missing.Clear();
         _samplesSinceBoxes = 0;
+        _sharedTypes = null;
     }
 
     private void TrackBattle(GameSnapshot game, Func<IReadOnlyList<Pokemon>> readBoxes)
@@ -262,7 +264,10 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             {
                 _battle = new Battle(game.BattleTypes, game.Area, new BattleLog(game.BattleText));
                 if (!IsExhibition(game))
+                {
                     CheckForDeadPartyMembers(game);
+                    CheckForSharedTypes(game);
+                }
             }
             if (_battle.IsWild && _battle.Wild is null && game.Enemy is { } enemy)
                 StartWildEncounter(_battle, enemy, game);
@@ -427,6 +432,28 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
                 Log(RunEventKind.RuleBroken, $"{dead.Nickname} is dead but went into battle with your party.");
             else if (member.Hp > 0 && CurrentCap(game) is { } cap && member.Level > cap.TopLevel)
                 Log(RunEventKind.RuleBroken, $"{member.Nickname} went into battle above the level cap of {cap.TopLevel}.");
+        }
+    }
+
+    /// <summary>Points out party members with the same first type, once for as long as it stays that way.</summary>
+    private void CheckForSharedTypes(GameSnapshot game)
+    {
+        if (!Run!.Rules.UniqueTypes)
+        {
+            _sharedTypes = null; // So that turning the rule back on points them out again.
+            return;
+        }
+        List<IGrouping<string, Pokemon>> shared = [.. game.Party.Where(p => !p.IsEgg && Run.Find(p.Key) is not { IsDead: true })
+            .GroupBy(p => data.FirstTypeOf(p.Species)).Where(g => g.Key.Length > 0 && g.Count() > 1)];
+        // In a fixed order, as reordering the party changes nothing.
+        string now = string.Join(' ', shared.SelectMany(g => g.Select(p => $"{g.Key}:{p.Key}")).Order(StringComparer.Ordinal));
+        if (now == _sharedTypes)
+            return;
+        _sharedTypes = now;
+        foreach (IGrouping<string, Pokemon> type in shared)
+        {
+            string[] names = [.. type.Select(p => p.Nickname)];
+            Log(RunEventKind.RuleBroken, $"{string.Join(", ", names[..^1])} and {names[^1]} have the same first type, {type.Key}.");
         }
     }
 

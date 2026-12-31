@@ -82,6 +82,11 @@ internal sealed class FakeRom
         Put32(entry + 4, (uint)to);
     }
 
+    public void SetTypes(int species, byte first, byte second) =>
+        SetCode(_layout.SpeciesInfo + (uint)species * 28 + 6, first, second);
+
+    public void SetTypeName(int type, string name) => SetCode(_layout.TypeNames + (uint)type * 7, Encode(name, 7));
+
     /// <summary>Puts wild Pokemon on a map. Each slot is a species and its lowest and highest level.</summary>
     public void SetWalkingEncounters(int index, int map, int area, params (int Species, byte Low, byte High)[] slots)
     {

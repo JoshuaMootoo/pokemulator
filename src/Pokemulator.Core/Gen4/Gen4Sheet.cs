@@ -23,6 +23,9 @@ internal static class Gen4Sheet
             : (BinaryPrimitives.ReadInt32LittleEndian(levels[(level * 4)..]), BinaryPrimitives.ReadInt32LittleEndian(levels[((level + 1) * 4)..]));
     }
 
+    public static string FirstTypeOf(Gen4Tables tables, int species) =>
+        tables.Species[species] is { Length: > 6 } info ? Name(tables.TypeNames, info[6]) : "";
+
     public static PokemonSheet? Read(Gen4Tables tables, ReadOnlySpan<byte> raw)
     {
         Span<byte> data = stackalloc byte[raw.Length >= Gen4Pokemon.PartySize ? Gen4Pokemon.PartySize : Gen4Pokemon.BoxSize];

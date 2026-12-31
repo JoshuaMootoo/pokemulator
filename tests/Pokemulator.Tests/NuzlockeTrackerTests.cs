@@ -20,6 +20,11 @@ public sealed class NuzlockeTrackerTests : IDisposable
     public NuzlockeTrackerTests()
     {
         var rom = new FakeRom();
+        foreach ((int type, string name) in new[] { (0, "NORMAL"), (2, "FLYING"), (11, "WATER"), (13, "ELECTR") })
+            rom.SetTypeName(type, name);
+        rom.SetTypes(Mudkip, 11, 11);
+        rom.SetTypes(Marshtomp, 11, 2);
+        rom.SetTypes(Pikachu, 13, 11); // As a randomiser might.
         _data = GameReader.TryCreate(new RomMemory(File.ReadAllBytes(rom.Save(_directory))))!.Data;
         _tracker = NewTracker();
     }
@@ -478,6 +483,44 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Gen3Pokemon gift = Pokemon(500, Pikachu, "PIKACHU");
         Send(Walking(Route101, _starter, gift) with { PlayerIsFree = true }, 40);
         Assert.Equal(2, Run.Events.Count(e => e.Kind == RunEventKind.RuleBroken)); // The gift, and its missing name once.
+    }
+
+    [Fact]
+    public void Points_out_party_members_that_share_a_first_type()
+    {
+        _tracker.SetRules(new NuzlockeRules { UniqueTypes = true });
+        Begin();
+        Gen3Pokemon sparky = Pokemon(400, Pikachu, "Sparky"), marsh = Pokemon(401, Marshtomp, "Marsh"), ziggy = Pokemon(402, Zigzagoon, "Ziggy");
+
+        StartBattle(_starter, sparky, ziggy); // Only Sparky's second type is Water.
+        StartBattle(_starter, marsh with { IsEgg = true });
+        Assert.Empty(Breaks());
+
+        StartBattle(_starter, sparky, marsh);
+        StartBattle(marsh, _starter, sparky);
+        Assert.Equal("Muddy and Marsh have the same first type, Water.", Assert.Single(Breaks()));
+
+        StartBattle(_starter, sparky);
+        StartBattle(_starter, marsh);
+        Assert.Equal(2, Breaks().Count);
+
+        _tracker.SetDead(marsh.Key, true);
+        StartBattle(_starter, marsh with { Hp = 0 });
+        Assert.Equal(2, Breaks().Count);
+
+        _tracker.SetDead(marsh.Key, false);
+        _tracker.SetRules(new NuzlockeRules());
+        StartBattle(_starter, marsh);
+        Assert.Equal(2, Breaks().Count);
+
+        List<string> Breaks() => [.. Run.Events.Where(e => e.Kind == RunEventKind.RuleBroken).Select(e => e.Text)];
+
+        void StartBattle(params Gen3Pokemon[] party)
+        {
+            Send(Walking(Route101, party), 20);
+            Send(Battling(Pokemon(900, Zigzagoon, "X"), Route101, BattleTypes.Trainer, party), 3);
+            Send(Walking(Route101, party) with { BattleOutcome = BattleOutcome.Won, BattleTypes = BattleTypes.Trainer }, 3);
+        }
     }
 
     [Fact]
