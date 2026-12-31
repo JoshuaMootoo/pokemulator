@@ -17,6 +17,8 @@ a 64-bit ARM processor. No games are included: use your own.
 All of them have been checked against the real games: Emerald and its randomised copies most, the others through their
 openings, up to the first route. Later parts of those games follow the published memory layouts.
 
+See the [roadmap](ROADMAP.md) for what is planned next.
+
 ## What it tracks
 
 The app reads the game's memory while you play, so there is nothing to type in.
