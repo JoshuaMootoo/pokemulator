@@ -351,7 +351,7 @@ internal sealed class Gen5Reader : IGameReader
     private string? ReadText(uint work)
     {
         const uint mainPart = 4, searched = 0x200, characters = 8;
-        const int room = 512;
+        int room = _layout.BattleTextRoom;
         if (Follow(work + mainPart) is not { } main)
             return null;
         for (uint offset = 0; offset < searched; offset += 4)
