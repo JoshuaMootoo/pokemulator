@@ -371,13 +371,13 @@ internal sealed class Gen5Reader : IGameReader
     private List<Pokemon>? ReadFighters(uint work, int side)
     {
         const uint teams = 0xC8 + 4, teamSize = 0x1C, count = 0x18;
-        const uint experienceOffset = 8, speciesOffset = 0x0C, maxHpOffset = 0x0E, hpOffset = 0x10, levelOffset = 0x18;
+        const uint experienceOffset = 8, speciesOffset = 0x0C, maxHpOffset = 0x0E, hpOffset = 0x10, levelOffset = 0x18, conditionsOffset = 0x20;
         uint team = work + teams + (uint)side * teamSize;
         int members = _memory.ReadU8(team + count);
         if (members > PartySlots)
             return null;
         var fighters = new List<Pokemon>(members);
-        Span<byte> data = stackalloc byte[Gen5Pokemon.PartySize];
+        Span<byte> data = stackalloc byte[Gen5Pokemon.PartySize], conditions = stackalloc byte[Conditions.BattleSize];
         for (int i = 0; i < members; i++)
         {
             if (Follow(team + (uint)i * 4) is not { } fighter || Follow(fighter) is not { } source)
@@ -388,7 +388,12 @@ internal sealed class Gen5Reader : IGameReader
                 return null;
             // Like the level, this can be ahead of the Pokemon behind it until the battle is over.
             int experience = _memory.ReadU16(fighter + speciesOffset) == pokemon!.Species ? (int)_memory.ReadU32(fighter + experienceOffset) : 0;
-            fighters.Add(pokemon with { Hp = hp, MaxHp = maxHp, Level = level, Experience = Math.Max(experience, pokemon.Experience) });
+            // The Pokemon behind it only hears of a condition now and then.
+            _memory.Read(fighter + conditionsOffset, conditions);
+            fighters.Add(pokemon with
+            {
+                Hp = hp, MaxHp = maxHp, Level = level, Experience = Math.Max(experience, pokemon.Experience), Condition = Conditions.FromBattle(conditions),
+            });
         }
         return fighters;
     }

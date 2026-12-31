@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Pokemulator.Core.Games;
 
 /// <summary>What lasts after a battle until it is healed.</summary>
@@ -55,4 +57,21 @@ public static class Conditions
         5 => Condition.Poisoned,
         _ => Condition.None,
     };
+
+    /// <summary>How many bytes <see cref="FromBattle"/> needs.</summary>
+    internal const int BattleSize = 5 * 4;
+
+    /// <summary>How the fifth generation keeps it during a battle: a number for each condition, in order, that is zero without it.</summary>
+    internal static Condition FromBattle(ReadOnlySpan<byte> numbers)
+    {
+        const byte poisoned = 5;
+        const uint kind = 7; // What is above it counts the turns, which only bad poison does.
+        for (byte condition = 1; condition <= poisoned; condition++)
+        {
+            uint number = BinaryPrimitives.ReadUInt32LittleEndian(numbers[((condition - 1) * 4)..]);
+            if (number != 0)
+                return condition == poisoned && number > kind ? Condition.BadlyPoisoned : FromNumber(condition);
+        }
+        return Condition.None;
+    }
 }

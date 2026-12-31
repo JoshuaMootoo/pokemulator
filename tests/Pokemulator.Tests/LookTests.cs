@@ -92,6 +92,22 @@ public class LookTests
         Assert.Equal(Condition.None, pokemon!.Condition);
     }
 
+    /// <remarks>The numbers are ones that Black and Black 2 had.</remarks>
+    [Theory]
+    [InlineData(0, 0u, Condition.None)]
+    [InlineData(0, 1u, Condition.Paralysed)]
+    [InlineData(1, 0x22u, Condition.Asleep)]
+    [InlineData(2, 1u, Condition.Frozen)]
+    [InlineData(3, 1u, Condition.Burned)]
+    [InlineData(4, 1u, Condition.Poisoned)]
+    [InlineData(4, 0x1E79u, Condition.BadlyPoisoned)]
+    public void Reads_a_condition_during_a_fifth_generation_battle(int place, uint number, Condition condition)
+    {
+        var numbers = new uint[Conditions.BattleSize / 4];
+        numbers[place] = number;
+        Assert.Equal(condition, Conditions.FromBattle(System.Runtime.InteropServices.MemoryMarshal.AsBytes<uint>(numbers)));
+    }
+
     [Fact]
     public void Drawings_have_straight_edges() =>
         Assert.All([PixelArt.Cursor, PixelArt.Cog, PixelArt.Palette, PixelArt.Swap, PixelArt.Cartridge(GameConsole.GameBoy),
