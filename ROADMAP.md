@@ -3,10 +3,6 @@
 What is planned for Pokemulator, roughly in the order it will be worked on. Plans can change, and there are no dates. What each
 version added is on the [releases page](https://github.com/JoshuaMootoo/pokemulator/releases).
 
-## Being built now
-
-- **Same-type rule:** an optional Nuzlocke rule that stops you having Pokemon of the same type on your team.
-
 ## Next: more ROM hacks
 
 Tracking and rules for more ROM hacks, as Pokemon Unbound has today. The first ones planned are:

@@ -75,6 +75,7 @@ public sealed class MainActivity : Activity
             return;
         }
         ShowLibrary();
+        ShowNewsOnce();
         // Android can start the app again with the request it was first opened with, which has been dealt with by then.
         if (savedInstanceState is null && Intent is { } intent && !intent.Flags.HasFlag(ActivityFlags.LaunchedFromHistory))
             OpenFromAnotherApp(intent);
@@ -344,6 +345,7 @@ public sealed class MainActivity : Activity
         view.AddClicked += () => PickFile(PickRom);
         view.SortClicked += ChooseOrder;
         view.BackupsClicked += ShowBackups;
+        view.NewsClicked += () => ShowNews(WhatsNew.All);
         SetScreen(view, Ui.Bar);
     }
 
@@ -360,6 +362,26 @@ public sealed class MainActivity : Activity
         Window.SetNavigationBarColor(behind);
 #pragma warning restore CA1422
         return root;
+    }
+
+    /// <summary>Tells the player what an update brought, the first time it opens.</summary>
+    private void ShowNewsOnce()
+    {
+        IReadOnlyList<WhatsNew> news = WhatsNew.Since(_preferences.SeenVersion, isNewPlayer: _library.Games.Count == 0);
+        _preferences.SeenVersion = WhatsNew.ThisVersion;
+        if (news.Count > 0)
+            ShowNews(news);
+    }
+
+    private void ShowNews(IReadOnlyList<WhatsNew> versions)
+    {
+        LinearLayout content = Ui.Column(this);
+        foreach (WhatsNew version in versions)
+        {
+            content.AddView(Ui.Heading(this, version.Version), Ui.Below(this.Dp(content.ChildCount == 0 ? 0 : 18)));
+            content.AddView(Ui.Label(this, version.Text, 15), Ui.Below(this.Dp(6)));
+        }
+        ShowPaused(new MenuDialog(this, "What's new").Content(Ui.Scrolling(content)).Main("Close"));
     }
 
     private void ShowBackups()
@@ -556,8 +578,10 @@ public sealed class MainActivity : Activity
     private void Play(Game game)
     {
         CloseGame();
+        bool isOver = false;
         Attempt(() =>
         {
+            isOver = game.OpenRuns(_preferences.DefaultRules).Latest is { HasFailed: true };
             _audio = new AudioOutput { Muted = _muted };
             _session = new GameSession(game.RomPath, game.Directory, _audio, _preferences.DefaultRules);
             _game = game;
@@ -590,6 +614,8 @@ public sealed class MainActivity : Activity
         _session.Synchronized(() => needsRules = _session.Tracker?.NeedsRules ?? false);
         if (needsRules)
             ShowRules("Choose your rules", canCancel: false);
+        if (isOver)
+            ShowRunOver(); // The app closed before the player answered.
     }
 
     private void CloseGame()
@@ -734,7 +760,73 @@ public sealed class MainActivity : Activity
             Toast(entry.Text);
         if (entry.Kind == RunEventKind.RunStarted && _session.Tracker!.StartedWithoutRules)
             ShowRules("Choose your rules for this run", canCancel: false);
+        if (entry.Kind == RunEventKind.RunFailed)
+            ShowRunOver();
     }
+
+    // Runs
+
+    private void ShowRunOver()
+    {
+        GameSession session = _session!;
+        session.Pause(); // So that the record on disk is up to date.
+        ShowPaused(new MenuDialog(this, "You whited out").Message(RunLog.DescribeEnd(_game!.Runs))
+            .Main("Start a new run", StartNextRun)
+            .Other("Keep playing", () =>
+            {
+                session.Synchronized(() => session.Tracker!.KeepPlaying());
+                _tracker?.Refresh();
+            })
+            .Required());
+    }
+
+    private void StartNextRun() => ChangeRun("Backing up this run...", runs => runs.StartNext() is { } kept
+        ? $"Run {kept} is backed up in the run log." : "The game has started again.");
+
+    /// <param name="change">Returns what to tell the player.</param>
+    private void ChangeRun(string message, Func<RunHistory, string> change)
+    {
+        Game game = _game!;
+        string done = "";
+        CloseGame(); // So that everything is on disk.
+        RunWithMessage(message, () => done = change(game.Runs), () =>
+        {
+            Play(game);
+            Toast(done);
+        }, () => Play(game));
+    }
+
+    private void ShowRunLog() => Attempt(() =>
+    {
+        _session!.Pause();
+        RunLog log = RunLog.Read(_game!.Runs);
+        LinearLayout list = Ui.Column(this);
+        MenuDialog? dialog = null;
+        list.AddView(Ui.Label(this, log.Summary, 15));
+        foreach (RunLogRow row in log.Rows)
+        {
+            LinearLayout entry = Ui.Column(this);
+            entry.AddView(Ui.Label(this, row.Title, 16, row.IsBest ? Ui.Good : Ui.Text));
+            entry.AddView(Ui.Label(this, row.Detail, 14, Ui.Muted));
+            if (row.CanReturn)
+                entry.AddView(Ui.Button(this, $"Go back to run {row.Number}", () => ConfirmReturn(row.Number, () => dialog!.Dismiss())), Ui.Below(this.Dp(6), this.Dp(42)));
+            list.AddView(entry, Ui.Below(this.Dp(16)));
+        }
+        dialog = new MenuDialog(this, "Run log").Content(Ui.Scrolling(list)).Other("Close").Other("New run", () => ShowPaused(new MenuDialog(this, "Start a new run?")
+            .Message(RunLog.AboutStarting).Main("Start", StartNextRun).OrCancel()));
+        ShowPaused(dialog);
+    });
+
+    private void ConfirmReturn(int number, Action close) => ShowPaused(new MenuDialog(this, $"Go back to run {number}?").Message(RunLog.AboutReturning)
+        .Main("Go back", () =>
+        {
+            close();
+            ChangeRun($"Going back to run {number}...", runs =>
+            {
+                runs.GoBackTo(number);
+                return $"This is run {number}.";
+            });
+        }).OrCancel());
 
     private void RefreshParty()
     {
@@ -909,10 +1001,14 @@ public sealed class MainActivity : Activity
             ("Import save", () => PickFile(PickSave)),
             ("Restart game", ConfirmRestart),
             ("Choose another game", () => { CloseGame(); ShowLibrary(); }),
+            ("What's new", () => ShowNews(WhatsNew.All)),
             ("Licences", ShowLicences),
         };
         if (session.Tracker is not null)
+        {
+            items.Insert(0, ("Run log", ShowRunLog));
             items.Insert(0, ("Nuzlocke rules", () => ShowRules("Nuzlocke rules")));
+        }
         if (IsDs)
             items.Insert(items.FindIndex(i => i.Label == "Screen layout"), (_preferences.OneLargeScreen ? "Show both DS screens large" : "Show one large DS screen", () =>
             {

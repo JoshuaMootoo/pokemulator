@@ -22,6 +22,8 @@ public sealed record RuleChoice(string Label, IReadOnlyList<string> Options, Fun
         ("Fainting",
         [
             Watched("Fainted Pokemon stay fainted", WatchedRules.DeadStayDead, r => r.DeadStayDead, (r, on) => r with { DeadStayDead = on }),
+            new("When you white out", ["Start a new run", "Only count it", "Off"],
+                r => (int)r.Whiteouts, (r, i) => r with { Whiteouts = (WhiteoutRule)i }, _ => true),
         ]),
         ("Catching",
         [

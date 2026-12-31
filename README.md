@@ -17,7 +17,8 @@ a 64-bit ARM processor. No games are included: use your own.
 All of them have been checked against the real games: Emerald and its randomised copies most, the others through their
 openings, up to the first route. Later parts of those games follow the published memory layouts.
 
-See the [roadmap](ROADMAP.md) for what is planned next.
+See the [roadmap](ROADMAP.md) for what is planned next, and [what each version added](CHANGELOG.md), which the app shows too under
+"What's new". A new version needs its entry there, or the tests fail.
 
 ## What it tracks
 
@@ -45,6 +46,7 @@ beside a game does the same without opening it, and the cog at the top sets the 
 
 | Rule | What the app does |
 |---|---|
+| When you white out | Starts a new run and backs up the old one, only counts it, or does nothing. See [Runs and whiteouts](#runs-and-whiteouts) |
 | Fainted Pokemon stay fainted | Healing one puts it back to 0 HP, unless it is the only Pokemon you have. This covers Revives during a battle too |
 | Limit catches in each area | Poke Balls are refused once an area's encounters are used up. You choose how many count, and whether duplicates and shinies do |
 | Level cap | No experience or Rare Candies at the level of the next gym leader's strongest Pokemon, read from your ROM. You can move it up or down, or set your own level for each boss |
@@ -53,7 +55,7 @@ beside a game does the same without opening it, and the cog at the top sets the 
 | Nickname everything, no gifts | Recorded as rule breaks, not blocked |
 | No two party Pokemon with the same first type | Recorded when a battle starts, not blocked. Dead Pokemon, eggs and the PC do not count. Types are read from your ROM, so Pidgey is Normal and randomised types work |
 
-The first three can also just warn you: the app then records a break instead of preventing it. You can save a set of rules as a
+Fainting, catches and the level cap can also just warn you: the app then records a break instead of preventing it. You can save a set of rules as a
 preset to use again, and write down rules of your own that the app cannot check. They are shown in the tracker's history.
 
 After the eighth badge the cap is the last Elite Four member's strongest Pokemon, then the Champion's once the League has
@@ -160,6 +162,23 @@ is copied in like one you add yourself, and starts. The one you were playing is 
   change speed and the left trigger to open the menu. Menu > Controller changes any of it. Keyboards work too.
 
 Each in-game trainer has its own record, so starting a new game starts a new run.
+
+### Runs and whiteouts
+
+Each attempt at a game is a numbered run. The **When you white out** rule decides what a whiteout does:
+
+- **Start a new run:** the run is over. The app asks first, then puts it away with its save, save states and record, and starts
+  the game from the beginning with the same rules. You can also choose to keep playing.
+- **Only count it:** the number of whiteouts goes up and the game carries on.
+- **Off:** whiteouts are ignored.
+
+Losing to your rival in a battle you are meant to lose does not count, but the last one standing falling to poison does.
+Beating the Champion completes a run, and nothing after that can end it.
+
+**Menu > Run log** lists every run of that game and names the best. Beating the Champion comes first, then badges. Finished runs are
+then compared by whiteouts and deaths, and the others by how many places they reached and then by deaths. From there you can
+start a new run at any time, or go back to an old one. The run you leave is put away first, so nothing is lost. Runs are kept
+for each game file, so a newly randomised copy starts again at run 1. They are part of the game's backup.
 
 ## Project layout
 

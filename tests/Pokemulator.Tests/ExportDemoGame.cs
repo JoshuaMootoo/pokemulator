@@ -17,6 +17,8 @@ public class ExportDemoGame
         AddSprites(emerald, folder);
         emerald.Save(folder, "Fake Emerald (randomised).gba");
 
+        DemoGame.CreateWhiteout().Save(folder, "Fake Emerald (whiteout).gba");
+
         FakeRom fireRed = DemoGame.Create(randomised: false, GameLayouts.All.First(l => l.Title.EndsWith("FireRed")));
         fireRed.SetAreaName(88, "PALLET TOWN");
         fireRed.SetAreaName(104, "ROUTE 4");

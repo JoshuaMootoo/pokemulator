@@ -26,7 +26,7 @@ public sealed record GameSummary(string? Player, string Progress, IReadOnlyList<
         }
         if (run is null)
             return new GameSummary(null, "No run yet", []);
-        return new GameSummary(run.PlayerName, $"{run.Badges} {(run.Badges == 1 ? "badge" : "badges")}  ·  {run.DeathCount} dead",
+        return new GameSummary(run.PlayerName, $"Run {run.Number}  ·  {run.DescribeProgress()}",
             [.. run.Pokemon.Where(p => p is { IsDead: false, IsAway: false }).OrderByDescending(p => p.Level).Take(TeamSize)
                 .Select(p => new SpriteKey(p.Species, IsShiny: p.IsShiny))]);
     }

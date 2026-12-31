@@ -3,6 +3,7 @@ using Android.Content;
 using Android.Views;
 using Pokemulator.Core.Library;
 using Pokemulator.Core.Look;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
 
@@ -59,6 +60,8 @@ internal sealed class LibraryView : LinearLayout
         if (waiting.Count > 0)
             AddFrame().AddView(Ui.Label(context, $"Restored and waiting for you to add the game again: {string.Join(", ", waiting.Select(g => g.Name))}", 14, Ui.Warning));
 
+        _list.AddView(Ui.Button(context, $"What's new in {WhatsNew.ThisVersion}", () => NewsClicked?.Invoke()), Ui.Below(context.Dp(12), context.Dp(44)));
+
         var footer = new LinearLayout(context);
         footer.SetBackgroundColor(Ui.Bar);
         footer.SetPadding(context.Dp(8), context.Dp(8), context.Dp(8), context.Dp(8));
@@ -76,7 +79,7 @@ internal sealed class LibraryView : LinearLayout
 
     /// <summary>Raised with a game, or null for the rules new runs start with.</summary>
     public event Action<Game?>? RulesClicked;
-    public event Action? LookClicked, AddClicked, SortClicked, BackupsClicked;
+    public event Action? LookClicked, AddClicked, SortClicked, BackupsClicked, NewsClicked;
 
     protected override void OnAttachedToWindow()
     {

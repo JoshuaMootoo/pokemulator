@@ -13,7 +13,7 @@ internal sealed class Settings
 {
     // These are shared with the phone app, whose settings are otherwise its own.
     private const string EncountersKey = "encounters", SpecialKey = "special", HideGiftsKey = "hideGifts", OrderKey = "gameOrder", RulesKey = "defaultRules", PresetsKey = "rulePresets", LookKey = "look", OneLargeKey = "oneLargeScreen";
-    private const string ControlsKey = "pcControls", MutedKey = "pcMuted", TrackerKey = "pcTracker", WindowKey = "pcWindow";
+    private const string ControlsKey = "pcControls", MutedKey = "pcMuted", TrackerKey = "pcTracker", WindowKey = "pcWindow", SeenVersionKey = "pcSeenVersion";
 
     private static readonly string[] Known = [EncountersKey, SpecialKey, HideGiftsKey, OrderKey, RulesKey, PresetsKey, LookKey, OneLargeKey, ControlsKey, MutedKey, TrackerKey];
 
@@ -63,6 +63,9 @@ internal sealed class Settings
 
     /// <summary>Rules the player has saved to use again.</summary>
     public IReadOnlyList<RulePreset> Presets { get => RulePreset.Parse(_values.GetValueOrDefault(PresetsKey)); set => Set(PresetsKey, RulePreset.ToText(value)); }
+
+    /// <summary>The version whose changes the player has been shown. Null before there was such a list.</summary>
+    public string? SeenVersion { get => _values.GetValueOrDefault(SeenVersionKey); set => Set(SeenVersionKey, value ?? ""); }
 
     public bool Muted { get => GetBool(MutedKey, false); set => Set(MutedKey, value.ToString()); }
 

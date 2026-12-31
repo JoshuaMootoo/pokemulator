@@ -14,6 +14,18 @@ public enum WatchedRules
     LevelCap = 4,
 }
 
+/// <summary>What happens when every Pokemon in the party has fainted.</summary>
+public enum WhiteoutRule
+{
+    /// <summary>The run is over. It is backed up and the game starts again.</summary>
+    EndsRun,
+
+    /// <summary>It is counted, and the game carries on.</summary>
+    Counted,
+
+    Ignored,
+}
+
 /// <summary>The rules for one run. Those the game can be made to enforce are, and breaking the others is recorded.</summary>
 public sealed record NuzlockeRules
 {
@@ -27,6 +39,8 @@ public sealed record NuzlockeRules
 
     /// <summary>Those of the rules below that are only pointed out when broken, and not enforced.</summary>
     public WatchedRules OnlyWarn { get; set; }
+
+    public WhiteoutRule Whiteouts { get; set; }
 
     /// <summary>A Pokemon that died stays at 0 HP, whatever heals it.</summary>
     public bool DeadStayDead { get; set; } = true;

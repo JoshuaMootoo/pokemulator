@@ -82,7 +82,7 @@ public sealed class BackupTests : IDisposable
     [InlineData("""{"Version":1,"CreatedAt":"2026-12-28T00:00:00Z","Games":[{"Id":"../../../etc/pass","Name":"x","Files":{}}]}""")]
     [InlineData("""{"Version":1,"CreatedAt":"2026-12-28T00:00:00Z","Games":[{"Id":"0123456789ABCDEF","Name":"x","Files":{"../game.gba":"00"}}]}""")]
     [InlineData("""{"Version":1,"CreatedAt":"2026-12-28T00:00:00Z","Games":[{"Id":"0123456789ABCDEF","Name":"x","Files":{"game.gba":"00"}}]}""")]
-    [InlineData("""{"Version":2,"CreatedAt":"2026-12-28T00:00:00Z","Games":[]}""")]
+    [InlineData("""{"Version":99,"CreatedAt":"2026-12-28T00:00:00Z","Games":[]}""")]
     [InlineData("{}")]
     [InlineData("nonsense")]
     public void Refuses_contents_it_should_not_trust(string contents)

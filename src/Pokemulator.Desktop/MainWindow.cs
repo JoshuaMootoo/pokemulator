@@ -82,6 +82,7 @@ internal sealed class MainWindow : Window
         Attempt(_library.FinishInterruptedRestore);
         ShowLibrary();
         _pollTimer.Start();
+        ShowNewsOnce();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -269,8 +270,22 @@ internal sealed class MainWindow : Window
         };
         view.BackUpClicked += () => BackUp([.. games, .. waiting], $"Pokemulator backup {DateTime.Now:yyyy-MM-dd}.zip", _settings.Export());
         view.RestoreClicked += ChooseBackup;
+        view.NewsClicked += () => ShowNews(WhatsNew.All);
         _screen.Content = view;
     }
+
+    /// <summary>Tells the player what an update brought, the first time it opens.</summary>
+    private void ShowNewsOnce()
+    {
+        IReadOnlyList<WhatsNew> news = WhatsNew.Since(_settings.SeenVersion, isNewPlayer: _library.Games.Count == 0);
+        if (_settings.SeenVersion != WhatsNew.ThisVersion)
+            _settings.SeenVersion = WhatsNew.ThisVersion;
+        if (news.Count > 0)
+            ShowNews(news);
+    }
+
+    private void ShowNews(IReadOnlyList<WhatsNew> versions) => _dialogs.Show("What's new",
+        Ui.Column(18, versions.Select(v => Ui.Column(6, Ui.Heading(v.Version), Ui.Label(v.Text, 14)))), [DialogButton.Close], width: 560);
 
     // Look
 
@@ -458,8 +473,10 @@ internal sealed class MainWindow : Window
     private void Play(Game game)
     {
         CloseGame();
+        bool isOver = false;
         Attempt(() =>
         {
+            isOver = game.OpenRuns(_settings.DefaultRules).Latest is { HasFailed: true };
             _audio = new AudioOutput { Muted = _settings.Muted };
             _session = new GameSession(game.RomPath, game.Directory, _audio, _settings.DefaultRules);
             _game = game;
@@ -501,6 +518,8 @@ internal sealed class MainWindow : Window
         session.Synchronized(() => needsRules = session.Tracker?.NeedsRules ?? false);
         if (needsRules)
             ShowRules("Choose your rules", canCancel: false);
+        if (isOver)
+            ShowRunOver(); // The app closed before the player answered.
         PauseOrResume();
     }
 
@@ -648,7 +667,76 @@ internal sealed class MainWindow : Window
             Toast(entry.Text);
         if (entry.Kind == RunEventKind.RunStarted && _session!.Tracker!.StartedWithoutRules)
             ShowRules("Choose your rules for this run", canCancel: false);
+        if (entry.Kind == RunEventKind.RunFailed)
+            ShowRunOver();
     }
+
+    // Runs
+
+    private void ShowRunOver()
+    {
+        GameSession session = _session!;
+        session.Pause(); // So that the record on disk is up to date.
+        _dialogs.Show("You whited out", Ui.Label(RunLog.DescribeEnd(_game!.Runs), 14),
+        [
+            new DialogButton("Keep playing", () =>
+            {
+                session.Synchronized(() => session.Tracker!.KeepPlaying());
+                _tracker?.Refresh();
+                return true;
+            }),
+            DialogButton.Do("Start a new run", () => Dispatcher.UIThread.Post(StartNextRun)),
+        ], canClose: false);
+    }
+
+    private void StartNextRun() => ChangeRun("Backing up this run...", runs => runs.StartNext() is { } kept
+        ? $"Run {kept} is backed up in the run log." : "The game has started again.");
+
+    /// <param name="change">Returns what to tell the player.</param>
+    private void ChangeRun(string message, Func<RunHistory, string> change)
+    {
+        if (_game is not { } game)
+            return;
+        string done = "";
+        CloseGame(); // So that everything is on disk.
+        RunWithMessage(message, () => done = change(game.Runs), () =>
+        {
+            Play(game);
+            Toast(done);
+        }, () => Play(game));
+    }
+
+    private void ShowRunLog() => Attempt(() =>
+    {
+        _session!.Pause();
+        RunLog log = RunLog.Read(_game!.Runs);
+        Action close = () => { };
+        StackPanel list = Ui.Column(16, Ui.Label(log.Summary, 14));
+        foreach (RunLogRow row in log.Rows)
+        {
+            StackPanel entry = Ui.Column(4, Ui.Label(row.Title, 15, row.IsBest ? Ui.Good : Ui.Text), Ui.Label(row.Detail, colour: Ui.Muted));
+            if (row.CanReturn)
+                entry.Children.Add(Ui.Button($"Go back to run {row.Number}", () => _dialogs.Message($"Go back to run {row.Number}?", RunLog.AboutReturning,
+                    DialogButton.Do("Go back", () => Dispatcher.UIThread.Post(() =>
+                    {
+                        close();
+                        ChangeRun($"Going back to run {row.Number}...", runs =>
+                        {
+                            runs.GoBackTo(row.Number);
+                            return $"This is run {row.Number}.";
+                        });
+                    })), DialogButton.Cancel)));
+            list.Children.Add(entry);
+        }
+        close = _dialogs.Show("Run log", list,
+        [
+            new DialogButton("New run", () =>
+            {
+                _dialogs.Message("Start a new run?", RunLog.AboutStarting, DialogButton.Do("Start", () => Dispatcher.UIThread.Post(StartNextRun)), DialogButton.Cancel);
+                return true;
+            }), DialogButton.Close,
+        ], width: 520);
+    });
 
     // Party
 
@@ -789,6 +877,7 @@ internal sealed class MainWindow : Window
         if (session.Tracker is not null)
         {
             Add("Nuzlocke rules", () => ShowRules("Nuzlocke rules", canCancel: true));
+            Add("Run log", ShowRunLog);
             Add("Encounter list settings", ShowEncounterSettings);
         }
         Add("Look", ShowLook);
@@ -806,6 +895,7 @@ internal sealed class MainWindow : Window
         Add("Restart game", () => _dialogs.Message("Restart the game?", "Anything since your last in-game save is lost. Your Nuzlocke record is kept.",
             DialogButton.Do("Restart", session.Reset), DialogButton.Cancel));
         Add("Choose another game", () => { CloseGame(); ShowLibrary(); });
+        Add("What's new", () => ShowNews(WhatsNew.All));
         Add("Licences", ShowLicences);
         close = _dialogs.Show(game.Name, items, [DialogButton.Close], width: 380);
 

@@ -43,6 +43,9 @@ public enum RunEventKind
     RunFailed,
     StateLoaded,
     RulesChanged,
+    WhitedOut,
+    RunContinued,
+    RunCompleted,
 }
 
 public sealed class TrackedPokemon
@@ -92,6 +95,8 @@ public sealed record RunEvent(DateTimeOffset Time, RunEventKind Kind, string Tex
 /// <summary>Everything recorded about one playthrough.</summary>
 public sealed class NuzlockeRun
 {
+    /// <summary>Which attempt at this game it is, from 1. Zero in records from before runs were numbered.</summary>
+    public int Number { get; set; }
     public required uint TrainerId { get; init; }
     public required string PlayerName { get; init; }
     public required DateTimeOffset StartedAt { get; init; }
@@ -103,10 +108,26 @@ public sealed class NuzlockeRun
     /// <summary>Areas the player has walked in, oldest first.</summary>
     public List<int> VisitedAreas { get; set; } = [];
     public int Badges { get; set; }
+
+    /// <summary>A whiteout ended it. The app then offers the next run.</summary>
     public bool HasFailed { get; set; }
+    public int Whiteouts { get; set; }
+
+    /// <summary>The Champion has been beaten.</summary>
+    public bool IsCompleted { get; set; }
 
     [JsonIgnore]
     public int DeathCount => Pokemon.Count(p => p.IsDead);
+
+    [JsonIgnore]
+    public DateTimeOffset LastPlayed => Events.Count > 0 ? Events[^1].Time : StartedAt;
+
+    /// <summary>Whether two records are of the same playthrough, though maybe at different moments.</summary>
+    public bool IsSameAs(NuzlockeRun other) => (TrainerId, StartedAt) == (other.TrainerId, other.StartedAt);
+
+    /// <summary>How it is going, such as "3 badges  ·  2 dead".</summary>
+    public string DescribeProgress() => $"{Badges} {(Badges == 1 ? "badge" : "badges")}  ·  {DeathCount} dead"
+        + (Whiteouts == 0 ? "" : $"  ·  {Whiteouts} {(Whiteouts == 1 ? "whiteout" : "whiteouts")}");
 
     public TrackedPokemon? Find(string key) => Pokemon.Find(p => p.Key == key);
 

@@ -46,6 +46,13 @@ internal sealed class Preferences(Context context)
         set => _store.Edit()!.PutBoolean(OneLargeKey, value)!.Apply();
     }
 
+    /// <summary>The version whose changes the player has been shown. Null before there was such a list.</summary>
+    public string? SeenVersion
+    {
+        get => _store.GetString("seenVersion", null);
+        set => _store.Edit()!.PutString("seenVersion", value)!.Apply();
+    }
+
     /// <summary>How the first screen lists the games.</summary>
     public GameOrder Order
     {

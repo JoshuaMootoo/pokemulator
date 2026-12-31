@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Pokemulator.Core.Library;
 using Pokemulator.Core.Look;
+using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Desktop;
 
@@ -60,6 +61,7 @@ internal sealed class LibraryView : DockPanel
             backups.Children.Add(Ui.Button("Back up everything", () => BackUpClicked?.Invoke()));
         backups.Children.Add(Ui.Button("Restore a backup", () => RestoreClicked?.Invoke()));
         side.Children.Add(new MenuFrame(backups, 18));
+        side.Children.Add(Ui.Button($"What's new in {WhatsNew.ThisVersion}", () => NewsClicked?.Invoke()));
 
         var both = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,2*"), ColumnSpacing = 14, MaxWidth = 1080, Margin = new Thickness(18) };
         Grid.SetColumn(side, 1);
@@ -71,7 +73,7 @@ internal sealed class LibraryView : DockPanel
 
     /// <summary>Raised with a game, or null for the rules new runs start with.</summary>
     public event Action<Game?>? RulesClicked;
-    public event Action? LookClicked, AddClicked, BackUpClicked, RestoreClicked;
+    public event Action? LookClicked, AddClicked, BackUpClicked, RestoreClicked, NewsClicked;
     public event Action<GameOrder>? OrderPicked;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

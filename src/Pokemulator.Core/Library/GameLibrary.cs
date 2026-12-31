@@ -36,7 +36,10 @@ public sealed record Game(string Name, string Directory)
 
     /// <summary>This game's records. Only for use while it is not being played.</summary>
     /// <param name="defaults">The rules for a run nobody has picked any for.</param>
-    public RunStore OpenRuns(NuzlockeRules defaults) => new(Path.Combine(Directory, GameSession.RunsFolderName), defaults);
+    public RunStore OpenRuns(NuzlockeRules defaults) => Runs.OpenStore(defaults);
+
+    /// <summary>All of its runs, with those that were put away. Only change them while it is not being played.</summary>
+    public RunHistory Runs => new(Directory);
 }
 
 /// <summary>
