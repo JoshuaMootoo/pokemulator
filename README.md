@@ -167,7 +167,7 @@ Each in-game trainer has its own record, so starting a new game starts a new run
 
 Each attempt at a game is a numbered run. The **When you white out** rule decides what a whiteout does:
 
-- **Start a new run:** the run is over. The app asks first, then puts it away with its save, save states and record, and starts
+- **New run:** the run is over. The app asks first, then puts it away with its save, save states and record, and starts
   the game from the beginning with the same rules. You can also choose to keep playing.
 - **Only count it:** the number of whiteouts goes up and the game carries on.
 - **Off:** whiteouts are ignored.
