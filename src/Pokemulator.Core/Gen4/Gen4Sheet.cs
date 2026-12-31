@@ -8,7 +8,7 @@ namespace Pokemulator.Core.Gen4;
 internal static class Gen4Sheet
 {
     private const int Shedinja = 292;
-    private const int StatusOffset = 0x88, MaxHpOffset = 0x90;
+    private const int MaxHpOffset = 0x90;
 
     // The game keeps Speed third from last. People expect it at the end.
     private static readonly int[] StatOrder = [0, 1, 2, 4, 5, 3];
@@ -52,7 +52,7 @@ internal static class Gen4Sheet
             AbilityDescription = ability < tables.AbilityDescriptions.Length ? tables.AbilityDescriptions[ability] : "",
             Nature = Name(tables.NatureNames, nature),
             HeldItem = item == 0 ? null : Name(tables.ItemNames, item),
-            Status = inParty ? StatusName(data[StatusOffset]) : null,
+            Status = pokemon.Condition.Name(),
             Met = MetText(tables, moves, origins),
             Friendship = growth[0x0C],
             ExperienceToNextLevel = level >= 100 || levels.Length < (level + 2) * 4 ? null
@@ -161,18 +161,6 @@ internal static class Gen4Sheet
         254 => Gender.Female,
         0 => Gender.Male,
         _ => (personality & 0xFF) < ratio ? Gender.Female : Gender.Male,
-    };
-
-    private static string? StatusName(byte status) => status switch
-    {
-        0 => null,
-        _ when (status & 0x07) != 0 => "Asleep",
-        _ when (status & 0x80) != 0 => "Badly poisoned",
-        _ when (status & 0x08) != 0 => "Poisoned",
-        _ when (status & 0x10) != 0 => "Burned",
-        _ when (status & 0x20) != 0 => "Frozen",
-        _ when (status & 0x40) != 0 => "Paralysed",
-        _ => null,
     };
 
     private static string MetText(Gen4Tables tables, ReadOnlySpan<byte> moves, ReadOnlySpan<byte> origins)

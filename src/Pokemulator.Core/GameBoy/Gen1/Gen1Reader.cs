@@ -160,7 +160,7 @@ internal sealed class Gen1Reader : GameBoyReader
             Nature = null,
             CanHoldItems = false,
             HeldItem = null,
-            Status = Formulas.StatusName(raw[Shape.Status]),
+            Status = Conditions.FromFlags(raw[Shape.Status]).Name(),
             Met = null,
             Friendship = null,
             ExperienceToNextLevel = pokemon.Level >= Formulas.MaxLevel ? null : Math.Max(0, Formulas.Experience(growth, pokemon.Level + 1) - experience),

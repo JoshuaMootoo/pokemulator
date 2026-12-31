@@ -101,7 +101,7 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
   last.
 - **Save states:** six slots, plus one that undoes your last load. Loading a state normally takes the Nuzlocke record back
   with it. Turn that off in Nuzlocke rules to keep every death.
-- **Party:** each Pokemon has its HP and, under it in blue, how far it is to its next level. Tap one for its stats, hidden values and
+- **Party:** each Pokemon has its HP and, under it in blue, how far it is to its next level, with a label such as PSN when it has a condition. Tap one for its stats, hidden values and
   moves. Drag it onto another to swap them, while you are free to walk.
 - **Touch menus:** in Emerald, original or randomised, tap what you want on the game's picture, or click it on a PC. That covers
   battle menus and questions, the naming keyboard, the start menu, bag, party, shops and yes or no, and a tap anywhere moves a

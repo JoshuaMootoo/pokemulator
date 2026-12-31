@@ -20,6 +20,9 @@ public abstract record Pokemon
     public int Experience { get; init; }
     public int Hp { get; init; }
     public int MaxHp { get; init; }
+
+    /// <summary>Always none for boxed Pokemon.</summary>
+    public Condition Condition { get; init; }
     public abstract bool IsShiny { get; }
 
     /// <summary>For Unown, which letter, with A as zero.</summary>

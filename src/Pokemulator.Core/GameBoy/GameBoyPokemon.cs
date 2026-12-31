@@ -101,14 +101,4 @@ internal static class Formulas
 
     public static int ReadExperience(ReadOnlySpan<byte> pokemon) =>
         pokemon[0] << 16 | BinaryPrimitives.ReadUInt16BigEndian(pokemon[1..]);
-
-    public static string? StatusName(byte status) => status switch
-    {
-        _ when (status & 0x07) != 0 => "Asleep",
-        _ when (status & 0x08) != 0 => "Poisoned",
-        _ when (status & 0x10) != 0 => "Burned",
-        _ when (status & 0x20) != 0 => "Frozen",
-        _ when (status & 0x40) != 0 => "Paralysed",
-        _ => null,
-    };
 }

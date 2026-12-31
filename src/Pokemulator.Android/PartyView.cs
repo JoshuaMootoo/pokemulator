@@ -1,6 +1,7 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using Pokemulator.Core.Games;
 using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
@@ -28,7 +29,7 @@ internal sealed class PartyView : ScrollView
         {
             PartyMember member = party[i];
             LinearLayout row = Ui.Row(context);
-            string detail = member.IsEgg ? "" : member.IsDead ? "Dead" : $"Level {member.Level}, {member.Hp}/{member.MaxHp} HP";
+            string detail = member.IsEgg ? "" : member.IsDead ? "Dead" : $"Level {member.Level}, {member.Hp}/{member.MaxHp} HP{(member.Condition.Name() is { } condition ? $", {condition.ToLowerInvariant()}" : "")}";
             row.AddView(PokemonRow.Create(context, _sprites.Icon(member.Sprite), member.Name, detail, member.IsDead, () => Tapped?.Invoke(member)),
                 Ui.Linear(0, context.Dp(52), 1));
             AddArrow(row, "up", ["...k...", "..kkk..", ".kkkkk.", "kkkkkkk"], member, i > 0 ? party[i - 1] : null);

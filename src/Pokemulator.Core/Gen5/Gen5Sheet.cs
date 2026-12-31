@@ -8,7 +8,7 @@ namespace Pokemulator.Core.Gen5;
 internal static class Gen5Sheet
 {
     private const int Shedinja = 292;
-    private const int StatusOffset = 0x88, MaxHpOffset = 0x90;
+    private const int MaxHpOffset = 0x90;
 
     // The game keeps Speed third from last. People expect it at the end.
     private static readonly int[] StatOrder = [0, 1, 2, 4, 5, 3];
@@ -53,7 +53,7 @@ internal static class Gen5Sheet
             AbilityDescription = ability < tables.AbilityDescriptions.Length ? tables.AbilityDescriptions[ability] : "",
             Nature = Name(tables.NatureNames, nature),
             HeldItem = item == 0 ? null : Name(tables.ItemNames, item),
-            Status = inParty ? StatusName(data[StatusOffset]) : null,
+            Status = pokemon.Condition.Name(),
             Met = MetText(tables, origins),
             Friendship = growth[0x0C],
             ExperienceToNextLevel = level >= 100 || levels.Length < (level + 2) * 4 ? null
@@ -151,16 +151,6 @@ internal static class Gen5Sheet
             level++;
         return level;
     }
-
-    private static string? StatusName(byte status) => status switch
-    {
-        1 => "Paralysed",
-        2 => "Asleep",
-        3 => "Frozen",
-        4 => "Burned",
-        5 => "Poisoned",
-        _ => null,
-    };
 
     private static string MetText(Gen5Tables tables, ReadOnlySpan<byte> origins)
     {

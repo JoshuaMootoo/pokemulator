@@ -1,6 +1,8 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using Pokemulator.Core.Games;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
@@ -11,7 +13,7 @@ namespace Pokemulator.Android;
 /// </summary>
 internal sealed class PartyStrip : View
 {
-    private const int Slots = 6;
+    private const int Slots = 6, ConditionHeight = 11;
 
     private readonly bool _isColumn;
     private readonly Func<PartyMember, Bitmap?> _pictureOf;
@@ -35,7 +37,7 @@ internal sealed class PartyStrip : View
         if (_party.SequenceEqual(party))
             return;
         _party = party;
-        ContentDescription = string.Join(", ", party.Select(p => $"{p.Name} level {p.Level}{(p.IsDead ? " dead" : $" {p.Hp} of {p.MaxHp} HP")}"));
+        ContentDescription = string.Join(", ", party.Select(p => p.Spoken));
         Invalidate();
     }
 
@@ -140,6 +142,7 @@ internal sealed class PartyStrip : View
             Write(canvas, member.Name, at.CenterX(), at.Bottom - 8.5f * dp, 10, name, at.Width(), Paint.Align.Center!);
             if (!member.IsEgg)
                 DrawBars(canvas, member, at.Left + 2 * dp, at.Bottom - 7 * dp, at.Width() - 4 * dp, 2.5f * dp, 2 * dp);
+            DrawCondition(canvas, member, at.Right - 2 * dp, at.Top + 1 * dp);
             return;
         }
 
@@ -157,6 +160,7 @@ internal sealed class PartyStrip : View
             bool saysHp = at.Height() >= 46 * dp;
             float line = middle - (saysHp ? 7 : 1) * dp;
             float levelWidth = Write(canvas, levelText, at.Right, line, 12, level, width / 2, Paint.Align.Right!);
+            levelWidth += DrawCondition(canvas, member, at.Right - levelWidth - 5 * dp, line - 10 * dp);
             Write(canvas, member.Name, left, line, 14, name, width - levelWidth - 6 * dp);
             DrawBars(canvas, member, left, line + 7 * dp, width, 5 * dp, 3 * dp);
             if (saysHp)
@@ -164,6 +168,7 @@ internal sealed class PartyStrip : View
             return;
         }
         Write(canvas, member.Name, left, middle - 5 * dp, 12, name, width);
+        DrawCondition(canvas, member, at.Left + picture, at.CenterY() + picture / 2 - ConditionHeight * dp);
         Write(canvas, member.IsDead ? levelText : $"{levelText}  {member.Hp}/{member.MaxHp}", left, middle + 9 * dp, 10.5f, level, width);
         DrawBars(canvas, member, left, middle + 13 * dp, width, 4 * dp, 2.5f * dp);
     }
@@ -183,6 +188,18 @@ internal sealed class PartyStrip : View
         }
         canvas.DrawText(text, x, y, _paint);
         return width;
+    }
+
+    /// <summary>Three letters on a coloured label. Returns how much room it takes, which is none for a healthy one.</summary>
+    private float DrawCondition(Canvas canvas, PartyMember member, float right, float top)
+    {
+        if (member.Condition.Label() is not { } label)
+            return 0;
+        float dp = Context!.Dp(100) / 100f, width = 24 * dp;
+        _paint.Color = Ui.Shade(MenuColours.Behind(member.Condition));
+        canvas.DrawRoundRect(right - width, top, right, top + ConditionHeight * dp, 2 * dp, 2 * dp, _paint);
+        Write(canvas, label, right - width / 2, top + 8.5f * dp, 9, Color.White, width - 3 * dp, Paint.Align.Center!);
+        return width + 5 * dp;
     }
 
     /// <summary>HP, with how far it is to the next level right under it.</summary>

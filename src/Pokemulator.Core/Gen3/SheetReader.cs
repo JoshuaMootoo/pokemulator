@@ -49,7 +49,7 @@ internal static class SheetReader
             AbilityDescription = Description(memory, layout.AbilityDescriptions + (uint)ability * 4),
             Nature = GameText.ToTitleCase(Description(memory, layout.NatureNames + (uint)nature * 4)),
             HeldItem = item == 0 ? null : Name(memory, layout.Items, item, layout.Family.ItemCount, Tables.ItemSize, Tables.ItemNameLength),
-            Status = inParty ? StatusName(raw[80]) : null,
+            Status = pokemon.Condition.Name(),
             Met = MetText(data, misc[1], misc[2] & 0x7F),
             Friendship = blocks[9],
             ExperienceToNextLevel = level >= 100 ? null
@@ -210,18 +210,6 @@ internal static class SheetReader
         254 => Gender.Female,
         0 => Gender.Male,
         _ => (personality & 0xFF) < ratio ? Gender.Female : Gender.Male,
-    };
-
-    private static string? StatusName(byte status) => status switch
-    {
-        0 => null,
-        _ when (status & 0x07) != 0 => "Asleep",
-        _ when (status & 0x08) != 0 => "Poisoned",
-        _ when (status & 0x10) != 0 => "Burned",
-        _ when (status & 0x20) != 0 => "Frozen",
-        _ when (status & 0x40) != 0 => "Paralysed",
-        _ when (status & 0x80) != 0 => "Badly poisoned",
-        _ => null,
     };
 
     private static string MetText(GameData data, int place, int level) => place switch

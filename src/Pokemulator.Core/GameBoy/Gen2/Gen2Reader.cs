@@ -208,7 +208,7 @@ internal sealed class Gen2Reader : GameBoyReader
             AbilityDescription = null,
             Nature = null,
             HeldItem = raw[heldItem] == 0 ? null : _tables.ItemName(raw[heldItem]),
-            Status = inParty ? Formulas.StatusName(raw[Shape.Status]) : null,
+            Status = inParty ? Conditions.FromFlags(raw[Shape.Status]).Name() : null,
             Met = MetText(raw[met], raw[met + 1]),
             Friendship = pokemon.IsEgg ? null : raw[friendship],
             ExperienceToNextLevel = pokemon.Level >= Formulas.MaxLevel ? null : Math.Max(0, Formulas.Experience(growth, pokemon.Level + 1) - experience),

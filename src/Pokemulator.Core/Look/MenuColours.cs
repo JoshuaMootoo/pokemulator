@@ -1,4 +1,5 @@
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
 
 namespace Pokemulator.Core.Look;
 
@@ -134,6 +135,16 @@ public sealed class MenuColours
 
     /// <summary>The filled part of a bar for experience.</summary>
     public uint Experience => IsDark ? 0xFF58B4F6 : 0xFF2C82D6;
+
+    /// <summary>Behind the label of a condition, which is white.</summary>
+    public static uint Behind(Condition condition) => condition switch
+    {
+        Condition.Asleep => 0xFF62646E,
+        Condition.Poisoned or Condition.BadlyPoisoned => 0xFF8E3FA0,
+        Condition.Burned => 0xFFB8361A,
+        Condition.Frozen => 0xFF1F7391,
+        _ => 0xFF856300,
+    };
 
     public static MenuStyle StyleFor(GameConsole? console) => console switch
     {
