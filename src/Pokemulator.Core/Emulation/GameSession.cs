@@ -192,6 +192,22 @@ public sealed class GameSession : IDisposable
         return sheet;
     }
 
+    /// <summary>How far a Pokemon in the party is towards its next level, from 0 to 1. Zero at the last level, and null if that is unknown.</summary>
+    public double? LevelProgressOf(Pokemon pokemon)
+    {
+        double? progress = null;
+        Synchronized(() =>
+        {
+            if (_reader is null || pokemon.IsEgg)
+                return;
+            if (pokemon.Level >= Pokemon.LastLevel)
+                progress = 0; // The games show an empty bar too.
+            else if (_reader.ExperienceAround(pokemon.Species, pokemon.Level) is var (reached, next) && next > reached)
+                progress = Math.Clamp((double)(pokemon.Experience - reached) / (next - reached), 0, 1);
+        });
+        return progress;
+    }
+
     /// <summary>Swaps two party members. Returns false when the game is not in a state where that is safe.</summary>
     public bool TrySwapParty(string firstKey, string secondKey) => TryChange(reader => reader.TrySwapParty(firstKey, secondKey), firstKey, secondKey);
 

@@ -64,6 +64,8 @@ public sealed record Gen4Pokemon : Pokemon
             Nickname = Gen4Text.Decode(plain.Slice(Names, NicknameSize)),
             IsEgg = (BinaryPrimitives.ReadUInt32LittleEndian(plain[IvsOffset..]) & EggFlag) != 0,
             Level = inParty ? plain[PokemonCipher.LevelOffset] : 0,
+            Experience = BinaryPrimitives.ReadInt32LittleEndian(plain[(PokemonCipher.Growth + 8)..]),
+            Condition = inParty ? Conditions.FromFlags(plain[PokemonCipher.BoxSize]) : Condition.None,
             Hp = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(plain[PokemonCipher.HpOffset..]) : 0,
             MaxHp = inParty ? BinaryPrimitives.ReadUInt16LittleEndian(plain[(PokemonCipher.HpOffset + 2)..]) : 0,
         };

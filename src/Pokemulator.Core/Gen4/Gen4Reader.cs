@@ -122,6 +122,8 @@ internal sealed class Gen4Reader : IGameReader
         return Gen4Sheet.Read(_tables, data);
     }
 
+    public (int Reached, int Next)? ExperienceAround(int species, int level) => Gen4Sheet.ExperienceAround(_tables, species, level);
+
     public bool CanEncode(string name) => Gen4Text.CanEncode(name);
 
     public bool TryRename(string key, string name)
