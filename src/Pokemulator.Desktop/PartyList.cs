@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Pokemulator.Core.Games;
+using Pokemulator.Core.Look;
 using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Desktop;
@@ -36,7 +38,7 @@ internal sealed class PartyList : Control
         if (_party.SequenceEqual(party))
             return;
         _party = party;
-        AutomationProperties.SetName(this, string.Join(", ", party.Select(p => $"{p.Name} level {p.Level}{(p.IsDead ? " dead" : $" {p.Hp} of {p.MaxHp} HP")}")));
+        AutomationProperties.SetName(this, string.Join(", ", party.Select(p => p.Spoken)));
         InvalidateVisual();
     }
 
@@ -123,15 +125,28 @@ internal sealed class PartyList : Control
         }
         FormattedText level = Fit(member.IsDead ? "Dead" : $"Level {member.Level}", 12, member.IsDead ? Ui.Bad : member.AtLevelCap ? Ui.Warning : Ui.Muted, width);
         FormattedText hp = Fit($"{member.Hp} / {member.MaxHp} HP", 12, Ui.Muted, width);
-        const double bar = 7, space = 4;
-        double top = middle - (name.Height + level.Height + hp.Height + bar + space * 2) / 2;
+        const double bar = 7, progressBar = 4, space = 4;
+        double bars = member.LevelProgress is null ? bar : bar + 1 + progressBar;
+        double top = middle - (name.Height + level.Height + hp.Height + bars + space * 2) / 2;
         context.DrawText(name, new Point(left, top));
         context.DrawText(level, new Point(left, top += name.Height));
+        if (member.Condition.Label() is { } label)
+        {
+            FormattedText condition = Fit(label, 10, Brushes.White, 30);
+            var badge = new Rect(left + width - condition.Width - 8, top + 1, condition.Width + 8, level.Height - 2);
+            context.DrawRectangle(Ui.BrushOf(MenuColours.Behind(member.Condition)), null, badge, 3, 3);
+            context.DrawText(condition, new Point(badge.X + 4, badge.Center.Y - condition.Height / 2));
+        }
         double health = member.MaxHp > 0 ? Math.Clamp((double)member.Hp / member.MaxHp, 0, 1) : 0;
         top += level.Height + space;
         context.FillRectangle(Ui.BrushOf(Ui.Look.Track), new Rect(left, top, width, bar));
         context.FillRectangle(Ui.BrushOf(Ui.Look.Health(health)), new Rect(left, top, width * health, bar));
-        context.DrawText(hp, new Point(left, top + bar + space));
+        if (member.LevelProgress is { } progress)
+        {
+            context.FillRectangle(Ui.BrushOf(Ui.Look.Track), new Rect(left, top + bar + 1, width, progressBar));
+            context.FillRectangle(Ui.BrushOf(Ui.Look.Experience), new Rect(left, top + bar + 1, width * progress, progressBar));
+        }
+        context.DrawText(hp, new Point(left, top + bars + space));
     }
 
     private static FormattedText Fit(string text, double size, IBrush colour, double width)

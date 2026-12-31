@@ -41,6 +41,29 @@ public class GameBoyTests
         Assert.Equal((135, 179, 1059860), (Formulas.Experience(mediumSlow, 5), Formulas.Experience(mediumSlow, 6), Formulas.Experience(mediumSlow, 100)));
     }
 
+    [Fact]
+    public void Reads_how_far_a_pokemon_is_towards_its_next_level()
+    {
+        byte[] mediumSlow = [0x65, 0x8F, 100, 140];
+        (FakeGameBoy red, Gen1Layout first) = Gen1Game("Pokemon Red");
+        red.SetParty(first.Party, PokemonShape.Gen1, ("Biter", Rattata, 5, 9, 16));
+        red.Write(first.Party.PokemonAt(0) + (uint)PokemonShape.Gen1.Experience, [0, 0, 157]);
+        Gen1Reader old = Gen1Reader.TryCreate(red)!;
+        red.Write(new Gen1Tables(red, first).BaseStatsOf(Rattata) + 19, [3]);
+        red.Write(first.GrowthRates + 3 * 4, mediumSlow);
+        Pokemon biter = old.Read()!.Party[0];
+        Assert.Equal((157, (135, 179)), (biter.Experience, old.ExperienceAround(biter.Species, biter.Level)));
+
+        (FakeGameBoy crystal, Gen2Layout second) = Gen2Game("Pokemon Crystal");
+        crystal.SetParty(second.Party, PokemonShape.Gen2, ("Scout", Sentret, 5, 9, 16));
+        crystal.Write(second.Party.PokemonAt(0) + (uint)PokemonShape.Gen2.Experience, [0, 0, 157]);
+        Gen2Reader reader = Gen2Reader.TryCreate(crystal)!;
+        crystal.Write(second.BaseStats + (Sentret - 1) * 32 + 22, [3]);
+        crystal.Write(second.GrowthRates + 3 * 4, mediumSlow);
+        Pokemon scout = reader.Read()!.Party[0];
+        Assert.Equal((157, (135, 179)), (scout.Experience, reader.ExperienceAround(scout.Species, scout.Level)));
+    }
+
     [Theory]
     [InlineData("Pokemon Red")]
     [InlineData("Pokemon Blue")]

@@ -114,6 +114,8 @@ public sealed class GameReader : IGameReader
         return FindInBoxes(key, data) is not null ? SheetReader.Read(_memory, _layout, Data, data) : null;
     }
 
+    public (int Reached, int Next)? ExperienceAround(int species, int level) => SheetReader.ExperienceAround(_memory, _layout, species, level);
+
     public bool CanEncode(string name) => Gen3Text.CanEncode(name);
 
     public bool TryRename(string key, string name)

@@ -1,4 +1,6 @@
 using Pokemulator.Core.Emulation;
+using Pokemulator.Core.Games;
+using Pokemulator.Core.Gen3;
 using Pokemulator.Core.Library;
 using Pokemulator.Core.Look;
 
@@ -63,6 +65,47 @@ public class LookTests
         Assert.Equal(ruby, choice.For(null, deviceIsDark: true).Theme);
         Assert.False(choice.For(null, deviceIsDark: true).IsDark);
         Assert.True(new LookChoice(ruby, Brightness.Dark).For(null, deviceIsDark: false).IsDark);
+    }
+
+    [Fact]
+    public void Every_condition_has_a_readable_label()
+    {
+        Assert.Equal([null, "SLP", "PSN", "PSN", "BRN", "FRZ", "PAR"], Enum.GetValues<Condition>().Select(c => c.Label()));
+        Assert.All(Enum.GetValues<Condition>(), c => Assert.True(Shades.Contrast(Shades.White, MenuColours.Behind(c)) >= Shades.Readable, $"{c}"));
+    }
+
+    [Theory]
+    [InlineData(0x00, Condition.None)]
+    [InlineData(0x03, Condition.Asleep)]
+    [InlineData(0x08, Condition.Poisoned)]
+    [InlineData(0x10, Condition.Burned)]
+    [InlineData(0x20, Condition.Frozen)]
+    [InlineData(0x40, Condition.Paralysed)]
+    [InlineData(0x80, Condition.BadlyPoisoned)]
+    public void Reads_a_condition_from_the_party(byte stored, Condition condition)
+    {
+        byte[] data = PokemonBytes.Make(1000, 5, FakeRom.Mudkip, "Muddy");
+        data[80] = stored;
+        Assert.True(Gen3Pokemon.TryDecode(data, out Gen3Pokemon? pokemon));
+        Assert.Equal(condition, pokemon!.Condition);
+        Assert.True(Gen3Pokemon.TryDecode(data.AsSpan(0, Gen3Pokemon.BoxSize), out pokemon));
+        Assert.Equal(Condition.None, pokemon!.Condition);
+    }
+
+    /// <remarks>The numbers are ones that Black and Black 2 had.</remarks>
+    [Theory]
+    [InlineData(0, 0u, Condition.None)]
+    [InlineData(0, 1u, Condition.Paralysed)]
+    [InlineData(1, 0x22u, Condition.Asleep)]
+    [InlineData(2, 1u, Condition.Frozen)]
+    [InlineData(3, 1u, Condition.Burned)]
+    [InlineData(4, 1u, Condition.Poisoned)]
+    [InlineData(4, 0x1E79u, Condition.BadlyPoisoned)]
+    public void Reads_a_condition_during_a_fifth_generation_battle(int place, uint number, Condition condition)
+    {
+        var numbers = new uint[Conditions.BattleSize / 4];
+        numbers[place] = number;
+        Assert.Equal(condition, Conditions.FromBattle(System.Runtime.InteropServices.MemoryMarshal.AsBytes<uint>(numbers)));
     }
 
     [Fact]

@@ -17,6 +17,9 @@ public interface IGameReader
     /// <summary>The full details of a Pokemon in the party or PC, or null if it is in neither.</summary>
     PokemonSheet? ReadSheet(string key);
 
+    /// <summary>How much experience a species has when it reaches a level and the next one, or null if there is no next.</summary>
+    (int Reached, int Next)? ExperienceAround(int species, int level) => null;
+
     /// <summary>Whether the game has all the characters in a name.</summary>
     bool CanEncode(string name);
 
