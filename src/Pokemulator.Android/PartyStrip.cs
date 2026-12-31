@@ -142,7 +142,7 @@ internal sealed class PartyStrip : View
             Write(canvas, member.Name, at.CenterX(), at.Bottom - 8.5f * dp, 10, name, at.Width(), Paint.Align.Center!);
             if (!member.IsEgg)
                 DrawBars(canvas, member, at.Left + 2 * dp, at.Bottom - 7 * dp, at.Width() - 4 * dp, 2.5f * dp, 2 * dp);
-            DrawCondition(canvas, member, at.Right - 2 * dp, at.Top + 1 * dp);
+            DrawCondition(canvas, member, at.Right - 2 * dp, at.Top + size - ConditionHeight * dp);
             return;
         }
 
