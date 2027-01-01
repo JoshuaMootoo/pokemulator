@@ -4,6 +4,7 @@
 
 - Tap a party Pokemon to move it straight to a box, or an empty place in the party to pick one from a box.
 - On an unfolded phone or a tablet, the tracker opens over the game as a large menu, so encounters, caught Pokemon and history are easier to read. The game pauses while it is open.
+- In Emerald, Ruby and Sapphire, Wally's catching lesson no longer adds a Pokemon to your run or replaces your first one in the party. Runs that already have it are cleaned up.
 
 ## 0.20.0
 
