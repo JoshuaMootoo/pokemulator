@@ -40,6 +40,35 @@ public sealed class GameSessionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_directory, "runs", "run-1234ABCD.json")));
     }
 
+    [SkippableTheory]
+    [InlineData("BPEE")]
+    [InlineData("AXVE")]
+    public void The_catching_lesson_leaves_the_party_and_record_alone(string code)
+    {
+        RequireCore();
+        byte[] own = PokemonBytes.Make(1000, Player, Mudkip, "Muddy"), lent = PokemonBytes.Make(1001, Player, Zigzagoon, "ZIGZAGOON", level: 7);
+        string rom = new FakeRom(layout: GameLayouts.All.First(l => l.Code == code))
+            .SetParty(10, 0, own)
+            .LoadSave(10, Player, "JOSH")
+            .Walk(10, Petalburg)
+            .GivePokeBalls(10)
+            .StartLesson(200, own, lent)
+            .StartBattle(400, BattleTypes.WallyTutorial, PokemonBytes.Make(2001, 5, Poochyena, "POOCHYENA"))
+            .EndBattle(500, BattleOutcome.Caught)
+            .EndLesson(600, own)
+            .Save(_directory);
+
+        using var session = new GameSession(rom, _directory, new NoAudio());
+        foreach (int frames in new[] { 190, 160, 100, 100, 400 }) // Before it, on the way, in the battle, after that, and once it is over.
+        {
+            RunFrames(session, frames);
+            Assert.Equal("Muddy", Assert.Single(session.Latest!.Party).Nickname);
+        }
+        Assert.Equal("Muddy", Assert.Single(session.Tracker!.Run!.Pokemon).Nickname);
+        Assert.Empty(session.Tracker.Run.Encounters);
+        Assert.Single(session.Tracker.Run.Events, e => e.Kind is RunEventKind.Received or RunEventKind.Encounter); // The starter.
+    }
+
     [SkippableFact]
     public void After_a_whiteout_the_game_starts_again_and_the_run_can_be_gone_back_to()
     {
@@ -314,6 +343,30 @@ public sealed class GameSessionTests : IDisposable
         Assert.Equal(BoxMoveResult.Busy, session.TryMove(new BoxMove(muddy, null)));
 
         IEnumerable<string> Party() => session.Latest!.Party.Select(p => p.Nickname);
+    }
+
+    [SkippableFact]
+    public void Moves_pokemon_straight_from_the_party_to_a_box_and_back()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        string muddy = session.Latest!.Party[0].Key, biter = session.Latest.Party[1].Key;
+        var screen = new BoxScreen(session);
+        string boxed = screen.Boxed.Single().Key;
+        Assert.Null(screen.ChoiceToBox(boxed)); // It is there already.
+
+        Assert.Null(screen.Do(screen.ChoiceToBox(muddy)!));
+        Assert.Equal(["Biter"], screen.Party.Select(p => p.Name));
+        Assert.Equal(["Boxed", "Muddy"], screen.Boxed.Select(p => p.Name));
+        Assert.NotNull(screen.Do(screen.ChoiceToBox(biter)!)); // Nobody would be left.
+        Assert.Equal(["Biter"], screen.Party.Select(p => p.Name));
+
+        screen.Turn(1);
+        Assert.Empty(screen.Boxed);
+        screen.ShowFirstWithPokemon();
+        Assert.Null(screen.Do(BoxScreen.ChoiceToParty(screen.Boxed.Single(p => p.Key == muddy))));
+        Assert.Equal(["Biter", "Muddy"], screen.Party.Select(p => p.Name));
     }
 
     [SkippableFact]

@@ -48,6 +48,7 @@ public sealed class MainActivity : Activity
     private bool _muted;
     private readonly List<MenuDialog> _dialogs = [];
     private bool _working;
+    private bool _isInFront;
     private int? _area;
     private FrameLayout? _root;
     private LinearLayout? _toolbar;
@@ -115,6 +116,7 @@ public sealed class MainActivity : Activity
 
     protected override void OnPause()
     {
+        _isInFront = false;
         _session?.Pause();
         base.OnPause();
     }
@@ -122,6 +124,7 @@ public sealed class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        _isInFront = true;
         ResumeIfIdle();
     }
 
@@ -668,7 +671,8 @@ public sealed class MainActivity : Activity
         _gamepad.PenMoved += point => game.MovePen(point is null ? null : InGame(point));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this, isColumn: _shape == ScreenShape.Large, member => _sprites!.Icon(member.Sprite));
-        _party.Tapped += ShowPokemon;
+        _party.Tapped += member => ShowPokemon(member);
+        _party.EmptyTapped += () => ShowBoxPicker();
         _party.Swapped += (first, second) => SwapParty(first, second);
         _toolbar = BuildToolbar();
         _trackerHost = new FrameLayout(this);
@@ -743,12 +747,34 @@ public sealed class MainActivity : Activity
             return;
         _trackerHost.RemoveAllViews();
         ReleaseButtons();
-        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences, _sprites!) : null;
+        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences, _sprites!, IsTrackerPopUp ? ToggleTracker : null) : null;
         if (_tracker is not null)
         {
             _tracker.PokemonTapped += ShowPokemon;
-            _trackerHost.AddView(_tracker, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
+            if (IsTrackerPopUp)
+                AddPopUp(_trackerHost, _tracker);
+            else
+                _trackerHost.AddView(_tracker, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
         }
+        if (_tracker is not null && IsTrackerPopUp)
+            _session.Pause();
+        else
+            ResumeIfIdle();
+    }
+
+    /// <summary>On a large screen the tracker opens over the game and pauses it, as the menus do.</summary>
+    private bool IsTrackerPopUp => _shape == ScreenShape.Large;
+
+    /// <summary>Puts the tracker in the middle, with the rest of the screen darker. Touching there closes it.</summary>
+    private void AddPopUp(ViewGroup host, TrackerPanel tracker)
+    {
+        var shade = new FrameLayout(this) { ContentDescription = "Close the tracker" };
+        shade.SetBackgroundColor(new global::Android.Graphics.Color(0, 0, 0, 153)); // As dark as Android makes it behind a dialog.
+        shade.Click += (_, _) => ToggleTracker();
+        int margin = this.Dp(12), width = Math.Min(Resources!.DisplayMetrics!.WidthPixels - margin * 2, this.Dp(520));
+        var layout = new FrameLayout.LayoutParams(width, Ui.Fill, GravityFlags.Center) { TopMargin = margin, BottomMargin = margin };
+        shade.AddView(tracker, layout);
+        host.AddView(shade, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
     }
 
     private void OnRunEvent(RunEvent entry)
@@ -857,14 +883,54 @@ public sealed class MainActivity : Activity
     {
         GameSession session = _session!;
         var view = new PartyView(this, _sprites!);
-        view.Tapped += ShowPokemon;
+        view.Tapped += member => ShowPokemon(member, Refresh);
+        view.EmptyTapped += () => ShowBoxPicker(Refresh);
         view.Swapped += (first, second) =>
         {
             if (SwapParty(first, second))
-                view.Show(PartyMember.ReadAll(session));
+                Refresh();
         };
-        view.Show(PartyMember.ReadAll(session));
+        Refresh();
         ShowPaused(new MenuDialog(this, "Party").Content(view).Other("Close"));
+
+        void Refresh() => view.Show(PartyMember.ReadAll(session));
+    }
+
+    /// <summary>Lets the player pick a Pokemon from the PC to join the party.</summary>
+    /// <param name="moved">Called after one has.</param>
+    private void ShowBoxPicker(Action? moved = null)
+    {
+        if (_session is not { } session)
+            return;
+        var screen = new BoxScreen(session);
+        if (!screen.IsAvailable)
+        {
+            Toast("There are no boxes to take a Pokemon from yet.");
+            return;
+        }
+        screen.ShowFirstWithPokemon();
+        var view = new BoxesView(this, screen, _sprites!, showsParty: false);
+        MenuDialog dialog = new MenuDialog(this, "Move to your party").Content(view).Other("Close");
+        view.Tapped += entry =>
+        {
+            if (!Move(screen, BoxScreen.ChoiceToParty(entry), moved))
+                view.Show();
+            else
+                dialog.Dismiss();
+        };
+        ShowPaused(dialog);
+    }
+
+    private bool Move(BoxScreen screen, BoxScreen.Choice choice, Action? moved)
+    {
+        if (screen.Do(choice) is { } problem)
+        {
+            Toast(problem);
+            return false;
+        }
+        moved?.Invoke();
+        _tracker?.Refresh();
+        return true;
     }
 
     private void ShowBoxes(BoxScreen screen)
@@ -882,21 +948,37 @@ public sealed class MainActivity : Activity
                 })
                 .Other("Close");
             if (!entry.IsEgg)
-                dialog.Other("Details", () => ShowPokemon(entry.Key));
+                dialog.Other("Details", () => ShowPokemon(entry.Key, () => { screen.Refresh(); view.Show(); }));
             ShowPaused(dialog);
         };
         ShowPaused(new MenuDialog(this, "Boxes").Content(view).Other("Close"));
     }
 
-    private void ShowPokemon(PartyMember member)
+    /// <param name="moved">Called after it has gone to a box from here.</param>
+    private void ShowPokemon(PartyMember member, Action? moved = null)
     {
         if (member.IsEgg)
-            Toast("It is still an egg.");
+            ShowPaused(AddMoveToBox(new MenuDialog(this, member.Name).Message("It is still an egg."), member.Key, moved).Other("Close"));
         else
-            ShowPokemon(member.Key);
+            ShowPokemon(member.Key, moved);
     }
 
-    private void ShowPokemon(string key)
+    /// <summary>Adds a button to move a Pokemon to the PC, if it is in the party and there is room.</summary>
+    private MenuDialog AddMoveToBox(MenuDialog dialog, string key, Action? moved)
+    {
+        var screen = new BoxScreen(_session!);
+        if (screen.ChoiceToBox(key) is { } choice)
+            dialog.Wide(choice.Label, () =>
+            {
+                if (Move(screen, choice, moved))
+                    dialog.Dismiss();
+            });
+        return dialog;
+    }
+
+    private void ShowPokemon(string key) => ShowPokemon(key, moved: null);
+
+    private void ShowPokemon(string key, Action? moved)
     {
         if (_session is not { } session)
             return;
@@ -909,7 +991,7 @@ public sealed class MainActivity : Activity
         MenuDialog dialog = sheet is null
             ? new MenuDialog(this, tracked!.Nickname).Message("Not in your party or PC, so there are no details to show.")
             : new MenuDialog(this, SheetReport.Title(sheet)).Content(new PokemonView(this, sheet, _sprites!.Front(sheet.Pokemon.Sprite)));
-        dialog.Other("Close");
+        AddMoveToBox(dialog, key, moved).Other("Close");
         if (sheet is not null)
             dialog.Other("Rename", () => ShowRename(sheet));
         if (tracked is not null)
@@ -1043,7 +1125,8 @@ public sealed class MainActivity : Activity
 
     private void ResumeIfIdle()
     {
-        if (_dialogs.Count == 0 && _layoutEditor is null)
+        // The phone can be folded while another app is in front.
+        if (_isInFront && _dialogs.Count == 0 && _layoutEditor is null && !(_tracker is not null && IsTrackerPopUp))
             _session?.Resume();
     }
 

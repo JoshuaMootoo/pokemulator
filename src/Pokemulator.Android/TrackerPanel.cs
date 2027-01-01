@@ -20,23 +20,35 @@ internal sealed class TrackerPanel : LinearLayout
     private MenuDialog? _question;
     private TrackerTab _tab;
 
-    public TrackerPanel(Context context, GameSession session, Preferences preferences, Sprites sprites) : base(context)
+    /// <param name="close">For a pop-up: what its Close button does. Without it, the panel fills the space it is given.</param>
+    public TrackerPanel(Context context, GameSession session, Preferences preferences, Sprites sprites, Action? close = null) : base(context)
     {
         (_session, _preferences, _sprites) = (session, preferences, sprites);
         Orientation = Orientation.Vertical;
-        Background = new PageDrawable(context);
-        int pad = context.Dp(10);
-        SetPadding(pad, pad, pad, pad);
         Clickable = true; // Keeps touches from falling through to the buttons underneath.
 
-        LinearLayout top = Ui.Framed(Ui.Column(context), 13);
+        LinearLayout top = Ui.Column(context);
         top.AddView(_summary = Ui.Label(context, "", 14, title: true));
         top.AddView(_tabs = new LinearLayout(context), Ui.Below(context.Dp(8)));
         AddView(top);
         _rows = Ui.Column(context);
         LayoutParams rest = Ui.Below(context.Dp(8), 0);
         rest.Weight = 1;
-        AddView(Ui.Framed(Ui.Scrolling(_rows), 11), rest);
+        ScrollView list = Ui.Scrolling(_rows);
+        AddView(list, rest);
+        if (close is not null)
+        {
+            Ui.Framed(this, 16);
+            AddView(Ui.Button(context, "Close", close), Ui.Below(context.Dp(14), context.Dp(46)));
+        }
+        else
+        {
+            Background = new PageDrawable(context);
+            int pad = context.Dp(10);
+            SetPadding(pad, pad, pad, pad);
+            Ui.Framed(top, 13);
+            Ui.Framed(list, 11);
+        }
         Refresh();
     }
 

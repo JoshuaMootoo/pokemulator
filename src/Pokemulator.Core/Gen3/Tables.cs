@@ -25,6 +25,7 @@ internal static class Tables
     // Offsets inside save block 1
     public const uint MapGroup = 0x04;
     public const uint MapNumber = 0x05;
+    public const uint SavedParty = 0x238; // In Ruby, Sapphire and Emerald.
 
     // Offsets inside save block 2
     public const uint PlayerName = 0x00;

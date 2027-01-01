@@ -5,8 +5,8 @@
     <OutputType>Exe</OutputType>
     <ApplicationId>com.joshuamootoo.pokemulator</ApplicationId>
     <ApplicationTitle>Pokemulator</ApplicationTitle>
-    <ApplicationVersion>23</ApplicationVersion>
-    <ApplicationDisplayVersion>0.20.0</ApplicationDisplayVersion>
+    <ApplicationVersion>24</ApplicationVersion>
+    <ApplicationDisplayVersion>0.21.0</ApplicationDisplayVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>

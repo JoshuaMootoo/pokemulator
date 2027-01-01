@@ -191,15 +191,16 @@ internal sealed class RulesForm : StackPanel
     }
 }
 
-/// <summary>The party and one PC box, to move Pokemon between them.</summary>
+/// <summary>The party and one PC box, to move Pokemon between them, or only the box to pick one from.</summary>
 internal sealed class BoxesForm : StackPanel
 {
     private readonly BoxScreen _screen;
+    private readonly bool _showsParty;
     private readonly Sprites _sprites;
 
-    public BoxesForm(BoxScreen screen, Sprites sprites)
+    public BoxesForm(BoxScreen screen, Sprites sprites, bool showsParty = true)
     {
-        (_screen, _sprites) = (screen, sprites);
+        (_screen, _sprites, _showsParty) = (screen, sprites, showsParty);
         Spacing = 6;
         Show();
     }
@@ -209,8 +210,11 @@ internal sealed class BoxesForm : StackPanel
     public void Show()
     {
         Children.Clear();
-        Children.Add(Ui.Heading("Your party"));
-        Children.Add(Entries(_screen.Party));
+        if (_showsParty)
+        {
+            Children.Add(Ui.Heading("Your party"));
+            Children.Add(Entries(_screen.Party));
+        }
 
         Button previous = Turn(["...k", "..kk", ".kkk", "kkkk", ".kkk", "..kk", "...k"], "Previous box", -1), next = Turn(PixelArt.Cursor, "Next box", 1);
         DockPanel.SetDock(previous, Dock.Left);

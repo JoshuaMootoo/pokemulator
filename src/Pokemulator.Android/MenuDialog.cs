@@ -39,6 +39,13 @@ internal sealed class MenuDialog : Dialog
         return this;
     }
 
+    /// <summary>A button as wide as the dialog, under what is there already. It does not close the dialog.</summary>
+    public MenuDialog Wide(string label, Action clicked)
+    {
+        _frame.AddView(Ui.Button(Context, label, clicked), Ui.Below(Context.Dp(12), Context.Dp(46)));
+        return this;
+    }
+
     /// <summary>Lines to pick one of, which also closes the dialog.</summary>
     /// <param name="chosen">The one that is picked now, or -1.</param>
     public MenuDialog Items(IEnumerable<string> labels, Action<int> picked, int chosen = -1)

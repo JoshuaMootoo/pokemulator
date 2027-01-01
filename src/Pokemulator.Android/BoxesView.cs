@@ -4,16 +4,17 @@ using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Android;
 
-/// <summary>The party and one PC box, to move Pokemon between them.</summary>
+/// <summary>The party and one PC box, to move Pokemon between them, or only the box to pick one from.</summary>
 internal sealed class BoxesView : ScrollView
 {
     private readonly BoxScreen _screen;
     private readonly Sprites _sprites;
     private readonly LinearLayout _rows;
+    private readonly bool _showsParty;
 
-    public BoxesView(Context context, BoxScreen screen, Sprites sprites) : base(context)
+    public BoxesView(Context context, BoxScreen screen, Sprites sprites, bool showsParty = true) : base(context)
     {
-        (_screen, _sprites) = (screen, sprites);
+        (_screen, _sprites, _showsParty) = (screen, sprites, showsParty);
         AddView(_rows = Ui.Column(context));
         Show();
     }
@@ -24,8 +25,11 @@ internal sealed class BoxesView : ScrollView
     {
         Context context = Context!;
         _rows.RemoveAllViews();
-        _rows.AddView(Ui.Heading(context, "Your party"));
-        AddEntries(_screen.Party);
+        if (_showsParty)
+        {
+            _rows.AddView(Ui.Heading(context, "Your party"));
+            AddEntries(_screen.Party);
+        }
 
         LinearLayout header = Ui.Row(context);
         TextView title = Ui.Heading(context, _screen.Title);
@@ -33,7 +37,7 @@ internal sealed class BoxesView : ScrollView
         header.AddView(Turn(["...k", "..kk", ".kkk", "kkkk", ".kkk", "..kk", "...k"], "Previous box", -1), Ui.Linear(context.Dp(48), context.Dp(44)));
         header.AddView(title, Ui.Linear(0, Ui.Wrap, 1));
         header.AddView(Turn(Core.Look.PixelArt.Cursor, "Next box", 1), Ui.Linear(context.Dp(48), context.Dp(44)));
-        _rows.AddView(header, Ui.Below(context.Dp(10)));
+        _rows.AddView(header, Ui.Below(context.Dp(_showsParty ? 10 : 0)));
         if (_screen.Note is { } note)
             _rows.AddView(Ui.Label(context, note, 13, Ui.Muted));
         if (_screen.Boxed.Count == 0)

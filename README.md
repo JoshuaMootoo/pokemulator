@@ -112,7 +112,9 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
   battle menus and questions, the naming keyboard, the start menu, bag, party, shops and yes or no, and a tap anywhere moves a
   message on. Amounts, the rest of a list that scrolls, PC storage and the options screen still need the buttons. Pressing a
   button calls off a tap.
-- **Boxes:** Menu > Boxes moves Pokemon between your party and the PC while you are free to walk. A Pokemon keeps the HP it had.
+- **Boxes:** tap a party Pokemon and choose Move to send it to the first box with room, or tap an empty place in the party to
+  pick one from a box. Menu > Boxes shows both together, to choose the box or swap two Pokemon. All of it works while you are
+  free to walk. A Pokemon keeps the HP it had.
   Save in the game to keep the change in its save file. In generations 1 and 2, using a box other than the game's current one
   saves the game, just as changing box at a PC does, so you need to have saved once before. In generation 1 the other boxes
   appear after you change box at a PC for the first time.
@@ -157,7 +159,7 @@ is copied in like one you add yourself, and starts. The one you were playing is 
 - **Screen layout:** Menu > Screen layout lets you drag and resize the game's picture and each button, and fade the buttons.
   Upright, sideways and unfolded have their own layouts. A DS game's two screens move separately.
 - **Foldables and tablets:** on a screen at least 600 dp wide, your party, where you are and how the run is going stay beside
-  the game, with the buttons under both.
+  the game, with the buttons under both. The tracker opens over the game and pauses it.
 - **Controllers:** Bluetooth and USB controllers work straight away, with the D-pad or left stick to move, the right trigger to
   change speed and the left trigger to open the menu. Menu > Controller changes any of it. Keyboards work too.
 
