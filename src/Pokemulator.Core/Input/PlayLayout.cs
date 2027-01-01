@@ -31,6 +31,7 @@ public readonly record struct PlayContents(ScreenShape Shape, float Density, int
 /// <param name="Status">Where the player is and how the run goes. Has no size when that is somewhere else, or there is no room.</param>
 /// <param name="Screens">The game's picture, or the DS's upper and lower screens. With one large, that one and then the small one.</param>
 /// <param name="Party">Has no size when there is no party to show.</param>
+/// <param name="Tracker">On a large screen, all of it: the tracker pops up in the middle.</param>
 public sealed record PlayLayout(Area Status, Area Toolbar, Area Party, Area Buttons, Area Tracker, IReadOnlyList<Area> Screens)
 {
     /// <summary>In dp, as is everything below.</summary>
@@ -126,7 +127,7 @@ public sealed record PlayLayout(Area Status, Area Toolbar, Area Party, Area Butt
             new Area(0, 0, width, bar),
             new Area(width - side, bar, side, contents.HasParty ? game : 0),
             buttons,
-            buttons,
+            new Area(0, 0, width, height),
             PlaceScreens(new Area(0, bar, width - side, game), contents, buttons));
     }
 
