@@ -96,7 +96,7 @@ public sealed class BoxScreen
         if (roomy.Length == 0)
             return null;
         PcBox box = _boxes[roomy[0]];
-        return new Choice($"Move to {box.Name}{(box.SavesGame ? " (saves the game)" : "")}", new BoxMove(partyKey, null, roomy[0]));
+        return new Choice($"Move to {(box.Name.Trim().Length > 0 ? box.Name : $"box {roomy[0] + 1}")}{(box.SavesGame ? " (saves the game)" : "")}", new BoxMove(partyKey, null, roomy[0]));
     }
 
     public static Choice ChoiceToParty(Entry boxed) => new("Move to your party", new BoxMove(null, boxed.Key));
