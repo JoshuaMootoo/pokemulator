@@ -20,6 +20,7 @@ internal sealed class PartyView : ScrollView
 
     public event Action<PartyMember>? Tapped;
     public event Action<PartyMember, PartyMember>? Swapped;
+    public event Action? EmptyTapped;
 
     public void Show(IReadOnlyList<PartyMember> party)
     {
@@ -36,6 +37,8 @@ internal sealed class PartyView : ScrollView
             AddArrow(row, "down", ["kkkkkkk", ".kkkkk.", "..kkk..", "...k..."], member, i < party.Count - 1 ? party[i + 1] : null);
             _rows.AddView(row, Ui.Below(i == 0 ? 0 : context.Dp(5)));
         }
+        if (party.Count < PartyMember.Most)
+            _rows.AddView(Ui.Button(context, "Move one from a box", () => EmptyTapped?.Invoke()), Ui.Below(context.Dp(8), context.Dp(46)));
     }
 
     private void AddArrow(LinearLayout row, string direction, string[] arrow, PartyMember member, PartyMember? other)

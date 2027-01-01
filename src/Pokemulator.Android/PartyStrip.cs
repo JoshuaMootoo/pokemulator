@@ -9,17 +9,18 @@ namespace Pokemulator.Android;
 
 /// <summary>
 /// Your party at a glance: two rows of three, one row where there is little height, or a column beside the game. Tap one for
-/// its details, or drag it onto another to swap them.
+/// its details, drag it onto another to swap them, or tap an empty place to fill it from a box.
 /// </summary>
 internal sealed class PartyStrip : View
 {
-    private const int Slots = 6, ConditionHeight = 11;
+    private const int Slots = PartyMember.Most, ConditionHeight = 11;
 
     private readonly bool _isColumn;
     private readonly Func<PartyMember, Bitmap?> _pictureOf;
     private readonly Paint _paint = new(PaintFlags.AntiAlias);
     private IReadOnlyList<PartyMember> _party = [];
     private string? _touchedKey;
+    private bool _touchedEmpty;
     private float _dragX, _dragY, _grabX, _grabY;
 
     public PartyStrip(Context context, bool isColumn, Func<PartyMember, Bitmap?> pictureOf) : base(context)
@@ -31,6 +32,7 @@ internal sealed class PartyStrip : View
 
     public event Action<PartyMember>? Tapped;
     public event Action<PartyMember, PartyMember>? Swapped;
+    public event Action? EmptyTapped;
 
     public void Show(IReadOnlyList<PartyMember> party)
     {
@@ -51,6 +53,7 @@ internal sealed class PartyStrip : View
         {
             case MotionEventActions.Down:
                 _touchedKey = under < _party.Count && under >= 0 ? _party[under].Key : null;
+                _touchedEmpty = IsEmpty(under);
                 if (_touchedKey is not null)
                 {
                     RectF slot = PlaceOf(under);
@@ -64,8 +67,11 @@ internal sealed class PartyStrip : View
             case MotionEventActions.Up:
                 // By key, because the party can change under the finger.
                 PartyMember? touched = _party.FirstOrDefault(p => p.Key == _touchedKey);
-                _touchedKey = null;
-                if (touched is not null && under >= 0 && under < _party.Count)
+                bool empty = _touchedEmpty && IsEmpty(under);
+                (_touchedKey, _touchedEmpty) = (null, false);
+                if (empty)
+                    EmptyTapped?.Invoke();
+                else if (touched is not null && under >= 0 && under < _party.Count)
                 {
                     if (touched == _party[under])
                         Tapped?.Invoke(touched);
@@ -74,7 +80,7 @@ internal sealed class PartyStrip : View
                 }
                 break;
             case MotionEventActions.Cancel:
-                _touchedKey = null;
+                (_touchedKey, _touchedEmpty) = (null, false);
                 break;
         }
         Invalidate();
@@ -86,12 +92,17 @@ internal sealed class PartyStrip : View
         int target = _touchedKey is null ? -1 : SlotAt(_dragX, _dragY);
         for (int i = 0; i < _party.Count && i < Slots; i++)
             DrawMember(canvas, PlaceOf(i), _party[i], isLit: _party[i].Key == _touchedKey || i == target);
+        for (int i = _party.Count; i < Slots && _party.Count > 0; i++)
+            DrawEmpty(canvas, PlaceOf(i), saysWhat: i == _party.Count && Columns < Slots);
         if (_touchedKey is null || _party.ToList().FindIndex(p => p.Key == _touchedKey) is not (>= 0 and var held) || held == target)
             return;
         RectF place = PlaceOf(held);
         place.OffsetTo(_dragX + _grabX, _dragY + _grabY);
         DrawMember(canvas, place, _party[held], isLit: true);
     }
+
+    /// <summary>False before there is a party at all, as there are no boxes then either.</summary>
+    private bool IsEmpty(int slot) => _party.Count > 0 && slot >= _party.Count && slot < Slots;
 
     private int Columns
     {
@@ -122,6 +133,9 @@ internal sealed class PartyStrip : View
             return -1;
         return Enumerable.Range(0, Slots).MinBy(i => Math.Abs(PlaceOf(i).CenterX() - x) + Math.Abs(PlaceOf(i).CenterY() - y));
     }
+
+    private void DrawEmpty(Canvas canvas, RectF at, bool saysWhat) =>
+        Write(canvas, saysWhat ? "+ From a box" : "+", at.CenterX(), at.CenterY() + Context!.Dp(5), 13, Ui.Muted, at.Width(), Paint.Align.Center!);
 
     private void DrawMember(Canvas canvas, RectF at, PartyMember member, bool isLit)
     {

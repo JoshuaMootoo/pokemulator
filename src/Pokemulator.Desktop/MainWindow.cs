@@ -534,11 +534,12 @@ internal sealed class MainWindow : Window
         _tracker.Party.Clicked += member =>
         {
             if (member.IsEgg)
-                Toast("It is still an egg.");
+                _dialogs.Message(member.Name, "It is still an egg.", [.. MoveToBoxButton(member.Key, moved: null), DialogButton.Close]);
             else
                 ShowPokemon(member.Key);
         };
         _tracker.Party.Swapped += SwapParty;
+        _tracker.Party.EmptyClicked += ShowBoxPicker;
         _toolbar = BuildToolbar(game);
 
         (_view!.Parent as Panel)?.Children.Remove(_view);
@@ -762,13 +763,58 @@ internal sealed class MainWindow : Window
                 _tracker?.Update();
             }, ButtonKind.Row)));
             DialogButton[] buttons = entry.IsEgg ? [DialogButton.Close]
-                : [new DialogButton("Details", () => { ShowPokemon(entry.Key); return true; }), DialogButton.Close];
+                : [new DialogButton("Details", () => { ShowPokemon(entry.Key, () => { screen.Refresh(); form.Show(); }); return true; }), DialogButton.Close];
             close = _dialogs.Show(entry.Text, choices, buttons, width: 380);
         };
         _dialogs.Show("Boxes", form, [DialogButton.Close], width: 620);
     }
 
-    private void ShowPokemon(string key)
+    /// <summary>Lets the player pick a Pokemon from the PC to join the party.</summary>
+    private void ShowBoxPicker()
+    {
+        if (_session is not { } session)
+            return;
+        var screen = new BoxScreen(session);
+        if (!screen.IsAvailable)
+        {
+            Toast("There are no boxes to take a Pokemon from yet.");
+            return;
+        }
+        screen.ShowFirstWithPokemon();
+        var form = new BoxesForm(screen, _sprites!, showsParty: false);
+        Action close = _dialogs.Show("Move to your party", form, [DialogButton.Close], width: 620);
+        form.Clicked += entry =>
+        {
+            if (Move(screen, BoxScreen.ChoiceToParty(entry), moved: null))
+                close();
+            else
+                form.Show();
+        };
+    }
+
+    private bool Move(BoxScreen screen, BoxScreen.Choice choice, Action? moved)
+    {
+        if (screen.Do(choice) is { } problem)
+        {
+            Toast(problem);
+            return false;
+        }
+        moved?.Invoke();
+        _tracker?.Update();
+        return true;
+    }
+
+    /// <summary>A button to move a Pokemon to the PC, if it is in the party and there is room.</summary>
+    private DialogButton[] MoveToBoxButton(string key, Action? moved)
+    {
+        var screen = new BoxScreen(_session!);
+        return screen.ChoiceToBox(key) is { } choice ? [new DialogButton(choice.Label, () => Move(screen, choice, moved))] : [];
+    }
+
+    private void ShowPokemon(string key) => ShowPokemon(key, moved: null);
+
+    /// <param name="moved">Called after it has gone to a box from here.</param>
+    private void ShowPokemon(string key, Action? moved)
     {
         if (_session is not { } session)
             return;
@@ -783,7 +829,7 @@ internal sealed class MainWindow : Window
         if (sheet is null && dead is null)
             return;
 
-        List<DialogButton> buttons = [];
+        List<DialogButton> buttons = [.. MoveToBoxButton(key, moved)];
         if (dead is { } isDead)
             buttons.Add(new DialogButton(isDead ? "Mark alive" : "Mark dead", () =>
             {

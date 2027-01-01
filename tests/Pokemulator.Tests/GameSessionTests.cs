@@ -317,6 +317,30 @@ public sealed class GameSessionTests : IDisposable
     }
 
     [SkippableFact]
+    public void Moves_pokemon_straight_from_the_party_to_a_box_and_back()
+    {
+        RequireCore();
+        using var session = new GameSession(DemoGame.Create(false).Save(_directory), _directory, new NoAudio());
+        RunFrames(session, 420);
+        string muddy = session.Latest!.Party[0].Key, biter = session.Latest.Party[1].Key;
+        var screen = new BoxScreen(session);
+        string boxed = screen.Boxed.Single().Key;
+        Assert.Null(screen.ChoiceToBox(boxed)); // It is there already.
+
+        Assert.Null(screen.Do(screen.ChoiceToBox(muddy)!));
+        Assert.Equal(["Biter"], screen.Party.Select(p => p.Name));
+        Assert.Equal(["Boxed", "Muddy"], screen.Boxed.Select(p => p.Name));
+        Assert.NotNull(screen.Do(screen.ChoiceToBox(biter)!)); // Nobody would be left.
+        Assert.Equal(["Biter"], screen.Party.Select(p => p.Name));
+
+        screen.Turn(1);
+        Assert.Empty(screen.Boxed);
+        screen.ShowFirstWithPokemon();
+        Assert.Null(screen.Do(BoxScreen.ChoiceToParty(screen.Boxed.Single(p => p.Key == muddy))));
+        Assert.Equal(["Biter", "Muddy"], screen.Party.Select(p => p.Name));
+    }
+
+    [SkippableFact]
     public void Does_not_heal_through_the_pc()
     {
         RequireCore();

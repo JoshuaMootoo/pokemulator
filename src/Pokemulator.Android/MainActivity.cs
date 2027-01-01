@@ -668,7 +668,8 @@ public sealed class MainActivity : Activity
         _gamepad.PenMoved += point => game.MovePen(point is null ? null : InGame(point));
         _gamepad.KeysChanged += keys => { _touchKeys = keys; SendKeys(); };
         _party = new PartyStrip(this, isColumn: _shape == ScreenShape.Large, member => _sprites!.Icon(member.Sprite));
-        _party.Tapped += ShowPokemon;
+        _party.Tapped += member => ShowPokemon(member);
+        _party.EmptyTapped += () => ShowBoxPicker();
         _party.Swapped += (first, second) => SwapParty(first, second);
         _toolbar = BuildToolbar();
         _trackerHost = new FrameLayout(this);
@@ -857,14 +858,54 @@ public sealed class MainActivity : Activity
     {
         GameSession session = _session!;
         var view = new PartyView(this, _sprites!);
-        view.Tapped += ShowPokemon;
+        view.Tapped += member => ShowPokemon(member, Refresh);
+        view.EmptyTapped += () => ShowBoxPicker(Refresh);
         view.Swapped += (first, second) =>
         {
             if (SwapParty(first, second))
-                view.Show(PartyMember.ReadAll(session));
+                Refresh();
         };
-        view.Show(PartyMember.ReadAll(session));
+        Refresh();
         ShowPaused(new MenuDialog(this, "Party").Content(view).Other("Close"));
+
+        void Refresh() => view.Show(PartyMember.ReadAll(session));
+    }
+
+    /// <summary>Lets the player pick a Pokemon from the PC to join the party.</summary>
+    /// <param name="moved">Called after one has.</param>
+    private void ShowBoxPicker(Action? moved = null)
+    {
+        if (_session is not { } session)
+            return;
+        var screen = new BoxScreen(session);
+        if (!screen.IsAvailable)
+        {
+            Toast("There are no boxes to take a Pokemon from yet.");
+            return;
+        }
+        screen.ShowFirstWithPokemon();
+        var view = new BoxesView(this, screen, _sprites!, showsParty: false);
+        MenuDialog dialog = new MenuDialog(this, "Move to your party").Content(view).Other("Close");
+        view.Tapped += entry =>
+        {
+            if (!Move(screen, BoxScreen.ChoiceToParty(entry), moved))
+                view.Show();
+            else
+                dialog.Dismiss();
+        };
+        ShowPaused(dialog);
+    }
+
+    private bool Move(BoxScreen screen, BoxScreen.Choice choice, Action? moved)
+    {
+        if (screen.Do(choice) is { } problem)
+        {
+            Toast(problem);
+            return false;
+        }
+        moved?.Invoke();
+        _tracker?.Refresh();
+        return true;
     }
 
     private void ShowBoxes(BoxScreen screen)
@@ -882,21 +923,37 @@ public sealed class MainActivity : Activity
                 })
                 .Other("Close");
             if (!entry.IsEgg)
-                dialog.Other("Details", () => ShowPokemon(entry.Key));
+                dialog.Other("Details", () => ShowPokemon(entry.Key, () => { screen.Refresh(); view.Show(); }));
             ShowPaused(dialog);
         };
         ShowPaused(new MenuDialog(this, "Boxes").Content(view).Other("Close"));
     }
 
-    private void ShowPokemon(PartyMember member)
+    /// <param name="moved">Called after it has gone to a box from here.</param>
+    private void ShowPokemon(PartyMember member, Action? moved = null)
     {
         if (member.IsEgg)
-            Toast("It is still an egg.");
+            ShowPaused(AddMoveToBox(new MenuDialog(this, member.Name).Message("It is still an egg."), member.Key, moved).Other("Close"));
         else
-            ShowPokemon(member.Key);
+            ShowPokemon(member.Key, moved);
     }
 
-    private void ShowPokemon(string key)
+    /// <summary>Adds a button to move a Pokemon to the PC, if it is in the party and there is room.</summary>
+    private MenuDialog AddMoveToBox(MenuDialog dialog, string key, Action? moved)
+    {
+        var screen = new BoxScreen(_session!);
+        if (screen.ChoiceToBox(key) is { } choice)
+            dialog.Wide(choice.Label, () =>
+            {
+                if (Move(screen, choice, moved))
+                    dialog.Dismiss();
+            });
+        return dialog;
+    }
+
+    private void ShowPokemon(string key) => ShowPokemon(key, moved: null);
+
+    private void ShowPokemon(string key, Action? moved)
     {
         if (_session is not { } session)
             return;
@@ -909,7 +966,7 @@ public sealed class MainActivity : Activity
         MenuDialog dialog = sheet is null
             ? new MenuDialog(this, tracked!.Nickname).Message("Not in your party or PC, so there are no details to show.")
             : new MenuDialog(this, SheetReport.Title(sheet)).Content(new PokemonView(this, sheet, _sprites!.Front(sheet.Pokemon.Sprite)));
-        dialog.Other("Close");
+        AddMoveToBox(dialog, key, moved).Other("Close");
         if (sheet is not null)
             dialog.Other("Rename", () => ShowRename(sheet));
         if (tracked is not null)

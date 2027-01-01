@@ -1,5 +1,10 @@
 # What's new
 
+## 0.21.0
+
+- Tap a party Pokemon to move it straight to a box, or an empty place in the party to pick one from a box.
+- On an unfolded phone or a tablet, the tracker opens over the game as a large menu, so encounters, caught Pokemon and history are easier to read. The game pauses while it is open.
+
 ## 0.20.0
 
 - Runs are now numbered, and whiteouts are counted. When you white out, the app backs up that run with its save and save states, and starts the next one with the same rules.

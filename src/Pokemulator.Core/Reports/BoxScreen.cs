@@ -7,8 +7,6 @@ namespace Pokemulator.Core.Reports;
 /// <summary>What the boxes screen shows, and what can be done with each Pokemon on it.</summary>
 public sealed class BoxScreen
 {
-    private const int PartySlots = 6;
-
     private readonly GameSession _session;
     private IReadOnlyList<PcBox> _boxes = [];
 
@@ -80,10 +78,37 @@ public sealed class BoxScreen
                 choices.Add(new Choice($"Put in {box.Name}", new BoxMove(entry.Key, null, Selected)));
             return choices;
         }
-        if (Party.Count < PartySlots)
+        if (Party.Count < PartyMember.Most)
             choices.Add(new Choice("Take into your party", new BoxMove(null, entry.Key)));
         choices.AddRange(Party.Select(p => new Choice($"Swap with {p.Text}", new BoxMove(p.Key, entry.Key))));
         return choices;
+    }
+
+    /// <summary>
+    /// Puts a party member in the first box with room, or null if there is none. Prefers a box that does not save the
+    /// game, and says so if it has to be another.
+    /// </summary>
+    public Choice? ChoiceToBox(string partyKey)
+    {
+        if (Party.All(p => p.Key != partyKey))
+            return null;
+        int[] roomy = [.. Enumerable.Range(0, _boxes.Count).Where(i => _boxes[i].CanMove && _boxes[i].Slots.Contains(null)).OrderBy(i => _boxes[i].SavesGame)];
+        if (roomy.Length == 0)
+            return null;
+        PcBox box = _boxes[roomy[0]];
+        return new Choice($"Move to {box.Name}{(box.SavesGame ? " (saves the game)" : "")}", new BoxMove(partyKey, null, roomy[0]));
+    }
+
+    public static Choice ChoiceToParty(Entry boxed) => new("Move to your party", new BoxMove(null, boxed.Key));
+
+    /// <summary>Goes to the first box with a Pokemon that can be taken out, if there is one.</summary>
+    public void ShowFirstWithPokemon()
+    {
+        int first = _boxes.ToList().FindIndex(b => b.CanMove && b.Slots.Any(s => s is not null));
+        if (first < 0)
+            return;
+        Selected = first;
+        Refresh();
     }
 
     /// <summary>Returns what went wrong, or null.</summary>

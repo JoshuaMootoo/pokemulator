@@ -9,6 +9,9 @@ namespace Pokemulator.Core.Reports;
 public sealed record PartyMember(string Key, string Name, int Level, int Hp, int MaxHp, bool IsDead, bool IsEgg, bool AtLevelCap, SpriteKey Sprite = default, double? LevelProgress = null,
     Condition Condition = Condition.None)
 {
+    /// <summary>How many a party has room for.</summary>
+    public const int Most = 6;
+
     /// <summary>For people who have it read out to them.</summary>
     public string Spoken => $"{Name} level {Level}{(IsDead ? " dead" : $" {Hp} of {MaxHp} HP{(Condition.Name() is { } condition ? $" {condition.ToLowerInvariant()}" : "")}")}";
 

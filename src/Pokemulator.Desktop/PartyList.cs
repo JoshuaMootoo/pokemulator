@@ -11,15 +11,16 @@ using Pokemulator.Core.Reports;
 
 namespace Pokemulator.Desktop;
 
-/// <summary>Your party with a picture of each. Click one for its details, or drag it onto another to swap them.</summary>
+/// <summary>Your party with a picture of each. Click one for its details, drag it onto another to swap them, or click an empty place to fill it from a box.</summary>
 internal sealed class PartyList : Control
 {
-    private const int Slots = 6, Columns = 2, Rows = Slots / Columns;
+    private const int Slots = PartyMember.Most, Columns = 2, Rows = Slots / Columns;
     private const double Gap = 6;
 
     private readonly Sprites _sprites;
     private IReadOnlyList<PartyMember> _party = [];
     private string? _heldKey;
+    private bool _pressedEmpty;
     private Point _pointer;
     private Vector _grab;
 
@@ -32,6 +33,7 @@ internal sealed class PartyList : Control
 
     public event Action<PartyMember>? Clicked;
     public event Action<PartyMember, PartyMember>? Swapped;
+    public event Action? EmptyClicked;
 
     public void Show(IReadOnlyList<PartyMember> party)
     {
@@ -48,6 +50,12 @@ internal sealed class PartyList : Control
         int target = _heldKey is null ? -1 : SlotAt(_pointer);
         for (int i = 0; i < _party.Count && i < Slots; i++)
             DrawMember(context, PlaceOf(i), _party[i], isLit: _party[i].Key == _heldKey || i == target);
+        for (int i = _party.Count; i < Slots && _party.Count > 0; i++)
+        {
+            Rect at = PlaceOf(i);
+            FormattedText text = Fit(i == _party.Count ? "+ From a box" : "+", 14, Ui.Muted, at.Width - 8);
+            context.DrawText(text, new Point(at.Center.X - text.Width / 2, at.Center.Y - text.Height / 2));
+        }
         int held = _party.ToList().FindIndex(p => p.Key == _heldKey);
         if (held >= 0 && held != target)
             DrawMember(context, PlaceOf(held).WithX(_pointer.X + _grab.X).WithY(_pointer.Y + _grab.Y), _party[held], isLit: true);
@@ -60,6 +68,7 @@ internal sealed class PartyList : Control
             return;
         _pointer = e.GetPosition(this);
         int under = SlotAt(_pointer);
+        _pressedEmpty = IsEmpty(under);
         if (under < 0 || under >= _party.Count)
             return;
         _heldKey = _party[under].Key;
@@ -83,8 +92,11 @@ internal sealed class PartyList : Control
         // By key, because the party can change while one is held.
         PartyMember? held = _party.FirstOrDefault(p => p.Key == _heldKey);
         int under = SlotAt(e.GetPosition(this));
-        _heldKey = null;
+        bool empty = _pressedEmpty && IsEmpty(under);
+        (_heldKey, _pressedEmpty) = (null, false);
         InvalidateVisual();
+        if (empty)
+            EmptyClicked?.Invoke();
         if (held is null || under < 0 || under >= _party.Count)
             return;
         if (held == _party[under])
@@ -99,6 +111,9 @@ internal sealed class PartyList : Control
         _heldKey = null;
         InvalidateVisual();
     }
+
+    /// <summary>False before there is a party at all, as there are no boxes then either.</summary>
+    private bool IsEmpty(int slot) => _party.Count > 0 && slot >= _party.Count && slot < Slots;
 
     private Rect PlaceOf(int slot)
     {
