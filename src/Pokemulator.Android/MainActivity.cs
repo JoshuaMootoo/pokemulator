@@ -48,6 +48,7 @@ public sealed class MainActivity : Activity
     private bool _muted;
     private readonly List<MenuDialog> _dialogs = [];
     private bool _working;
+    private bool _isInFront;
     private int? _area;
     private FrameLayout? _root;
     private LinearLayout? _toolbar;
@@ -115,6 +116,7 @@ public sealed class MainActivity : Activity
 
     protected override void OnPause()
     {
+        _isInFront = false;
         _session?.Pause();
         base.OnPause();
     }
@@ -122,6 +124,7 @@ public sealed class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        _isInFront = true;
         ResumeIfIdle();
     }
 
@@ -744,12 +747,34 @@ public sealed class MainActivity : Activity
             return;
         _trackerHost.RemoveAllViews();
         ReleaseButtons();
-        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences, _sprites!) : null;
+        _tracker = _tracker is null ? new TrackerPanel(this, _session, _preferences, _sprites!, IsTrackerPopUp ? ToggleTracker : null) : null;
         if (_tracker is not null)
         {
             _tracker.PokemonTapped += ShowPokemon;
-            _trackerHost.AddView(_tracker, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
+            if (IsTrackerPopUp)
+                AddPopUp(_trackerHost, _tracker);
+            else
+                _trackerHost.AddView(_tracker, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
         }
+        if (_tracker is not null && IsTrackerPopUp)
+            _session.Pause();
+        else
+            ResumeIfIdle();
+    }
+
+    /// <summary>On a large screen the tracker opens over the game and pauses it, as the menus do.</summary>
+    private bool IsTrackerPopUp => _shape == ScreenShape.Large;
+
+    /// <summary>Puts the tracker in the middle, with the rest of the screen darker. Touching there closes it.</summary>
+    private void AddPopUp(ViewGroup host, TrackerPanel tracker)
+    {
+        var shade = new FrameLayout(this) { ContentDescription = "Close the tracker" };
+        shade.SetBackgroundColor(new global::Android.Graphics.Color(0, 0, 0, 153)); // As dark as Android makes it behind a dialog.
+        shade.Click += (_, _) => ToggleTracker();
+        int margin = this.Dp(12), width = Math.Min(Resources!.DisplayMetrics!.WidthPixels - margin * 2, this.Dp(520));
+        var layout = new FrameLayout.LayoutParams(width, Ui.Fill, GravityFlags.Center) { TopMargin = margin, BottomMargin = margin };
+        shade.AddView(tracker, layout);
+        host.AddView(shade, new FrameLayout.LayoutParams(Ui.Fill, Ui.Fill));
     }
 
     private void OnRunEvent(RunEvent entry)
@@ -1100,7 +1125,8 @@ public sealed class MainActivity : Activity
 
     private void ResumeIfIdle()
     {
-        if (_dialogs.Count == 0 && _layoutEditor is null)
+        // The phone can be folded while another app is in front.
+        if (_isInFront && _dialogs.Count == 0 && _layoutEditor is null && !(_tracker is not null && IsTrackerPopUp))
             _session?.Resume();
     }
 

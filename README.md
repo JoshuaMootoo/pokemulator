@@ -159,7 +159,7 @@ is copied in like one you add yourself, and starts. The one you were playing is 
 - **Screen layout:** Menu > Screen layout lets you drag and resize the game's picture and each button, and fade the buttons.
   Upright, sideways and unfolded have their own layouts. A DS game's two screens move separately.
 - **Foldables and tablets:** on a screen at least 600 dp wide, your party, where you are and how the run is going stay beside
-  the game, with the buttons under both.
+  the game, with the buttons under both. The tracker opens over the game and pauses it.
 - **Controllers:** Bluetooth and USB controllers work straight away, with the D-pad or left stick to move, the right trigger to
   change speed and the left trigger to open the menu. Menu > Controller changes any of it. Keyboards work too.
 
