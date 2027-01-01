@@ -29,6 +29,9 @@ public sealed class GameData
     /// <summary>Such as "Hoenn".</summary>
     public required string RegionName { get; init; }
 
+    /// <summary>A Pokemon the game lends the player for a lesson in catching, if it does.</summary>
+    public LoanedPokemon? LessonLoan { get; init; }
+
     /// <summary>Every area where a Pokemon can be found or received, in the game's own order.</summary>
     public required IReadOnlyList<AreaEncounters> Encounters { get; init; }
 
@@ -130,3 +133,7 @@ public sealed class GameData
         return ancestors;
     }
 }
+
+/// <summary>A Pokemon that is only the player's for a moment.</summary>
+/// <param name="Area">Where the player is given it.</param>
+public sealed record LoanedPokemon(int Area, int Level);

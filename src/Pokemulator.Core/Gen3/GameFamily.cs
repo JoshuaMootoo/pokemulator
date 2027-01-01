@@ -54,6 +54,12 @@ internal sealed record GameFamily
     /// <summary>Whether somewhere lends the player Pokemon or undoes what happens to theirs. Takes the area, map group and map number.</summary>
     public Func<int, int, int, bool> LendsPokemon { get; init; } = (_, _, _) => false;
 
+    /// <summary>Where the save counts how far the story of Wally's first catch is, in games that have it. The player's first Pokemon is swapped for one on loan.</summary>
+    public uint? CatchingLessonStep { get; init; }
+
+    /// <summary>The Pokemon on loan for that, as versions up to 0.20 took it for a gift.</summary>
+    public LoanedPokemon? LessonLoan { get; init; }
+
     /// <summary>The game calls every dive spot "Underwater". This is the route above each one.</summary>
     public IReadOnlyDictionary<int, int> RoutesAbove { get; init; } = new Dictionary<int, int>();
 
@@ -65,6 +71,7 @@ internal sealed record GameFamily
 
     public const int Route119 = 34, Route130 = 45;
     private const int Route120 = 35, BattleTower = 58;
+    private static readonly LoanedPokemon NormansZigzagoon = new(Area: 7, Level: 7); // Petalburg City. Randomisers change the species.
     private const string RootFossil = "Revived from the Root Fossil", ClawFossil = "Revived from the Claw Fossil";
     private const string EggLady = "From the old lady by the hot springs", Beldum = "In Steven's house, after the Champion";
     private const string Castform = "At the Weather Institute", Unseen = "Unseen until you have the Devon Scope";
@@ -97,6 +104,8 @@ internal sealed record GameFamily
             _ => false,
         },
         BattleTypes = raw => (BattleTypes)(raw & 0x07FFFFFF), // The rest say which legendary it is.
+        CatchingLessonStep = 0x144A,
+        LessonLoan = NormansZigzagoon,
         RoutesAbove = new Dictionary<int, int> { [50] = 124, [51] = 126, [52] = 127, [53] = 128, [206] = 105, [207] = 125, [208] = 129 },
         TradeAreas = [10, 11, 6, 58],
         Gifts =
@@ -158,6 +167,8 @@ internal sealed record GameFamily
         // Roxanne, Brawly, Wattson, Flannery, Norman, Winona, Tate and Liza, Wallace, Drake, Steven
         Bosses = [[265], [266], [267], [268], [269], [270], [271], [272], [264], [335]],
         LendsPokemon = (area, _, _) => area == BattleTower,
+        CatchingLessonStep = 0x13EE,
+        LessonLoan = NormansZigzagoon,
         RoutesAbove = new Dictionary<int, int> { [50] = 124, [51] = 125, [52] = 126, [53] = 127, [69] = 128 },
         BattleTypes = raw => (BattleTypes)(raw & 0xFFFF), // The flags are half the size here, with something else after them.
         TradeAreas = [10, 11, 6],

@@ -641,7 +641,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             _newPartyMembers.Remove(member.Key);
             AddPokemon(member, game.Area, PokemonOrigin.Received);
             if (Run.Rules.NoGifts)
-                Log(RunEventKind.RuleBroken, $"{data.SpeciesName(member.Species)} was a gift or trade, which your rules do not allow.");
+                Log(RunEventKind.RuleBroken, NoGiftsText(data.SpeciesName(member.Species)));
         }
     }
 
@@ -666,7 +666,30 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
             pokemon.IsAway = isAway;
             _changed = true;
         }
+        ForgetLoan();
     }
+
+    /// <summary>Versions up to 0.20 took the Pokemon lent for the catching lesson for a gift. Records and save states can still hold it.</summary>
+    private void ForgetLoan()
+    {
+        if (data.LessonLoan is not { } loan || Run!.Pokemon.Find(p => p is { Origin: PokemonOrigin.Received, IsAway: true, IsDead: false }
+            && (p.Area, p.Level) == (loan.Area, loan.Level) && p.Nickname.Equals(data.SpeciesName(p.Species), StringComparison.OrdinalIgnoreCase)) is not { } lent)
+            return;
+        Run.Pokemon.Remove(lent);
+        string name = data.SpeciesName(lent.Species);
+        int received = Run.Events.FindIndex(e => e.Kind == RunEventKind.Received && e.Text == ReceivedText(name, lent.Area));
+        if (received >= 0)
+        {
+            Run.Events.RemoveAt(received);
+            if (received < Run.Events.Count && Run.Events[received].Text == NoGiftsText(name))
+                Run.Events.RemoveAt(received);
+        }
+        _changed = true;
+    }
+
+    private string ReceivedText(string name, int area) => $"Received {name} at {data.AreaName(area)}.";
+
+    private static string NoGiftsText(string name) => $"{name} was a gift or trade, which your rules do not allow.";
 
     private void RemindAboutNickname(TrackedPokemon known, Pokemon member)
     {
@@ -717,7 +740,7 @@ public sealed class NuzlockeTracker(GameData data, RunStore store, TimeProvider?
         if (origin is PokemonOrigin.Caught or PokemonOrigin.ShinyClause)
             Log(RunEventKind.Caught, $"Caught {name} at {data.AreaName(area)}.");
         else if (origin == PokemonOrigin.Received)
-            Log(RunEventKind.Received, $"Received {name} at {data.AreaName(area)}.");
+            Log(RunEventKind.Received, ReceivedText(name, area));
     }
 
     private void Log(RunEventKind kind, string text)

@@ -11,7 +11,7 @@ internal sealed class FakeRom
     public const int Bulbasaur = 1, Ivysaur = 2, Pikachu = 25, Zigzagoon = 288, Linoone = 289, Mudkip = 283,
         Marshtomp = 284, Poochyena = 286, Wurmple = 290, Silcoon = 291, Cascoon = 293, Shedinja = 303;
 
-    public const int Littleroot = 0x00, Route101 = 0x10, Route102 = 0x11, Route103 = 0x12, BattleFrontier = 0x3A;
+    public const int Littleroot = 0x00, Route101 = 0x10, Route102 = 0x11, Route103 = 0x12, Petalburg = 0x07, BattleFrontier = 0x3A;
 
     private const uint RomBase = 0x08000000;
     private readonly GameLayout _layout;
@@ -245,6 +245,16 @@ internal sealed class FakeRom
         .At(frame, _layout.BattleTypeFlags, Bytes(flags | 4)) // The game always sets the "is master" bit too.
         .At(frame, _layout.Main + 4, Bytes(0x08038421))
         .At(frame, _layout.Main + _layout.Family.InBattle, 2);
+
+    /// <summary>Swaps the first Pokemon for one on loan, keeping the player's own in the save, as the catching lesson in Petalburg City does.</summary>
+    public FakeRom StartLesson(uint frame, byte[] own, byte[] lent) => this
+        .At(frame, _save1 + _layout.Family.CatchingLessonStep!.Value, 2, 0)
+        .At(frame, _save1 + 0x238, own)
+        .SetParty(frame, 0, lent);
+
+    public FakeRom EndLesson(uint frame, byte[] own) => this
+        .SetParty(frame, 0, own)
+        .At(frame, _save1 + _layout.Family.CatchingLessonStep!.Value, 3, 0);
 
     public FakeRom EndBattle(uint frame, BattleOutcome outcome) => this
         .At(frame, _layout.BattleOutcome, (byte)outcome)

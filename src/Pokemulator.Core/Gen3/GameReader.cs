@@ -51,8 +51,14 @@ public sealed class GameReader : IGameReader
         if (trainerId == 0)
             return null;
 
-        if (ReadParty() is not { } party)
+        if (ReadParty(_layout.PlayerParty) is not { } party)
             return null;
+
+        const ushort underWay = 2;
+        bool inLesson = Family.CatchingLessonStep is { } step && _memory.ReadU16(save1 + step) == underWay;
+        // The game keeps the player's own party in the save until the lesson is over. Just before it starts, that is still an old one.
+        if (inLesson && ReadParty(save1 + Tables.SavedParty) is { Count: > 0 } own && party.Count > 0 && own[0].Key != party[0].Key)
+            party = own;
 
         bool inBattle = (_memory.ReadU8(_layout.Main + Family.InBattle) & 0b10) != 0;
         int area = _memory.ReadU8(_layout.MapHeader + Tables.MapSectionOffset);
@@ -73,7 +79,7 @@ public sealed class GameReader : IGameReader
             InBattle = inBattle,
             BattleTypes = Family.BattleTypes(_memory.ReadU32(_layout.BattleTypeFlags)) | (Family.RaidBattleFlag is { } raid && ReadFlag(save1, raid) ? BattleTypes.Raid : 0),
             BattleOutcome = (BattleOutcome)_memory.ReadU8(_layout.BattleOutcome),
-            PartyIsBorrowed = Family.LendsPokemon(area, _memory.ReadU8(save1 + Tables.MapGroup), _memory.ReadU8(save1 + Tables.MapNumber)),
+            PartyIsBorrowed = inLesson || Family.LendsPokemon(area, _memory.ReadU8(save1 + Tables.MapGroup), _memory.ReadU8(save1 + Tables.MapNumber)),
             Party = party,
             Enemy = inBattle ? ReadPokemon(_layout.EnemyParty, Gen3Pokemon.PartySize) : null,
             Badges = BitOperations.PopCount(badges),
@@ -318,13 +324,13 @@ public sealed class GameReader : IGameReader
     private bool TryDecode(ReadOnlySpan<byte> data, out Gen3Pokemon? pokemon) =>
         Gen3Pokemon.TryDecode(data, Family.PokemonFormat, out pokemon);
 
-    private List<Gen3Pokemon>? ReadParty()
+    private List<Gen3Pokemon>? ReadParty(uint address)
     {
         var party = new List<Gen3Pokemon>(PartySlots);
         Span<byte> data = stackalloc byte[Gen3Pokemon.PartySize];
         for (uint slot = 0; slot < PartySlots; slot++)
         {
-            _memory.Read(_layout.PlayerParty + slot * Gen3Pokemon.PartySize, data);
+            _memory.Read(address + slot * Gen3Pokemon.PartySize, data);
             if (Gen3Pokemon.IsEmpty(data))
                 continue;
             if (!TryDecode(data, out Gen3Pokemon? pokemon))

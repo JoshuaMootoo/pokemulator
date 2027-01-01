@@ -40,6 +40,35 @@ public sealed class GameSessionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_directory, "runs", "run-1234ABCD.json")));
     }
 
+    [SkippableTheory]
+    [InlineData("BPEE")]
+    [InlineData("AXVE")]
+    public void The_catching_lesson_leaves_the_party_and_record_alone(string code)
+    {
+        RequireCore();
+        byte[] own = PokemonBytes.Make(1000, Player, Mudkip, "Muddy"), lent = PokemonBytes.Make(1001, Player, Zigzagoon, "ZIGZAGOON", level: 7);
+        string rom = new FakeRom(layout: GameLayouts.All.First(l => l.Code == code))
+            .SetParty(10, 0, own)
+            .LoadSave(10, Player, "JOSH")
+            .Walk(10, Petalburg)
+            .GivePokeBalls(10)
+            .StartLesson(200, own, lent)
+            .StartBattle(400, BattleTypes.WallyTutorial, PokemonBytes.Make(2001, 5, Poochyena, "POOCHYENA"))
+            .EndBattle(500, BattleOutcome.Caught)
+            .EndLesson(600, own)
+            .Save(_directory);
+
+        using var session = new GameSession(rom, _directory, new NoAudio());
+        foreach (int frames in new[] { 190, 160, 100, 100, 400 }) // Before it, on the way, in the battle, after that, and once it is over.
+        {
+            RunFrames(session, frames);
+            Assert.Equal("Muddy", Assert.Single(session.Latest!.Party).Nickname);
+        }
+        Assert.Equal("Muddy", Assert.Single(session.Tracker!.Run!.Pokemon).Nickname);
+        Assert.Empty(session.Tracker.Run.Encounters);
+        Assert.Single(session.Tracker.Run.Events, e => e.Kind is RunEventKind.Received or RunEventKind.Encounter); // The starter.
+    }
+
     [SkippableFact]
     public void After_a_whiteout_the_game_starts_again_and_the_run_can_be_gone_back_to()
     {
