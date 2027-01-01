@@ -205,6 +205,25 @@ public sealed class NuzlockeTrackerTests : IDisposable
         Assert.False(Run.HasFailed);
     }
 
+    [Theory]
+    [InlineData(7, "ZIGZAGOON", false)]
+    [InlineData(8, "ZIGZAGOON", true)] // Trained, so it was the player's own.
+    [InlineData(7, "Ziggy", true)] // Named, so it was too.
+    public void A_loan_older_versions_recorded_is_forgotten(int level, string name, bool isKept)
+    {
+        _tracker.SetRules(new NuzlockeRules { NoGifts = true });
+        Begin();
+        Gen3Pokemon lent = Pokemon(5, Zigzagoon, name) with { Level = level };
+        Send(Walking(Petalburg, lent), 40); // As those versions saw it.
+        Assert.NotNull(Run.Find(lent.Key));
+
+        Send(Walking(Petalburg, _starter) with { PlayerIsFree = true }, 150);
+        Assert.Equal(isKept, Run.Find(lent.Key) is not null);
+        Assert.NotNull(Run.Find(_starter.Key));
+        Assert.Equal(isKept, Run.Events.Exists(e => e.Kind is RunEventKind.Received && e.Text.Contains("Zigzagoon")));
+        Assert.Equal(isKept, Run.Events.Exists(e => e.Kind is RunEventKind.RuleBroken));
+    }
+
     [Fact]
     public void A_partners_pokemon_seen_briefly_are_not_added()
     {
