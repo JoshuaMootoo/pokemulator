@@ -5,9 +5,8 @@ version added is on the [releases page](https://github.com/JoshuaMootoo/pokemula
 
 ## Next: more ROM hacks
 
-Tracking and rules for more ROM hacks, as Pokemon Unbound has today. The first ones planned are:
+Tracking and rules for more ROM hacks, as Pokemon Unbound and Renegade Platinum have today. The next ones planned are:
 
-- Renegade Platinum
 - Blaze Black
 - Volt White
 

@@ -39,7 +39,7 @@ internal sealed class Gen4Reader : IGameReader
 
     /// <summary>Returns null when the loaded game is not one the tracker understands.</summary>
     public static Gen4Reader? TryCreate(IGameMemory memory, NdsRom rom) =>
-        Gen4Layout.For(rom.GameCode) is { } layout ? new Gen4Reader(memory, layout, rom) : null;
+        Gen4Layout.For(rom) is { } layout ? new Gen4Reader(memory, layout, rom) : null;
 
     internal Gen4Layout Layout => _layout;
 
@@ -108,7 +108,7 @@ internal sealed class Gen4Reader : IGameReader
         {
             _memory.Read(address, data);
             if (Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon))
-                boxed.Add(pokemon!);
+                boxed.Add(pokemon! with { ShinyValues = _tables.ShinyValues });
         }
         return boxed;
     }
@@ -425,7 +425,7 @@ internal sealed class Gen4Reader : IGameReader
             return null;
         Span<byte> data = stackalloc byte[Gen4Pokemon.PartySize];
         _memory.Read(party + PartyStart + (uint)(slot * Gen4Pokemon.PartySize), data);
-        return Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon) ? pokemon : null;
+        return Gen4Pokemon.TryDecode(data, out Gen4Pokemon? pokemon) ? pokemon! with { ShinyValues = _tables.ShinyValues } : null;
     }
 
     private (uint Address, bool InParty)? Find(string key)

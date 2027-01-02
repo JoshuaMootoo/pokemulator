@@ -7,7 +7,7 @@ It tracks the English versions of these, including copies randomised with the Un
 - **Red, Blue and Yellow**
 - **Gold, Silver and Crystal**
 - **Ruby, Sapphire, Emerald, FireRed and LeafGreen**, and the ROM hack **Pokemon Unbound**
-- **Diamond, Pearl and Platinum**
+- **Diamond, Pearl and Platinum**, and the ROM hack **Pokemon Renegade Platinum**
 - **HeartGold and SoulSilver**
 - **Black, White, Black 2 and White 2**
 
@@ -93,6 +93,13 @@ game has unfamiliar code there, the rules screen says which rules it cannot enfo
 - The level cap follows the difficulty you chose in the game. The Elite Four and the Champion share the Champion's cap.
 - The encounter list has day and night Pokemon, swarms, raids, trades, gifts and one-off battles. It leaves out the prizes for
   Battle Points. If you have a different version of Unbound from the one this was made with, it may only have the first two.
+
+### Pokemon Renegade Platinum
+
+- Made with version 1.3.0, patched onto the English Platinum. Its optional patches (classic, speed-up and shiny rates) work too.
+- Level caps, wild Pokemon and trainers are read from your copy, so they are the hack's own. The encounter list has its gifts,
+  eggs, trades, honey trees and legendaries.
+- Everything under Diamond, Pearl and Platinum above is the same.
 
 ## Playing
 
@@ -193,7 +200,8 @@ for each game file, so a newly randomised copy starts again at run 1. They are p
 | `tests` | Tests, a homemade GBA program that imitates each game's memory, and a small DS program. |
 
 Each game's addresses are in `Gen4/Gen4Layout.cs`, `Gen3/GameLayouts.cs`, `GameBoy/Gen1/Gen1Layout.cs` or `GameBoy/Gen2/Gen2Layout.cs`. For the third
-generation, what sister games share is in `Gen3/GameFamily.cs`, and Unbound has its own file, `Gen3/UnboundLayout.cs`. A game
+generation, what sister games share is in `Gen3/GameFamily.cs`, and Unbound has its own file, `Gen3/UnboundLayout.cs`. What Renegade Platinum
+changes from Platinum is in `Gen4/RenegadePlatinum.cs`. A game
 from another generation needs its own `IGameReader`, which produces a `GameSnapshot`, and `IRuleEnforcer`.
 
 ## Building

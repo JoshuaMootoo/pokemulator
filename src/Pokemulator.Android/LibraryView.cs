@@ -40,7 +40,7 @@ internal sealed class LibraryView : LinearLayout
         {
             LinearLayout welcome = AddFrame();
             welcome.AddView(Ui.Heading(context, "Add your first game"));
-            welcome.AddView(Ui.Label(context, "Use your own copy of a Pokemon game. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies and Pokemon Unbound work too.", 15),
+            welcome.AddView(Ui.Label(context, "Use your own copy of a Pokemon game. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies, Pokemon Unbound and Renegade Platinum work too.", 15),
                 Ui.Below(context.Dp(6)));
         }
         foreach (GameGroup group in games.Arrange(order))

@@ -16,6 +16,7 @@ internal sealed class Gen4Tables
     {
         _format = layout.MapHeader;
         _mapHeaders = program.AsSpan((int)(layout.MapHeaders - NdsRom.ProgramStart), layout.MapCount * MapHeaderSize).ToArray();
+        ShinyValues = ReadShinyValues(layout, program);
         Species = rom.ReadArchive(layout.Species);
         Experience = rom.ReadArchive(layout.Experience);
         LevelUpMoves = rom.ReadArchive(layout.LevelUpMoves);
@@ -49,6 +50,9 @@ internal sealed class Gen4Tables
     }
 
     public GameData Data { get; }
+
+    /// <summary>How many of 65536 values this game takes as shiny.</summary>
+    public int ShinyValues { get; }
     public Archive Species { get; }
     public Archive Experience { get; }
     public Archive LevelUpMoves { get; }
@@ -84,6 +88,13 @@ internal sealed class Gen4Tables
     {
         const int town = 1, route = 2;
         return HeaderOf(map) is { Length: > 0 } header && (header[0x16] & 0x7F) is town or route;
+    }
+
+    private static int ReadShinyValues(Gen4Layout layout, byte[] program)
+    {
+        const byte compare = 0x28; // cmp r0, #number
+        return layout.ShinyCheck is { } at && at + 2 <= program.Length && program[at + 1] == compare && program[at] > 0
+            ? program[at] : Gen4Pokemon.UsualShinyValues;
     }
 
     private ReadOnlySpan<byte> HeaderOf(int map) =>

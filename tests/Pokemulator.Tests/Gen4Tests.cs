@@ -177,6 +177,40 @@ public class Gen4Tests
         Assert.Equal([(63, 15), (23, 15)], Find(prizes, SpecialKind.Gift, 0x4002, null, ScriptCommands.Johto));
     }
 
+    [Fact]
+    public void Tells_apart_several_in_one_script()
+    {
+        byte[] script = [0xBD, 2, 144, 0, 60, 0, 0x1F, 0, 0xBD, 2, 4, 0x80, 12, 0, 0x1F, 0, 0xBD, 2, 146, 0, 61, 0, 0x1F, 0];
+        Assert.Equal([(144, 60)], Gen4Encounters.FindInScript(script, ScriptCommands.Sinnoh, new ScriptedPokemon(1, SpecialKind.OneOff)));
+        Assert.Equal([(146, 61)], Gen4Encounters.FindInScript(script, ScriptCommands.Sinnoh, new ScriptedPokemon(1, SpecialKind.OneOff, Skip: 1)));
+        Assert.Empty(Gen4Encounters.FindInScript(script, ScriptCommands.Sinnoh, new ScriptedPokemon(1, SpecialKind.OneOff, Skip: 2)));
+    }
+
+    [Fact]
+    public void Finds_what_a_honey_tree_picks_from()
+    {
+        // A legendary on the same map, an item handed over, the battle, then a draw from four and a species for each number.
+        byte[] script =
+        [
+            0xBD, 2, 243, 0, 60, 0, 0x1F, 0, 0x28, 0, 4, 0x80, 94, 0, 0xBD, 2, 4, 0x80, 23, 0, 0x1F, 0, 0xB7, 1, 0x0C, 0x80, 4, 0,
+            0x28, 0, 4, 0x80, 190, 0, 0x28, 0, 4, 0x80, 190, 0, 0x28, 0, 4, 0x80, 0x1F, 1, 0x28, 0, 4, 0x80, 0xBE, 1, 0x28, 0, 4, 0x80, 17, 0,
+        ];
+        Assert.Equal([190, 190, 287, 446], Gen4Encounters.FindTree(script, ScriptCommands.Sinnoh).Select(s => s.Species));
+        Assert.All(Gen4Encounters.FindTree(script, ScriptCommands.Sinnoh), s => Assert.Equal((23, 23, 25), (s.MinLevel, s.MaxLevel, s.Chance)));
+
+        byte[] onlyOne = [0xBD, 2, 15, 0, 15, 0, 0x1F, 0];
+        Assert.Equal([new WildSlot(15, 15, 15, 100)], Gen4Encounters.FindTree(onlyOne, ScriptCommands.Sinnoh));
+    }
+
+    [Fact]
+    public void Shiny_depends_on_how_many_values_the_game_takes()
+    {
+        Assert.True(Gen4Pokemon.TryDecode(Make(77 ^ 100, 387, "TURTWIG", 12, 33), out Gen4Pokemon? pokemon));
+        Assert.False(pokemon!.IsShiny);
+        Assert.True((pokemon with { ShinyValues = 128 }).IsShiny);
+        Assert.False((pokemon with { ShinyValues = 100 }).IsShiny);
+    }
+
     private static List<(int, int)> Find(byte[] script, SpecialKind kind, int? variable = null, int? choice = 0, ScriptCommands? commands = null) =>
         Gen4Encounters.FindInScript(script, commands ?? ScriptCommands.Sinnoh, new ScriptedPokemon(1, kind, null, variable, choice));
 

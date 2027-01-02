@@ -57,7 +57,7 @@ internal sealed class DsSprites : SpriteBook
     private static byte[] ReadIconPaletteOf(NdsRom rom)
     {
         const int moreThanEnough = 0x400;
-        if ((Gen4Layout.For(rom.GameCode)?.IconPalettes ?? Gen5Layout.For(rom.GameCode)?.IconPalettes) is not { } address)
+        if ((Gen4Layout.For(rom)?.IconPalettes ?? Gen5Layout.For(rom.GameCode)?.IconPalettes) is not { } address)
             return [];
         byte[] program = rom.ReadProgram();
         int start = (int)(address - rom.ProgramAddress);

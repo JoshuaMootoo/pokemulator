@@ -16,10 +16,14 @@ public sealed record Gen4Pokemon : Pokemon
     private const int IvsOffset = Moves + 0x10, FormOffset = Moves + 0x18;
     private const uint EggFlag = 1u << 30;
     private const int NicknameSize = (NicknameLength + 1) * 2;
-    private const int ShinyValues = 8, Shedinja = 292, Unown = 201;
+    internal const int UsualShinyValues = 8;
+    private const int Shedinja = 292, Unown = 201;
 
     public required uint Personality { get; init; }
     public required uint OriginalTrainerId { get; init; }
+
+    /// <summary>How many of 65536 values the game it is in takes as shiny.</summary>
+    internal int ShinyValues { get; init; } = UsualShinyValues;
 
     public override bool IsShiny
     {
