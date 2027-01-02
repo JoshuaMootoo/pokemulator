@@ -48,6 +48,8 @@ internal static class Gen4Encounters
                     AddMap(areas, area, record, hasSwarms: sinnoh.SwarmMaps.Contains(map), allowsRadar: isOutdoors(map) || sinnoh.OtherRadarMaps.Contains(map));
             }
             AddSpecialPlaces(rom.ReadArchive(sinnoh.Archive), sinnoh, wild, areas, areaOf, wildEncountersOf);
+            if (sinnoh.HoneyTreesAreScripted)
+                AddScriptedTrees(rom.ReadArchive(layout.Scripts), layout, sinnoh.HoneyTreeMaps, areas, areaOf, scriptsOf);
         }
         AddStartersAndFossils(rom, layout, program, areas, areaOf);
 
@@ -127,12 +129,12 @@ internal static class Gen4Encounters
         const int feebasFile = 0, trophyGardenFile = 8, marshNationalFile = 9, marshFile = 10;
         const int lowest = 10, highest = 20, honeyLowest = 5, honeyHighest = 15;
 
-        if (areaOf(layout.FeebasMap) is { } lake && special[feebasFile] is { Length: >= 4 } feebas)
+        if (layout.FeebasMap is { } feebasMap && areaOf(feebasMap) is { } lake && special[feebasFile] is { Length: >= 4 } feebas)
             areas.AddMap(lake, EncounterMethod.AnyRod, [new WildSlot(Word(feebas, 0), lowest, highest, 100)], "Only on four hidden tiles, which change every day");
 
         int[] placeChances = [40, 20, 20, 10, 5, 5];
         (int Chance, string? Note)[] groups = [(70, null), (20, null), (1, "Only in four trees, different for every player")];
-        for (int group = 0; group < groups.Length; group++)
+        for (int group = 0; group < groups.Length && !layout.HoneyTreesAreScripted; group++)
         {
             ReadOnlySpan<byte> tree = special[layout.HoneyTreeFile + group];
             var slots = new List<WildSlot>();
@@ -144,7 +146,8 @@ internal static class Gen4Encounters
                 areas.AddMap(area, EncounterMethod.HoneyTree, totals, groups[group].Note);
         }
 
-        AddDaily(special[trophyGardenFile], [layout.TrophyGardenMap], "After the Champion. " + Daily, areas);
+        if (layout.TrophyGardenMap is { } garden)
+            AddDaily(special[trophyGardenFile], [garden], "After the Champion. " + Daily, areas);
         AddDaily(special[marshFile], layout.GreatMarshMaps, Daily, areas);
         AddDaily(special[marshNationalFile], layout.GreatMarshMaps, "With the National Pokedex. " + Daily, areas);
 
@@ -163,6 +166,54 @@ internal static class Gen4Encounters
                 builder.AddMap(area, EncounterMethod.WalkingOnSomeDays,
                     species.Distinct().Select(s => new WildSlot(s, low, high, LandChances[firstPlace])), note);
             }
+        }
+    }
+
+    private static void AddScriptedTrees(Archive scripts, Gen4Layout layout, IReadOnlyList<int> maps, EncounterBuilder areas,
+        Func<int, int?> areaOf, Func<int, int?> scriptsOf)
+    {
+        foreach (int map in maps)
+        {
+            if (areaOf(map) is { } area && scriptsOf(map) is { } script)
+                areas.AddMap(area, EncounterMethod.HoneyTree, FindTree(scripts[script], layout.Commands));
+        }
+    }
+
+    /// <summary>
+    /// Finds the Pokemon in a tree whose script picks one itself. It draws a number, puts the species for that number in
+    /// a variable, and battles whatever is in the variable. A tree with only one Pokemon does none of that.
+    /// </summary>
+    internal static List<WildSlot> FindTree(ReadOnlySpan<byte> script, ScriptCommands commands)
+    {
+        const int draw = 0x1B7, drawn = 0x800C, picked = 0x8004, mostNumbers = 100;
+        for (int i = 0; i + 6 <= script.Length; i++)
+        {
+            int numbers = BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 4)..]);
+            if (BinaryPrimitives.ReadUInt16LittleEndian(script[i..]) != draw || BinaryPrimitives.ReadUInt16LittleEndian(script[(i + 2)..]) != drawn
+                || numbers is 0 or > mostNumbers)
+                continue;
+            var species = new List<int>();
+            for (int j = i + 6; j + 6 <= script.Length && species.Count < numbers; j++)
+            {
+                if (commands.SetVariable.Contains(BinaryPrimitives.ReadUInt16LittleEndian(script[j..]))
+                    && BinaryPrimitives.ReadUInt16LittleEndian(script[(j + 2)..]) == picked)
+                    species.Add(BinaryPrimitives.ReadUInt16LittleEndian(script[(j + 4)..]));
+            }
+            if (species.Count == numbers && FindLevel(script) is { } level)
+                return [.. species.Select(s => new WildSlot(s, level, level, 100 / numbers))];
+        }
+        return [.. FindInScript(script, commands, new ScriptedPokemon(0, SpecialKind.OneOff)).Select(p => new WildSlot(p.Species, p.Level, p.Level, 100))];
+
+        int? FindLevel(ReadOnlySpan<byte> battles)
+        {
+            for (int i = 0; i + 6 <= battles.Length; i++)
+            {
+                if (commands.Battles.Contains(BinaryPrimitives.ReadUInt16LittleEndian(battles[i..]))
+                    && BinaryPrimitives.ReadUInt16LittleEndian(battles[(i + 2)..]) == picked
+                    && BinaryPrimitives.ReadUInt16LittleEndian(battles[(i + 4)..]) is > 0 and <= 100 and var level)
+                    return level;
+            }
+            return null;
         }
     }
 
@@ -193,6 +244,7 @@ internal static class Gen4Encounters
     {
         const int firstVariable = 0x4000, itemVariable = 0x8004, noLevel = 0, mostItems = 468;
         var found = new List<(int, int)>();
+        int skip = wanted.Skip;
         var values = new Dictionary<int, List<int>>(); // What the script has put in each variable so far.
         for (int i = 0; i + 8 <= script.Length; i++)
         {
@@ -225,7 +277,7 @@ internal static class Gen4Encounters
             if (levels.Length == 0 || (wanted.Kind != SpecialKind.Egg && !levels.All(l => l is > 0 and <= 100)))
                 continue;
             int[] choices = wanted.Variable is null ? [species] : [.. values.GetValueOrDefault(wanted.Variable.Value) ?? []];
-            if (choices.Length == 0)
+            if (choices.Length == 0 || skip-- > 0)
                 continue;
             if (wanted.Choice is { } choice)
                 return [(Pick(choices, choice), Pick(levels, choice))];

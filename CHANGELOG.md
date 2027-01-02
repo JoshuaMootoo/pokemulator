@@ -1,5 +1,9 @@
 # What's new
 
+## 0.22.0
+
+- Pokemon Renegade Platinum is tracked, with its own level caps, encounters, gifts, trades and legendaries. All the Nuzlocke rules work in it. Use a copy of the game you patched yourself.
+
 ## 0.21.0
 
 - Tap a party Pokemon to move it straight to a box, or an empty place in the party to pick one from a box.

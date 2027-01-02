@@ -32,7 +32,7 @@ internal sealed class LibraryView : DockPanel
         StackPanel list = Ui.Column(10);
         if (games.Count == 0)
             list.Children.Add(new MenuFrame(Ui.Column(8, Ui.Heading("Add your first game", 16),
-                Ui.Label("Use your own copy of a Pokemon game. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies and Pokemon Unbound work too.", 14)), 18));
+                Ui.Label("Use your own copy of a Pokemon game. The English versions of the main games are tracked, from Red and Blue to Black 2 and White 2. Randomised copies, Pokemon Unbound and Renegade Platinum work too.", 14)), 18));
         foreach (GameGroup group in games.Arrange(order))
         {
             if (group.Heading is { } heading)

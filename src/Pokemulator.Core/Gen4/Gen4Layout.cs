@@ -1,4 +1,5 @@
 using Pokemulator.Core.Games;
+using Pokemulator.Core.Nds;
 
 namespace Pokemulator.Core.Gen4;
 
@@ -8,7 +9,8 @@ internal readonly record struct GameFunction(uint Address, int Size, int? Overla
 /// <summary>A Pokemon given or placed by a map's script. The species and level are read from that script.</summary>
 /// <param name="Variable">Where the script first puts the species, when it chooses between several.</param>
 /// <param name="Choice">Which of the script's choices this game takes, counting from zero or, when negative, back from the end. Null when the player can have any.</param>
-internal sealed record ScriptedPokemon(int Map, SpecialKind Kind, string? Note = null, int? Variable = null, int? Choice = 0);
+/// <param name="Skip">How many others of its kind come before it in a script that has several.</param>
+internal sealed record ScriptedPokemon(int Map, SpecialKind Kind, string? Note = null, int? Variable = null, int? Choice = 0, int Skip = 0);
 
 /// <summary>The numbers of the script commands that hand over or place a Pokemon.</summary>
 internal sealed record ScriptCommands(int GivePokemon, int GiveEgg, int LendPokemon, int[] Battles, int[] SetVariable)
@@ -34,12 +36,18 @@ internal sealed record SinnohPlaces
     /// <summary>The first of three files, from the usual finds to the rarest.</summary>
     public required int HoneyTreeFile { get; init; }
     public required IReadOnlyList<int> HoneyTreeMaps { get; init; }
+
+    /// <summary>Whether each map's script has its own Pokemon for its tree, in place of those files.</summary>
+    public bool HoneyTreesAreScripted { get; init; }
     public required IReadOnlyList<int> SwarmMaps { get; init; }
 
     /// <summary>Maps with grass for the Poke Radar that the game does not class as a town or route.</summary>
     public required IReadOnlyList<int> OtherRadarMaps { get; init; }
-    public required int FeebasMap { get; init; }
-    public required int TrophyGardenMap { get; init; }
+    /// <summary>The map where hidden tiles have Feebas, or null if they do not matter.</summary>
+    public required int? FeebasMap { get; init; }
+
+    /// <summary>The map with a daily Pokemon after the Champion, or null if there is none.</summary>
+    public required int? TrophyGardenMap { get; init; }
     public required IReadOnlyList<int> GreatMarshMaps { get; init; }
 }
 
@@ -176,14 +184,17 @@ internal sealed record Gen4Layout
 
     /// <summary>The number this game's code knows a Pokemon's level by.</summary>
     public required byte LevelAttribute { get; init; }
+
+    /// <summary>Where the program compares with how many of 65536 values are shiny, which hacks raise. Null for the usual 8.</summary>
+    public int? ShinyCheck { get; init; }
     public required GameFunction GainExperience { get; init; }
     public required GameFunction ShouldLevelUp { get; init; }
     public required IReadOnlyList<GameFunction> UseItem { get; init; }
     public required GameFunction UseBattleItem { get; init; }
     public required GameFunction FillBattleBag { get; init; }
 
-    public static Gen4Layout? For(string gameCode) => 
-        new[] { Platinum, Diamond, Pearl, HeartGold, SoulSilver }.FirstOrDefault(l => l.GameCode == gameCode);
+    public static Gen4Layout? For(NdsRom rom) => RenegadePlatinum.Is(rom) ? RenegadePlatinum.Layout
+        : new[] { Platinum, Diamond, Pearl, HeartGold, SoulSilver }.FirstOrDefault(l => l.GameCode == rom.GameCode);
 
     /// <summary>English Platinum. Both printings keep everything in the same places.</summary>
     public static Gen4Layout Platinum { get; } = new()
@@ -277,6 +288,7 @@ internal sealed record Gen4Layout
             GreatMarshMaps = [504, 505, 506, 507, 508, 509],
         },
         LevelAttribute = 161,
+        ShinyCheck = 0x75E50,
         GainExperience = new(0x02248E74, 0xB4C, Overlay: 16),
         ShouldLevelUp = new(0x02076B14, 0x80),
         UseItem = [new(0x02096420, 0x51C), new(0x02096954, 0x5BE)],
@@ -343,6 +355,7 @@ internal sealed record Gen4Layout
         UnchangedRoaming = (0x604BA, 0x277A),
         TrainerPokemonExtra = 0,
         LevelAttribute = 160,
+        ShinyCheck = null,
         GainExperience = new(0x0223A79C, 0xB40, Overlay: 11),
         ShouldLevelUp = new(0x020690E8, 0x80),
         UseItem = [new(0x020842DC, 0x51C), new(0x02084810, 0x5BE)],

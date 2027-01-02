@@ -45,7 +45,7 @@ public sealed record TrackerReport(ReportLine Summary, string? Note, IReadOnlyLi
         session.Synchronized(() => report = session.Tracker is { } tracker && session.Data is { } data
             ? tracker.Run is { } run ? Describe(run, tracker, session.Latest, data, tab, list, showSpecial, hideGifts)
                 : new TrackerReport(new ReportLine("Waiting for your first Pokemon"), "Tracking starts by itself once you are walking around with a Pokemon.", [])
-            : new TrackerReport(new ReportLine("Tracking is off"), "This game plays normally, but tracking only supports the English versions of the main Pokemon games from Red and Blue to Black 2 and White 2, including randomised copies, and Pokemon Unbound.", []));
+            : new TrackerReport(new ReportLine("Tracking is off"), "This game plays normally, but tracking only supports the English versions of the main Pokemon games from Red and Blue to Black 2 and White 2, including randomised copies, and Pokemon Unbound and Renegade Platinum.", []));
         return report!;
     }
 

@@ -45,7 +45,7 @@ internal static class Gen4Sheet
         int ability = growth[0x0D], nature = (int)(pokemon.Personality % 25);
         return new PokemonSheet
         {
-            Pokemon = pokemon,
+            Pokemon = pokemon with { ShinyValues = tables.ShinyValues },
             Species = tables.Data.SpeciesName(pokemon.Species),
             Level = level,
             InParty = inParty,

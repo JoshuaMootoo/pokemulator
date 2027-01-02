@@ -73,6 +73,8 @@ internal sealed class NdsRom : IDisposable
         return (address, compressed ? BackwardsCompression.Expand(code) : code);
     }
 
+    public bool HasFile(string path) => _fileIds.ContainsKey(path);
+
     public byte[] ReadFile(string path) =>
         _fileIds.TryGetValue(path, out int id) ? ReadFile(id) : throw new InvalidDataException($"The game has no file '{path}'.");
 
